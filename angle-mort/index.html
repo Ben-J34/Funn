@@ -4,21 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Angle mort</title>
-<meta name="claude:search" content="Angle mort est un jeu d'énigmes de perspective en noir et blanc. On fait tourner au doigt un nuage de segments en 3D jusqu'à ce qu'ils s'alignent et révèlent un symbole caché. Très minimaliste, des lignes fines sur fond noir, 15 niveaux avec des leurres et des pièges en miroir.">
+<meta name="claude:search" content="Angle mort est un jeu d'énigmes de perspective en noir et blanc. On fait tourner au doigt des éclats noirs flottant en 3D jusqu'à ce qu'ils s'assemblent en une silhouette : lune, poisson, chat, chouette, baleine. Très minimaliste, aplats noirs sur fond blanc, 15 niveaux avec leurres et pièges en miroir.">
 <style>
-:root{--bg:#000;--ink:#fff}
 *{box-sizing:border-box;margin:0}
-html,body{height:100%;background:var(--bg);color:var(--ink);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+html,body{height:100%;background:#fff;color:#000;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 body{font:300 15px/1.4 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.02em}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab}
 canvas:active{cursor:grabbing}
 #hud{position:fixed;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:center;padding:max(16px,env(safe-area-inset-top)) 20px 0;pointer-events:none}
 #hud b{font-weight:300;opacity:.55;font-size:13px}
 #hud button{pointer-events:auto}
-button{background:none;border:1px solid #fff4;color:#fff;font:inherit;font-size:13px;padding:10px 16px;min-height:44px;border-radius:0;cursor:pointer}
-button:focus-visible{outline:1px solid #fff;outline-offset:2px}
-#msg{position:fixed;left:0;right:0;bottom:max(28px,env(safe-area-inset-bottom));text-align:center;pointer-events:none;opacity:.6;font-size:13px;transition:opacity .6s}
-#ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:#000e;text-align:center;padding:24px;transition:opacity .5s}
+button{background:#fff;border:1px solid #0003;color:#000;font:inherit;font-size:13px;padding:10px 16px;min-height:44px;border-radius:0;cursor:pointer}
+button:focus-visible{outline:1px solid #000;outline-offset:2px}
+#msg{position:fixed;left:0;right:0;bottom:max(28px,env(safe-area-inset-bottom));text-align:center;pointer-events:none;opacity:.55;font-size:13px;transition:opacity .6s}
+#ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:#fffe;text-align:center;padding:24px;transition:opacity .5s}
 #ov.off{opacity:0;pointer-events:none}
 #ov h1{font-weight:200;font-size:clamp(34px,9vw,52px);letter-spacing:.3em;margin-right:-.3em}
 #ov p{max-width:34ch;opacity:.65}
@@ -31,79 +30,80 @@ button:focus-visible{outline:1px solid #fff;outline-offset:2px}
 <div id="msg">glisser pour tourner</div>
 <div id="ov">
   <h1>ANGLE MORT</h1>
-  <p>Chaque forme n'existe que sous un seul angle. Tournez jusqu'à la voir.<br><br>Attention aux reflets : une forme inversée ne compte pas.</p>
+  <p>Des éclats flottent dans le vide. Sous un seul angle, ils forment une image.<br><br>Méfiez-vous des reflets : une image inversée ne compte pas.</p>
   <div class="row"><button id="go">Jouer</button><button id="reset">Recommencer</button></div>
 </div>
 <script>
 {
-const cv=document.getElementById('c'),g=cv.getContext('2d');
-const $=i=>document.getElementById(i);
-// Glyphs: arrays of polylines in [-1,1], y up. All chiral (mirror ≠ original).
-const S={
- fleche:[[[-.8,0],[.7,0]],[[.3,.4],[.7,0],[.3,-.4]],[[-.8,0],[-.6,.25]]],
- F:[[[-.4,-.9],[-.4,.9],[.5,.9]],[[-.4,.1],[.3,.1]]],
- cle:[[[-.9,0],[-.6,.3],[-.3,0],[-.6,-.3],[-.9,0]],[[-.3,0],[.9,0]],[[.5,0],[.5,-.35]],[[.8,0],[.8,-.25]]],
- R:[[[-.5,-.9],[-.5,.9],[.3,.9],[.55,.6],[.55,.3],[.3,0],[-.5,0]],[[0,0],[.6,-.9]]],
- maison:[[[-.7,-.8],[-.7,.2],[0,.85],[.7,.2],[.7,-.8],[-.7,-.8]],[[-.4,-.8],[-.4,-.3],[-.1,-.3],[-.1,-.8]],[[.25,0],[.5,0],[.5,.25],[.25,.25],[.25,0]],[[.4,.5],[.4,.8],[.55,.8],[.55,.36]]],
- sept:[[[-.6,.85],[.6,.85],[-.1,-.9]],[[-.3,0],[.4,0]]],
- spirale:(()=>{let p=[];for(let i=0;i<=40;i++){let a=i*.42,r=.08+i*.022;p.push([Math.cos(a)*r,Math.sin(a)*r])}return[p]})(),
- oeil:(()=>{let a=[],b=[],c=[];for(let i=0;i<=16;i++){let t=-1+i/8;a.push([t*.9,.5*(1-t*t)]);b.push([t*.9,-.5*(1-t*t)])}for(let i=0;i<=12;i++){let t=i/12*Math.PI*2;c.push([.2*Math.cos(t)+.1,.2*Math.sin(t)])}return[a,b,c,[[.9,0],[1,.15]]]})(),
- G:(()=>{let p=[];for(let i=0;i<=20;i++){let a=.5+i/20*5;p.push([.8*Math.cos(a),.8*Math.sin(a)])}let e=p[p.length-1];return[p,[e,[e[0],0],[.2,0]]]})(),
- eclair:[[[.2,.95],[-.45,0],[.05,0],[-.25,-.95],[.5,.15],[0,.15],[.3,.95],[.2,.95]]],
- note:[[[.3,.8],[.3,-.5]],[[.3,.8],[.7,.55]],(()=>{let p=[];for(let i=0;i<=12;i++){let t=i/12*Math.PI*2;p.push([.05+.25*Math.cos(t),-.55+.16*Math.sin(t)])}return p})()],
- interro:(()=>{let p=[];for(let i=0;i<=14;i++){let a=Math.PI*1.05-i/14*Math.PI*1.45;p.push([.45*Math.cos(a),.45+.4*Math.sin(a)])}p.push([0,-.35]);return[p,[[0,-.7],[0,-.85]]]})(),
- escalier:[[[-.9,-.8],[-.9,-.4],[-.5,-.4],[-.5,0],[-.1,0],[-.1,.4],[.3,.4],[.3,.8],[.9,.8]],[[-.9,-.8],[.9,-.8],[.9,.8]]],
- main:[[[-.5,-.9],[-.5,.1],[-.75,.35]],[[-.5,.1],[-.5,.6]],[[-.25,.1],[-.25,.85]],[[0,.1],[0,.75]],[[.25,.1],[.25,.55]],[[-.5,-.9],[.4,-.9],[.4,.2],[.25,.55]]],
- infini:(()=>{let p=[];for(let i=0;i<=48;i++){let t=i/48*Math.PI*2,d=1+Math.sin(t)**2;p.push([.9*Math.cos(t)/d,.9*Math.sin(t)*Math.cos(t)/d+(t<Math.PI?.0:0)])}return[p,[[.6,.35],[.85,.55]]]})()
+const cv=document.getElementById('c'),g=cv.getContext('2d'),$=i=>document.getElementById(i);
+// ---- primitives: each returns {p:[[x,y]...], l:layer}. layer 0 = ink, 1 = hole (paper), 2 = ink on top of holes
+const TAU=Math.PI*2;
+const E=(x,y,rx,ry,r=0,l=0,a0=0,a1=TAU,n=28)=>{const p=[];for(let i=0;i<=n;i++){const t=a0+(a1-a0)*i/n,X=rx*Math.cos(t),Y=ry*Math.sin(t);p.push([x+X*Math.cos(r)-Y*Math.sin(r),y+X*Math.sin(r)+Y*Math.cos(r)])}if(a1-a0<TAU-.01)p.push([x,y]);return{p,l}};
+const C=(x,y,r,l=0)=>E(x,y,r,r,0,l);
+const P=(p,l=0)=>({p,l});
+const R=(x0,y0,x1,y1,l=0)=>P([[x0,y0],[x1,y0],[x1,y1],[x0,y1]],l);
+// thick stroke along a path -> list of quads
+const T=(pts,w,l=0)=>{const o=[];for(let i=0;i<pts.length-1;i++){const[a,b]=[pts[i],pts[i+1]],dx=b[0]-a[0],dy=b[1]-a[1],d=Math.hypot(dx,dy)||1,nx=-dy/d*w/2,ny=dx/d*w/2,ex=dx/d*w*.3,ey=dy/d*w*.3;o.push(P([[a[0]+nx-ex,a[1]+ny-ey],[b[0]+nx+ex,b[1]+ny+ey],[b[0]-nx+ex,b[1]-ny+ey],[a[0]-nx-ex,a[1]-ny-ey]],l))}return o};
+const arc=(x,y,r0,r1,a0,a1,n=30)=>{const p=[];for(let i=0;i<=n;i++){const t=i/n,a=a0+(a1-a0)*t,r=r0+(r1-r0)*t;p.push([x+r*Math.cos(a),y+r*Math.sin(a)])}return p};
+// ---- images (asymmetric on purpose)
+const IMG={
+ lune:[C(0,0,.8),C(.38,.22,.66,1),C(-.15,-.2,.07,1),C(-.35,.25,.05,1),C(.75,-.6,.06),P([[.55,.75],[.6,.62],[.73,.6],[.62,.53],[.66,.4],[.55,.48],[.44,.4],[.48,.53],[.37,.6],[.5,.62]],2)],
+ note:[E(-.25,-.6,.3,.2,-.4),R(-.02,-.58,.08,.75),P([[.08,.75],[.55,.45],[.5,.2],[.08,.42]]),E(.45,-.75,.18,.12,-.4),R(.6,-.72,.67,.15)],
+ poisson:[E(-.05,0,.6,.35),P([[.45,0],[.95,.4],[.85,0],[.95,-.4]]),P([[-.2,.3],[.1,.6],[.25,.3]]),P([[-.05,-.3],[.15,-.55],[.2,-.3]]),C(-.38,.08,.07,1),C(-.38,.08,.03,2),...T(arc(-.05,0,.25,.25,-1,1,6),.04,1),C(-.85,.4,.05),C(-.95,.6,.035),C(-.8,.72,.025)],
+ champignon:[E(0,.25,.85,.5,0,0,0,Math.PI),R(-.2,-.8,.15,.3),E(-.03,-.8,.35,.08),C(-.4,.45,.1,1),C(.15,.6,.13,1),C(.5,.35,.08,1),C(-.05,.38,.06,1),E(.55,-.75,.14,.25,.3),E(.55,-.48,.2,.06,.3)],
+ oiseau:[E(0,0,.5,.32,-.2),C(-.45,.32,.22),P([[-.65,.35],[-.95,.3],[-.65,.25]]),P([[-.1,.1],[.4,.5],[.55,.1],[.2,-.05]]),P([[.4,-.05],[.95,.15],[.9,-.05],[.45,-.2]]),C(-.5,.38,.04,1),...T([[-.05,-.3],[-.1,-.7]],.04),...T([[.1,-.3],[.15,-.7]],.04),...T([[-.6,-.72],[.7,-.72]],.05)],
+ chat:[E(.05,-.35,.45,.5),C(-.05,.35,.32),P([[-.33,.5],[-.35,.85],[-.12,.62]]),P([[.08,.64],[.25,.85],[.25,.5]]),...T(arc(.45,-.55,.25,.35,-1.6,1.4,10),.1),E(-.15,.4,.05,.08,0,1),E(.08,.4,.05,.08,0,1),P([[-.08,.25],[.0,.25],[-.04,.2]],1),R(-.3,-.86,.4,-.82,1)],
+ voilier:[P([[-.85,-.45],[.85,-.45],[.6,-.75],[-.6,-.75]]),R(-.03,-.45,.03,.9),P([[.05,.85],[.05,-.35],[.65,-.35]]),P([[-.05,.7],[-.05,-.35],[-.6,-.35]]),P([[.03,.9],[.35,.8],[.03,.7]]),...T(arc(-.6,-.88,.08,.08,0,Math.PI,6),.04),...T(arc(.3,-.88,.08,.08,0,Math.PI,6),.04),C(-.25,-.6,.05,1),C(.25,-.6,.05,1)],
+ chouette:[E(0,-.15,.55,.7),P([[-.5,.4],[-.45,.85],[-.2,.5]]),P([[.2,.5],[.45,.85],[.5,.4]]),C(-.22,.12,.2,1),C(.22,.12,.2,1),C(-.18,.12,.09,2),C(.26,.14,.09,2),P([[-.05,-.02],[.05,-.02],[0,-.15]],1),...T(arc(0,-.35,.3,.3,-2.6,-.5,8),.04,1),...T(arc(0,-.55,.22,.22,-2.4,-.7,8),.04,1),...T([[-.9,-.85],[.9,-.85]],.06),P([[-.15,-.85],[-.1,-.95],[-.05,-.85]]),P([[.1,-.85],[.15,-.95],[.2,-.85]])],
+ escargot:[P([[-.95,-.55],[.6,-.55],[.75,-.35],[-.75,-.35]]),...T(arc(.05,.05,.05,.55,0,4.4*Math.PI,40),.14),P([[.62,-.4],[.75,-.05],[.85,-.35]]),...T([[.72,-.1],[.68,.25]],.03),...T([[.78,-.1],[.9,.2]],.03),C(.68,.27,.04),C(.91,.22,.04)],
+ arbre:[R(-.08,-.85,.12,.0),P([[-.08,-.4],[-.45,-.05],[-.35,-.02],[-.05,-.25]]),C(.05,.35,.42),C(-.35,.15,.3),C(.4,.12,.32),C(-.1,.7,.25),C(.35,.55,.25),C(-.15,.3,.07,1),C(.25,.2,.06,1),C(.05,.55,.05,1),...T([[-.9,-.87],[.9,-.87]],.05),E(.7,-.75,.1,.12)],
+ renard:[P([[-.6,.4],[-.2,.1],[.0,-.3],[-.8,.05],[-.95,.25]]),P([[-.55,.45],[-.45,.85],[-.3,.38]]),P([[-.25,.25],[-.05,.6],[-.05,.15]]),E(.15,-.4,.45,.3,.2),R(-.05,-.85,.05,-.5),R(.35,-.85,.45,-.45),...T(arc(.75,-.1,.15,.3,-1.5,1.8,10),.22),C(-.45,.32,.04,1),C(-.93,.18,.06,2)],
+ baleine:[E(-.1,0,.7,.38,.05),P([[.5,.05],[.95,.45],[.8,.05],[.95,-.3]]),P([[-.1,-.2],[.2,-.5],[.25,-.2]]),E(-.25,-.12,.55,.12,.05,1),...T(arc(-.45,.6,.05,.25,-1.5,1.5,6),.04),...T(arc(-.55,.6,.05,.25,1.6,4.6,6),.04),R(-.52,.35,-.48,.6),C(-.6,.08,.05,1),...T(arc(.2,-.9,.25,.25,.3,2.8,10),.05),...T(arc(-.4,-.9,.2,.2,.3,2.8,10),.05)],
+ main:[E(0,-.4,.4,.42),R(-.38,-.4,-.22,.55),R(-.18,-.3,-.02,.75),R(.02,-.3,.18,.68),R(.22,-.35,.36,.45),P([[.35,-.4],[.75,-.05],[.65,.05],[.25,-.15]]),C(-.3,.55,.08),C(-.1,.75,.08),C(.1,.68,.08),C(.29,.45,.07),C(.0,-.4,.12,1),C(.0,-.4,.05,2)],
+ phare:[P([[-.25,-.75],[.25,-.75],[.15,.35],[-.15,.35]]),R(-.24,-.5,.22,-.35,1),R(-.19,-.1,.19,.05,1),R(-.25,.35,.25,.42),R(-.15,.42,.15,.65),P([[-.2,.65],[.2,.65],[0,.85]]),R(-.07,.48,.07,.6,1),P([[.1,.55],[.95,.75],[.95,.35]]),P([[-.95,-.75],[.95,-.75],[.95,-.95],[-.95,-.95]]),...T(arc(-.6,-.62,.12,.12,0,Math.PI,6),.04),C(-.7,.6,.03),C(-.55,.8,.02)],
+ jardin:[R(-.9,-.9,.9,-.82),P([[-.75,-.82],[-.75,-.1],[-.4,.25],[-.05,-.1],[-.05,-.82]]),R(-.55,-.82,-.35,-.45,1),R(-.25,-.3,-.12,-.15,1),R(-.2,.0,-.12,.25),C(.5,-.2,.3),C(.3,.05,.2),C(.65,.1,.22),R(.45,-.82,.55,-.4),C(.45,-.05,.05,1),C(.7,.65,.15),C(.76,.7,.13,1),...T(arc(-.4,.6,.08,.08,.4,2.7,6),.03),...T(arc(-.2,.75,.06,.06,.4,2.7,6),.03)]
 };
-// [shape, decoys, tolerance, depth, split]
-const L=[['fleche',0,.07,1],['F',0,.065,1.2],['cle',2,.06,1.3],['R',3,.055,1.4],['maison',4,.05,1.5],['sept',6,.05,1.6],['spirale',4,.045,1.6,1],['oeil',8,.045,1.7],['G',8,.042,1.8,1],['eclair',10,.04,1.9],['note',12,.04,2],['interro',12,.038,2,1],['escalier',16,.036,2.1],['main',18,.035,2.2,1],['infini',22,.032,2.4,1]];
+// [image, decoys, tolerance, depth, shards per piece]
+const L=[['lune',0,.06,.8,1],['note',0,.055,1,1],['poisson',2,.05,1.1,1],['champignon',3,.05,1.2,2],['oiseau',4,.045,1.3,2],['chat',5,.045,1.4,2],['voilier',6,.042,1.5,2],['chouette',7,.04,1.6,2],['escargot',8,.04,1.7,2],['arbre',9,.038,1.8,3],['renard',10,.036,1.9,3],['baleine',11,.035,2,3],['main',12,.034,2.1,3],['phare',14,.032,2.2,3],['jardin',16,.03,2.4,3]];
 const ROM=['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV'];
 let st={lv:0};try{st=JSON.parse(localStorage.getItem('angle-mort'))||st}catch(e){}
 const save=()=>{try{localStorage.setItem('angle-mort',JSON.stringify(st))}catch(e){}};
-let lvl,yaw=0,pit=0,vy=0,vp=0,won=0,wonT=0,hintT=-1e9,t0=0;
-// seeded rng per level
+let lvl,yaw=0,pit=0,vy=0,vp=0,won=0,wonT=0,hintT=-1e9;
 const rng=s=>()=>(s=(s*1664525+1013904223)>>>0)/4294967296;
-const rot=(p,y,x)=>{let c=Math.cos(y),s=Math.sin(y);let X=c*p[0]+s*p[2],Z=-s*p[0]+c*p[2],Y=p[1];c=Math.cos(x);s=Math.sin(x);return[X,c*Y-s*Z,s*Y+c*Z]};
-const unrot=(p,y,x)=>{let c=Math.cos(-x),s=Math.sin(-x);let Y=c*p[1]-s*p[2],Z=s*p[1]+c*p[2],X=p[0];c=Math.cos(-y);s=Math.sin(-y);return[c*X+s*Z,Y,-s*X+c*Z]};
+const rot=(p,y,x)=>{let c=Math.cos(y),s=Math.sin(y);const X=c*p[0]+s*p[2],Z=-s*p[0]+c*p[2],Y=p[1];c=Math.cos(x);s=Math.sin(x);return[X,c*Y-s*Z,s*Y+c*Z]};
+const unrot=(p,y,x)=>{let c=Math.cos(-x),s=Math.sin(-x);const Y=c*p[1]-s*p[2],Z=s*p[1]+c*p[2],X=p[0];c=Math.cos(-y);s=Math.sin(-y);return[c*X+s*Z,Y,-s*X+c*Z]};
+// cut a polygon into k wedge shards around its centroid
+function cut(poly,k){
+  if(k<=1||poly.length<6)return[poly];
+  const n=poly.length,cx=poly.reduce((a,p)=>a+p[0],0)/n,cy=poly.reduce((a,p)=>a+p[1],0)/n,o=[];
+  for(let j=0;j<k;j++){const a=Math.floor(j*n/k),b=Math.floor((j+1)*n/k);const s=[[cx,cy]];for(let i=a;i<=Math.min(b,n-1);i++)s.push(poly[i]);if(j==k-1)s.push(poly[0]);o.push(s)}
+  return o;
+}
 function build(i){
-  const [name,dec,tol,dep,split]=L[i],R=rng(i*7919+13);
-  const sy=(R()*2-1)*Math.PI,sp=(R()*2-1)*1.1;
-  const segs=[];
-  // each segment's endpoints get independent depth => coherent only at solution
-  S[name].forEach(pl=>{
-    let zs=pl.map(()=> (R()*2-1)*dep);
-    for(let k=0;k<pl.length-1;k++){
-      let a=pl[k],b=pl[k+1];
-      let za=split&&R()<.5?(R()*2-1)*dep:zs[k], zb=zs[k+1];
-      segs.push({a:unrot([a[0],a[1],za],sy,sp),b:unrot([b[0],b[1],zb],sy,sp),ta:a,tb:b,real:1});
-    }
-  });
-  for(let d=0;d<dec;d++){
-    // decoys: look like fragments near solution plane but drift off
-    let a=[(R()*2-1)*1.1,(R()*2-1)*1.1],ang=R()*6.28,l=.15+R()*.35;
-    let b=[a[0]+Math.cos(ang)*l,a[1]+Math.sin(ang)*l];
-    segs.push({a:unrot([a[0],a[1],(R()*2-1)*dep*1.4],sy+.9+R(),sp-.4+R()*.8),b:unrot([b[0],b[1],(R()*2-1)*dep*1.4],sy+.9+R(),sp-.4+R()*.8),real:0});
+  const[name,dec,tol,dep,k]=L[i],r=rng(i*7919+13);
+  const sy=(r()*2-1)*Math.PI,sp=(r()*2-1)*1.05,sh=[];
+  IMG[name].forEach(pc=>cut(pc.p,k).forEach(poly=>{
+    // planar shard: z = z0 + ax + by -> exact at solution, sheared elsewhere
+    const z0=(r()*2-1)*dep,a=(r()*2-1)*.8,b=(r()*2-1)*.8;
+    sh.push({w:poly.map(([x,y])=>unrot([x,y,z0+a*x+b*y],sy,sp)),t:poly,l:pc.l,real:1});
+  }));
+  for(let d=0;d<dec;d++){ // decoy shards: plausible fragments belonging to no image
+    const x=(r()*2-1)*1.1,y=(r()*2-1)*1.1,s=.08+r()*.2,m=3+(r()*4|0),q=[];
+    for(let j=0;j<m;j++){const t=j/m*TAU+r()*.5;q.push([x+Math.cos(t)*s*(.6+r()*.6),y+Math.sin(t)*s*(.6+r()*.6)])}
+    const z0=(r()*2-1)*dep*1.3,oy=sy+.8+r()*1.5,op=sp+(r()-.5);
+    sh.push({w:q.map(([x,y])=>unrot([x,y,z0],oy,op)),l:0,real:0});
   }
-  // start far from solution
-  yaw=sy+Math.PI*(.6+R()*.6);pit=-sp*.5;vy=vp=0;
-  lvl={segs,sy,sp,tol,n:i};won=0;hintT=-1e9;t0=performance.now();
+  yaw=sy+Math.PI*(.55+r()*.7);pit=-sp*.4;vy=vp=0;
+  lvl={sh,sy,sp,tol,n:i};won=0;hintT=-1e9;
   $('lv').textContent=ROM[i];
 }
-function err(){
-  let e=0,n=0;
-  for(const s of lvl.segs){if(!s.real)continue;
-    for(const [p,t] of [[s.a,s.ta],[s.b,s.tb]]){let q=rot(p,yaw,pit);e+=Math.hypot(q[0]-t[0],q[1]-t[1]);n++}}
-  return e/n;
-}
+function err(){let e=0,n=0;for(const s of lvl.sh){if(!s.real)continue;for(let j=0;j<s.t.length;j+=3){const q=rot(s.w[j],yaw,pit);e+=Math.hypot(q[0]-s.t[j][0],q[1]-s.t[j][1]);n++}}return e/n}
 let W,H,D=1;
 function size(){D=Math.min(devicePixelRatio||1,2);W=cv.width=innerWidth*D;H=cv.height=innerHeight*D}
 addEventListener('resize',size);size();
-// input
 let drag=null;
 cv.addEventListener('pointerdown',e=>{if(won)return;drag={x:e.clientX,y:e.clientY};cv.setPointerCapture(e.pointerId);$('msg').style.opacity=0});
-cv.addEventListener('pointermove',e=>{if(!drag)return;let dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag={x:e.clientX,y:e.clientY};
-  let k=.006*(e.shiftKey?.25:1);vy=dx*k;vp=dy*k;yaw+=vy;pit=Math.max(-1.5,Math.min(1.5,pit+vp))});
+cv.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag={x:e.clientX,y:e.clientY};const k=.006*(e.shiftKey?.25:1);vy=dx*k;vp=dy*k;yaw+=vy;pit=Math.max(-1.5,Math.min(1.5,pit+vp))});
 const up=()=>drag=null;cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
 addEventListener('keydown',e=>{const k=e.shiftKey?.005:.03;if(e.key=='ArrowLeft')yaw-=k;if(e.key=='ArrowRight')yaw+=k;if(e.key=='ArrowUp')pit-=k;if(e.key=='ArrowDown')pit+=k});
 $('hint').onclick=()=>{hintT=performance.now()};
@@ -114,28 +114,27 @@ function frame(now){
   if(!drag&&!won){yaw+=vy;pit=Math.max(-1.5,Math.min(1.5,pit+vp));vy*=.92;vp*=.92}
   const e=err();
   if(!won&&!drag&&Math.abs(vy)+Math.abs(vp)<.002&&e<lvl.tol){won=1;wonT=now}
-  if(won){ // ease to exact
-    let dy=Math.atan2(Math.sin(lvl.sy-yaw),Math.cos(lvl.sy-yaw));yaw+=dy*.12;pit+=(lvl.sp-pit)*.12;
-    if(now-wonT>2600){st.lv=Math.min(lvl.n+1,L.length-1);save();if(lvl.n==L.length-1){$('ov').querySelector('p').textContent='Vous avez tout vu. Ou presque.';$('ov').classList.remove('off');st.lv=0;save()}build(st.lv)}
+  if(won){
+    yaw+=Math.atan2(Math.sin(lvl.sy-yaw),Math.cos(lvl.sy-yaw))*.12;pit+=(lvl.sp-pit)*.12;
+    if(now-wonT>2800){
+      if(lvl.n==L.length-1){$('ov').querySelector('p').textContent='Vous avez tout vu. Ou presque.';$('ov').classList.remove('off');st.lv=0}else st.lv=lvl.n+1;
+      save();build(st.lv)}
   }
-  g.fillStyle='#000';g.fillRect(0,0,W,H);
-  const sc=Math.min(W,H)*.3,cx=W/2,cy=H/2;
-  const near=Math.max(0,1-e/.5); // closeness 0..1
-  const fade=won?Math.min(1,(now-wonT)/600):0;
-  g.lineCap='round';
-  for(const s of lvl.segs){
-    let a=rot(s.a,yaw,pit),b=rot(s.b,yaw,pit);
-    let z=(a[2]+b[2])/2;
-    let al=s.real?.35+.55*near:.4*(1-fade);
-    al*=.75+.25*Math.tanh(-z*.5);
-    g.strokeStyle=`rgba(255,255,255,${al})`;
-    g.lineWidth=(s.real?1.6+fade*1.4:1)*D;
-    g.beginPath();g.moveTo(cx+a[0]*sc,cy-a[1]*sc);g.lineTo(cx+b[0]*sc,cy-b[1]*sc);g.stroke();
-    if(s.real&&!won){g.fillStyle=`rgba(255,255,255,${al})`;for(const p of[a,b]){g.beginPath();g.arc(cx+p[0]*sc,cy-p[1]*sc,1.6*D,0,7);g.fill()}}
+  g.fillStyle='#fff';g.fillRect(0,0,W,H);
+  const sc=Math.min(W,H)*.32,cx=W/2,cy=H/2,fade=won?Math.min(1,(now-wonT)/700):0;
+  const pr=lvl.sh.map(s=>{const q=s.w.map(p=>rot(p,yaw,pit));return{s,q,z:q.reduce((a,p)=>a+p[2],0)/q.length}});
+  // ink layer sorted back-to-front, then holes, then top ink
+  for(const L of[0,1,2]){
+    pr.filter(o=>o.s.l==L).sort((a,b)=>b.z-a.z).forEach(({s,q,z})=>{
+      let col=L==1?'255,255,255':'0,0,0',al=1;
+      if(!s.real)al=1-fade;
+      if(al<=0)return;
+      g.fillStyle=g.strokeStyle=`rgba(${col},${al})`;g.lineWidth=.8*D;g.lineJoin='round';
+      g.beginPath();q.forEach((p,j)=>g[j?'lineTo':'moveTo'](cx+p[0]*sc,cy-p[1]*sc));g.closePath();g.fill();g.stroke();
+    });
   }
-  // hint: faint ring whose radius shrinks as you approach
-  if(now-hintT<1800&&!won){let k=1-(now-hintT)/1800;g.strokeStyle=`rgba(255,255,255,${.5*k})`;g.lineWidth=D;g.beginPath();g.arc(cx,cy,sc*(.15+e*2.2),0,7);g.stroke()}
-  if(won){g.strokeStyle=`rgba(255,255,255,${.25*fade*(1-Math.min(1,(now-wonT-1200)/1400))})`;g.lineWidth=D;g.beginPath();g.arc(cx,cy,sc*(1.2+fade*.3),0,7);g.stroke()}
+  if(now-hintT<1800&&!won){const k=1-(now-hintT)/1800;g.strokeStyle=`rgba(0,0,0,${.45*k})`;g.lineWidth=D;g.beginPath();g.arc(cx,cy,sc*(.12+e*2),0,TAU);g.stroke()}
+  if(won&&now-wonT<2200){g.strokeStyle=`rgba(0,0,0,${.3*fade*(1-(now-wonT)/2200)})`;g.lineWidth=D;g.beginPath();g.arc(cx,cy,sc*(1.2+fade*.3),0,TAU);g.stroke()}
   requestAnimationFrame(frame);
 }
 build(Math.min(st.lv|0,L.length-1));
