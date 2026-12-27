@@ -4,7 +4,7 @@ import { Bag } from './craft/bag';
 import { Belt } from './craft/belt';
 import { BASES, type BaseId, type Matter } from './craft/matter';
 import { BRANCHES, discovery, type DiscoveryId } from './craft/plans';
-import { FLOATS_NEEDED, fitsRaft, isFloat } from './craft/raft';
+import { FLOATS_NEEDED, fitsRaft, isFloat, isRaftPart, raftSpot } from './craft/raft';
 import { advice, kindOf, placeFor, slotOf, type ShelterState } from './craft/shelter';
 import { familyOf, isTool } from './craft/sort';
 import type { Ground, Sound } from './audio/sound';
@@ -835,7 +835,6 @@ export class Game {
     const m = this.held;
     if (!m) return null;
     const uses = usesOf(m);
-    const { x, z } = this.player.position;
     const ashore = !this.player.aboard && !this.player.perched;
 
     if (m.plan === 'canne') {
@@ -865,22 +864,40 @@ export class Game {
       if (work) return work;
       if (m.plan === 'nasse') return { label: 'Poser la nasse', motion: 'poser', run: () => this.setTrap(m) };
       if (m.plan === 'foyer' || m.plan === 'coffre') return { label: `Bâtir : ${m.name}`, motion: 'poser', run: () => this.build(m) };
-      const at = this.raft.group.position;
-      if (this.raft.exists) {
-        const near = Math.hypot(at.x - this.eye.x, at.z - this.eye.z) < 3.4;
-        if (near && !this.raft.full && fitsRaft(m)) return { label: 'Fixer au radeau', motion: 'poser', run: () => this.extendRaft(m) };
-      } else if (isFloat(m)) {
-        return heightAt(x, z) < 0.4
-          ? { label: 'Mettre à l’eau', motion: 'poser', run: () => this.extendRaft(m) }
-          : { label: 'Mettre à l’eau', run: () => this.toast('Il faut l’apporter au bord de la plage.') };
-      }
     }
+    const rig = this.player.perched ? null : this.raftGesture(m);
+    if (rig) return rig;
     if (m.plan ? portionsOf(m) > 0 : uses.nourrir > ABLE && uses.nourrir >= uses.bruler) return { label: 'Manger', motion: 'manger', run: () => this.eat(m, portionsOf(m)) };
     if (ashore && m.plan === 'torche') return { label: 'Allumer un feu', motion: 'poser', run: () => this.light(this.bag.list().map((s) => s.matter).find((k) => !k.plan && usesOf(k).bruler > 0.35) ?? null, true) };
     if (ashore && uses.bruler > 0.35 && !m.plan) return { label: 'Allumer un feu', motion: 'poser', run: () => this.light(m, false) };
     if (m.plan === 'lance') return { label: 'Lancer', motion: 'lancer', run: () => this.hurl(m, 1.1, 14) };
     if (m.props.durete >= 0.65 && !m.plan) return { label: 'Lancer', motion: 'lancer', run: () => this.hurl(m, 0.5, 11) };
     return null;
+  }
+
+  /** Une pièce de radeau en main : la fixer, ou dire où et pourquoi pas ici. */
+  private raftGesture(m: Matter): Gesture | null {
+    const { raft } = this, { x, z } = this.player.position, made = isRaftPart(m), { aboard } = this.player;
+    if (!fitsRaft(m) || (aboard && !made)) return null;
+    if (!raft.exists) {
+      if (!made) return null;
+      if (!isFloat(m)) return { label: 'Fixer au radeau', run: () => this.toast('Il faut d’abord un radeau : des flotteurs, au bord de l’eau.') };
+      return heightAt(x, z) < 0.4
+        ? { label: 'Mettre à l’eau', motion: 'poser', run: () => this.extendRaft(m) }
+        : { label: 'Mettre à l’eau', run: () => this.toast('Il faut l’apporter au bord de la plage.') };
+    }
+    const dx = raft.group.position.x - this.eye.x, dz = raft.group.position.z - this.eye.z, away = Math.hypot(dx, dz);
+    if (away < 4) {
+      const spot = raftSpot(raft.parts, m);
+      if (spot !== null) return { label: spot >= 0 && isFloat(m) && isFloat(raft.parts[spot]) ? 'Remplacer un flotteur' : 'Fixer au radeau', motion: 'poser', run: () => this.extendRaft(m) };
+      return made ? { label: 'Fixer au radeau', run: () => this.toast(isFloat(m) ? 'Cinq flotteurs, côte à côte : il n’y a plus de place. Un flotteur creux remplacerait un plein.' : 'Il en porte déjà assez.') } : null;
+    }
+    // Trop loin pour le voir : on dit de quel côté il attend.
+    return made ? { label: 'Où est le radeau ?', run: () => {
+      const front = this.forward.x * dx + this.forward.z * dz, right = this.forward.x * dz - this.forward.z * dx;
+      const side = Math.abs(front) > Math.abs(right) ? (front > 0 ? 'droit devant toi' : 'derrière toi') : right > 0 ? 'sur ta droite' : 'sur ta gauche';
+      this.toast(`Cela se fixe au radeau, qui attend au bord de l’eau : à ${Math.round(away / 0.7)} pas, ${side}.`);
+    } } : null;
   }
 
   /** Le foyer protège les flammes du vent. */
@@ -1096,9 +1113,10 @@ export class Game {
     if (!this.raft.exists && !this.raft.launch(...this.ahead(1.5))) return this.toast('La mer brise trop fort ici.');
     if (!this.spend(m)) return;
     this.sound.play('eau');
-    const wasReady = this.raft.state.ready;
-    this.raft.add(m);
-    const { floats, ready } = this.raft.state;
+    const { ready: wasReady, load } = this.raft.state, old = this.raft.fit(m, raftSpot(this.raft.parts, m) ?? -1);
+    if (old) this.receive(old);
+    const { floats, ready, load: now } = this.raft.state;
+    if (ready && wasReady && isFloat(m)) this.toast(`Il s’enfonce moins : il porte ${now} kilos, au lieu de ${load}.${old ? ' Tu récupères l’ancien flotteur.' : ''}`);
     if (ready && !wasReady) {
       if (this.known.has('radeau')) this.toast('Il flotte, et il tient.');
       this.discover('radeau');
