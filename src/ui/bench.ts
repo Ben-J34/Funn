@@ -1,7 +1,7 @@
 import { MAX_PARTS, canAssemble, omen, usesOf, type Assembly, type EffectKind } from '../craft/assemble';
 import { Bag, type Stack } from '../craft/bag';
 import type { Belt } from '../craft/belt';
-import { BRANCHES, PLANS, ROLE_INFO, discovery, formula, gather, insight, planOf, rolesOf, type DiscoveryId, type PlanId, type Role } from '../craft/plans';
+import { BRANCHES, PLANS, ROLE_INFO, begins, discovery, formula, gather, insight, planOf, ponder, rolesOf, type DiscoveryId, type PlanId, type Role } from '../craft/plans';
 import { PROPERTIES, PROPERTY_LABELS, USES, type Matter, type Property, type Use } from '../craft/matter';
 import { FAMILIES, FAMILY_LABELS, byProperty, familyOf, sorted } from '../craft/sort';
 import type { Thumbs } from './thumbs';
@@ -88,6 +88,8 @@ export class Bench {
   private sort: Property | null = null;
   /** Question en attente avant un mélange sans nom ; tout autre toucher l'efface. */
   private doubt = false;
+  /** Combien de fois on a réfléchi à chaque pressentiment. */
+  private readonly pondered = new Map<DiscoveryId, number>();
   /** Arrivés depuis la dernière ouverture. */
   private readonly fresh = new Set<string>();
 
@@ -207,9 +209,11 @@ export class Bench {
       }
       slots.append(b);
     }
-    const mood = omen(this.parts), asking = this.doubt;
+    const mood = omen(this.parts), asking = this.doubt, right = planOf(this.parts, usesOf) !== null;
+    const felt = new Set(BRANCHES.flatMap((b) => b.items).map((d) => d.id).filter((id) => insight(id, this.known) === 'pressenti'));
+    const started = !right && begins(this.parts, felt, usesOf);
     this.doubt = false;
-    const line = el('p', this.parts.length < 2 ? 'Choisis au moins deux pièces. La première, le cœur, compte davantage.' : OMENS[mood], mood);
+    const line = el('p', this.parts.length < 2 ? 'Choisis au moins deux pièces. La première, le cœur, compte davantage.' : right ? 'Les pièces s’accordent.' : started && mood === 'calme' ? 'Un début d’idée. Il manque encore quelque chose.' : OMENS[mood], mood);
     line.id = 'omen';
     const build = () => {
       const result = this.actions.assemble(this.parts);
@@ -227,12 +231,12 @@ export class Bench {
         // Un double toucher sur « Assembler » ne vaut pas une réponse.
         button('Essayer quand même', () => performance.now() - since > 400 && build()),
       );
-      ask.append(el('p', 'Cela ne ressemble à aucune création du carnet. Les pièces seront consommées.'), row);
+      ask.append(el('p', started ? 'Il manque une pièce à cette idée. Assemblées ainsi, celles-ci seront consommées.' : 'Cela ne ressemble à aucune création du carnet. Les pièces seront consommées.'), row);
       box.append(slots, line, ask);
       return box;
     }
     const make = button('Assembler', () => {
-      if (planOf(this.parts, usesOf)) return build();
+      if (right) return build();
       this.doubt = true;
       this.render();
     });
@@ -338,6 +342,7 @@ export class Bench {
         const node = el('div', '', `node ${state}`);
         node.append(el('strong', state === 'trouve' ? d.name : '?'));
         node.append(el('p', state === 'trouve' ? d.note : state === 'pressenti' ? d.hint : 'Rien ne te vient encore.'));
+        if (state === 'pressenti') node.append(...this.musing(d.id, node, stacks));
         // Ce qu'on a compris une fois, on sait le refaire.
         const plan = state === 'trouve' && PLANS.find((p) => p.id === d.id);
         if (plan) {
@@ -358,6 +363,26 @@ export class Bench {
       }
       return box;
     });
+  }
+
+  /** Un pressentiment, éclairé pas à pas : à chaque réflexion, une pièce de plus, et où la chercher. */
+  private musing(id: DiscoveryId, node: HTMLElement, stacks: readonly Stack[]): HTMLElement[] {
+    const steps = this.pondered.get(id) ?? 0, { thoughts, left, aid } = ponder(id, steps, stacks.map((s) => s.matter), usesOf), out: HTMLElement[] = [];
+    if (aid) out.push(el('p', aid, 'aid'));
+    if (thoughts.length) {
+      const list = el('ul', '', 'recipe');
+      for (const t of thoughts) {
+        const row = el('li', `${t.count} ${t.name}`), say = el('span', t.sense);
+        say.append(t.where ? el('small', t.where, 'lack') : el('small', 'tu en as'));
+        row.append(say);
+        list.append(row);
+      }
+      if (left) list.append(el('li', left > 1 ? `… et ${left} autres pièces` : '… et une autre pièce', 'rest'));
+      out.push(list);
+    }
+    if (steps && !left) node.querySelector('strong')!.textContent = discovery(id).name;
+    if (!steps || left) out.push(button(steps ? 'Réfléchir encore' : 'Réfléchir', () => this.after(() => this.pondered.set(id, steps + 1)), 'again'));
+    return out;
   }
 
   /** Les pièces d'une création déjà trouvée, et ce qui dans le sac peut les tenir. */

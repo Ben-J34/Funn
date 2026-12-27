@@ -168,6 +168,8 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
 .recipe li { display: grid; grid-template-columns: 7.5em 1fr; gap: 8px; line-height: 1.5; }
 .recipe span { color: var(--dim); }
 .recipe .lack { color: var(--ember); }
+.recipe small { display: block; font-size: 12px; }
+.recipe .rest { display: block; color: var(--dim); }
 .node .or { font-style: italic; }
 .hint { margin: 10px 0 0; font-size: 13px; color: var(--dim); }
 .branch { margin-top: 10px; }
@@ -178,6 +180,7 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
 .node strong { font: 400 17px/1.2 Georgia, serif; }
 .node p { margin: 2px 0 0; font-size: 13px; color: var(--dim); }
 .node.pressenti p { color: var(--ink); font-style: italic; }
+.node.pressenti .aid { margin-top: 6px; font-style: normal; }
 .node.inconnu { opacity: 0.5; }
 #slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
 #slots button { min-height: 86px; }

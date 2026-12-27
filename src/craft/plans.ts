@@ -13,25 +13,25 @@ type Uses = Record<Use, number>;
 /** Pièces d'ouvrage : elles ne valent plus que pour ce qu'elles sont, jamais comme simple lien ou simple nappe. */
 const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri', 'porte', 'coffre', 'gouvernail', 'balancier', 'nasse', 'salaison', 'parure'];
 
-/** Comment un rôle s'appelle, et ce qu'on y cherche. */
-export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string }> = {
-  lame: { name: 'lame', many: 'lames', sense: 'ce qui tranche' },
-  dur: { name: 'pièce dure', many: 'pièces dures', sense: 'ce qui cogne sans céder' },
-  manche: { name: 'perche', many: 'perches', sense: 'long et rigide : poteau ou manche' },
-  lien: { name: 'lien', many: 'liens', sense: 'souple et solide : ce qui attache' },
-  nappe: { name: 'nappe', many: 'nappes', sense: 'souple et large : ce qui couvre' },
-  poix: { name: 'poix', many: 'poix', sense: 'colle, bouche et brûle longtemps' },
-  terre: { name: 'terre', many: 'terres', sense: 'se pétrit et ne brûle pas' },
-  crochet: { name: 'hameçon', many: 'hameçons', sense: 'ce qui retient' },
-  tige: { name: 'tige creuse', many: 'tiges creuses', sense: 'raide et si légère qu’elle flotte' },
-  verre: { name: 'verre noir', many: 'verres noirs', sense: 'plus dur que tout, et fin comme un rasoir' },
-  perle: { name: 'perle', many: 'perles', sense: 'petit, dur et léger : ce qui s’enfile' },
-  cristal: { name: 'cristal', many: 'cristaux', sense: 'ce qui dessèche et conserve' },
-  vivre: { name: 'vivre', many: 'vivres', sense: 'ce qui se mange' },
-  claie: { name: 'claie', many: 'claies', sense: 'un panneau tressé' },
-  torchis: { name: 'torchis', many: 'torchis', sense: 'ce qui garnit un mur' },
-  toit: { name: 'toit', many: 'toits', sense: 'ce qui abrite' },
-  toitepais: { name: 'toit épais', many: 'toits épais', sense: 'ce qui abrite mieux' },
+/** Comment un rôle s'appelle, ce qu'on y cherche, et où. */
+export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string; where: string }> = {
+  lame: { name: 'lame', many: 'lames', sense: 'ce qui tranche', where: 'naît de deux pièces dures frappées l’une contre l’autre' },
+  dur: { name: 'pièce dure', many: 'pièces dures', sense: 'ce qui cogne sans céder', where: 'sur la plage' },
+  manche: { name: 'perche', many: 'perches', sense: 'long et rigide : poteau ou manche', where: 'sur le rivage et au pied des arbres' },
+  lien: { name: 'lien', many: 'liens', sense: 'souple et solide : ce qui attache', where: 'au pied des arbres' },
+  nappe: { name: 'nappe', many: 'nappes', sense: 'souple et large : ce qui couvre', where: 'dans les sous-bois, ou sur le dos du gibier si tu as une lame' },
+  poix: { name: 'poix', many: 'poix', sense: 'colle, bouche et brûle longtemps', where: 'au pied des pins' },
+  terre: { name: 'terre', many: 'terres', sense: 'se pétrit et ne brûle pas', where: 'juste au bord de l’eau' },
+  crochet: { name: 'hameçon', many: 'hameçons', sense: 'ce qui retient', where: 'tu sais déjà le faire' },
+  tige: { name: 'tige creuse', many: 'tiges creuses', sense: 'raide et si légère qu’elle flotte', where: 'au pied des hautes touffes, près de l’eau' },
+  verre: { name: 'verre noir', many: 'verres noirs', sense: 'plus dur que tout, et fin comme un rasoir', where: 'dans le cratère et sur ses flancs' },
+  perle: { name: 'perle', many: 'perles', sense: 'petit, dur et léger : ce qui s’enfile', where: 'dans le lagon, sous un mètre d’eau' },
+  cristal: { name: 'cristal', many: 'cristaux', sense: 'ce qui dessèche et conserve', where: 'au bord de la vase, dans la mangrove' },
+  vivre: { name: 'vivre', many: 'vivres', sense: 'ce qui se mange', where: 'les buissons, la chasse et la mer en donnent' },
+  claie: { name: 'claie', many: 'claies', sense: 'un panneau tressé', where: 'tu sais déjà le faire' },
+  torchis: { name: 'torchis', many: 'torchis', sense: 'ce qui garnit un mur', where: 'tu sais déjà le faire' },
+  toit: { name: 'toit', many: 'toits', sense: 'ce qui abrite', where: 'tu sais déjà le faire' },
+  toitepais: { name: 'toit épais', many: 'toits épais', sense: 'ce qui abrite mieux', where: 'tu sais déjà le faire' },
 };
 
 const NONE: Uses = { frapper: 0, trancher: 0, lier: 0, bruler: 0, eclairer: 0, nourrir: 0 };
@@ -164,6 +164,14 @@ export function formula(roles: readonly Role[], owned: readonly Matter[], usesOf
   });
 }
 
+/** Ces pièces sont-elles le début d'un des plans donnés ? Il en manque au moins une. */
+export function begins(parts: readonly Matter[], ids: ReadonlySet<DiscoveryId>, usesOf: (m: Matter) => Uses): boolean {
+  const uses = parts.map(usesOf);
+  const fill = (k: number, roles: Role[]): boolean =>
+    k === parts.length ? roles.length > 0 : roles.some((r, i) => fits(r, parts[k], uses[k]) && fill(k + 1, roles.filter((_, j) => j !== i)));
+  return parts.length > 0 && PLANS.some((p) => ids.has(p.id) && [p.roles, p.or].some((r) => r && fill(0, r)));
+}
+
 export interface Discovery {
   id: DiscoveryId;
   name: string;
@@ -171,6 +179,8 @@ export interface Discovery {
   after: DiscoveryId[];
   /** Pressentiment, tant que ce n'est pas trouvé. */
   hint: string;
+  /** En y réfléchissant : pour un geste ou un lieu, qui n'a pas de plan d'où tirer l'idée. */
+  aid?: string;
   /** Ce qu'on a compris, une fois trouvé. */
   note: string;
 }
@@ -189,17 +199,17 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
     name: 'Chasser',
     items: [
       { id: 'lance', name: 'Lance', after: ['eclat', 'corde'], hint: 'Pour toucher ce qui fuit, il faut un éclat au bout d’une longue portée.', note: 'Une lame, deux perches bout à bout. Elle se jette et se reprend.' },
-      { id: 'depouille', name: 'Dépouille', after: ['couteau'], hint: 'Un gibier, une lame dans le sac : rien ne se perd.', note: 'Avec une lame, le gibier donne aussi sa peau et ses os.' },
-      { id: 'cuisson', name: 'Cuisson', after: ['feu'], hint: 'La chair crue pèse sur l’estomac. Et près des flammes ?', note: 'Cuit, ce qui vivait nourrit bien mieux et s’apaise.' },
+      { id: 'depouille', name: 'Dépouille', after: ['couteau'], hint: 'Un gibier, une lame dans le sac : rien ne se perd.', aid: 'Une bête à fourrure, chassée avec une lame dans le sac. Les crabes et les oiseaux n’ont pas de peau à donner.', note: 'Avec une lame, le gibier donne aussi sa peau et ses os.' },
+      { id: 'cuisson', name: 'Cuisson', after: ['feu'], hint: 'La chair crue pèse sur l’estomac. Et près des flammes ?', aid: 'Tiens ce qui se mange en main, devant un feu allumé.', note: 'Cuit, ce qui vivait nourrit bien mieux et s’apaise.' },
       { id: 'hamecon', name: 'Hameçon', after: ['eclat'], hint: 'Une arête coupante peut courber une pointe dans ce qui est rigide.', note: 'Une lame, une tige rigide : une pointe qui retient.' },
       { id: 'canne', name: 'Canne à pêche', after: ['hamecon', 'corde'], hint: 'La pointe est prête. Il faut la porter loin, au bout d’un fil.', note: 'Un hameçon au bout d’une perche. Face à l’eau, lance et regarde le bouchon.' },
-      { id: 'peche', name: 'Pêche', after: ['canne'], hint: 'Le bouchon frémit, puis plonge. Pas avant.', note: 'On ferre quand le bouchon plonge. Le large et les heures basses donnent mieux.' },
+      { id: 'peche', name: 'Pêche', after: ['canne'], hint: 'Le bouchon frémit, puis plonge. Pas avant.', aid: 'Face à l’eau profonde, lance, puis attends que le bouchon s’enfonce tout à fait pour tirer.', note: 'On ferre quand le bouchon plonge. Le large et les heures basses donnent mieux.' },
     ],
   },
   {
     name: 'S’abriter',
     items: [
-      { id: 'feu', name: 'Feu', after: [], hint: 'Quelque chose qui brûle, et de quoi faire jaillir une étincelle.', note: 'Un combustible en main, deux choses dures dans le sac.' },
+      { id: 'feu', name: 'Feu', after: [], hint: 'Quelque chose qui brûle, et de quoi faire jaillir une étincelle.', aid: 'Garde deux pièces dures dans le sac, prends en main ce qui brûle bien, et utilise-le au sec, loin de l’eau.', note: 'Un combustible en main, deux choses dures dans le sac.' },
       { id: 'torche', name: 'Torche', after: ['feu'], hint: 'Certains pins pleurent une matière qui brûle longtemps.', note: 'Une perche enduite de poix. Elle réchauffe et allume sans étincelle.' },
       { id: 'foyer', name: 'Foyer', after: ['feu'], hint: 'Le vent dévore les flammes. De la pierre jointoyée les protégerait.', note: 'Deux pierres et de la terre. Le feu y dure trois fois plus.' },
       { id: 'manteau', name: 'Manteau', after: ['corde'], hint: 'Deux épaisseurs cousues garderaient la chaleur.', note: 'Deux nappes, un lien. Porté dans le sac, il retient la chaleur.' },
@@ -209,7 +219,7 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
     name: 'Bâtir',
     items: [
       { id: 'toit', name: 'Toit', after: ['corde'], hint: 'Quelque chose de large, tendu sur une perche, arrêterait la pluie.', note: 'Une nappe tendue sur une perche. Il lui faut un appui.' },
-      { id: 'roche', name: 'Abri sous roche', after: ['toit'], hint: 'Un toit n’a pas besoin de murs s’il trouve où s’appuyer. L’île ne manque pas de rochers.', note: 'Un toit adossé au rocher : le plus simple des abris. On y dort, et on s’y réveille.' },
+      { id: 'roche', name: 'Abri sous roche', after: ['toit'], hint: 'Un toit n’a pas besoin de murs s’il trouve où s’appuyer. L’île ne manque pas de rochers.', aid: 'Tiens un toit en main, face à un rocher plus haut que toi.', note: 'Un toit adossé au rocher : le plus simple des abris. On y dort, et on s’y réveille.' },
       { id: 'abri', name: 'Tente', after: ['toit'], hint: 'Une perche de plus, et le toit tiendrait debout tout seul.', note: 'Elle se pose n’importe où. On y dort, et on s’y réveille.' },
       { id: 'litiere', name: 'Litière', after: ['roche'], hint: 'Le sol boit la chaleur de celui qui y dort. Deux épaisseurs l’en sépareraient.', note: 'À étendre sous un abri : on y dort mieux.' },
       { id: 'toitepais', name: 'Toit épais', after: ['toit'], hint: 'Un toit laisse encore passer des gouttes. Et avec une couche de plus ?', note: 'Un toit doublé. Il remplace le premier sur un abri déjà bâti.' },
@@ -218,7 +228,7 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'torchis', name: 'Torchis', after: ['claie'], hint: 'La terre se fend en séchant. Il lui faudrait de quoi la retenir.', note: 'De la terre armée d’une nappe effilochée. Elle garnit les murs.' },
       { id: 'mur', name: 'Mur de torchis', after: ['torchis'], hint: 'Le panneau est plein de trous, la terre ne tient pas debout. Et ensemble ?', note: 'Une claie garnie de torchis : le froid reste dehors.' },
       { id: 'ossature', name: 'Ossature', after: ['claie', 'toit'], hint: 'Deux panneaux dressés face à face, bien attachés, porteraient bien plus qu’une toile.', note: 'Le squelette d’une cabane. Il attend un toit et trois murs.' },
-      { id: 'cabane', name: 'Cabane', after: ['ossature'], hint: 'L’ossature est debout. Il reste à la couvrir et à la fermer.', note: 'Un toit et trois murs. Une vraie maison, ou presque.' },
+      { id: 'cabane', name: 'Cabane', after: ['ossature'], hint: 'L’ossature est debout. Il reste à la couvrir et à la fermer.', aid: 'Sur l’ossature, pose un toit, puis un mur sur trois côtés : regarde le côté à garnir.', note: 'Un toit et trois murs. Une vraie maison, ou presque.' },
       { id: 'porte', name: 'Porte', after: ['cabane'], hint: 'Trois côtés tiennent, mais la nuit entre encore par-devant.', note: 'Une claie doublée, pendue à un montant. Fermée, elle garde la chaleur dans la cabane.' },
       { id: 'coffre', name: 'Coffre', after: ['claie', 'toit'], hint: 'Le sac déborde. Des panneaux repliés et doublés garderaient le reste au sec.', note: 'Des claies doublées d’une nappe. Ouvert, le carnet y puise aussi ses pièces.' },
     ],
@@ -228,22 +238,22 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
     items: [
       { id: 'corde', name: 'Corde', after: [], hint: 'Un brin casse. Deux brins tordus ensemble ?', note: 'Deux liens tressés : plus solides qu’un seul.' },
       { id: 'flotteur', name: 'Flotteur', after: ['corde'], hint: 'Un tronc roule sous le pied. Trois, serrés ensemble, non.', note: 'Trois perches et un lien. Trois flotteurs portent un homme.' },
-      { id: 'radeau', name: 'Radeau', after: ['flotteur'], hint: 'Au bord de l’eau : des flotteurs, et de quoi les tenir entre eux.', note: 'Trois flotteurs reliés par deux liens.' },
+      { id: 'radeau', name: 'Radeau', after: ['flotteur'], hint: 'Au bord de l’eau : des flotteurs, et de quoi les tenir entre eux.', aid: 'Tiens un flotteur face à la mer. Il en faut trois, puis deux liens.', note: 'Trois flotteurs reliés par deux liens.' },
       { id: 'voile', name: 'Voile', after: ['flotteur'], hint: 'Le vent du large pousse tout ce qui lui résiste.', note: 'Deux nappes, une vergue, un lien. Ajoutée au radeau, elle le lance.' },
       { id: 'rame', name: 'Rame', after: ['radeau', 'claie'], hint: 'Les mains brassent peu d’eau. Un panneau au bout d’un bras de levier en prendrait davantage.', note: 'Une claie au bout d’une perche. Tenue à bord, elle ajoute ta force à celle du vent.' },
-      { id: 'epave', name: 'L’épave', after: ['radeau'], hint: 'Elle attend au large.', note: 'De la toile et du cuivre flottent contre sa coque.' },
-      { id: 'bord', name: 'À bord', after: ['epave'], hint: 'Du côté où elle penche, un filet pend jusqu’à l’eau.', note: 'Le pont tient encore. Tout n’a pas été emporté.' },
+      { id: 'epave', name: 'L’épave', after: ['radeau'], hint: 'Elle attend au large.', aid: 'Monte sur le radeau et va jusqu’à la coque.', note: 'De la toile et du cuivre flottent contre sa coque.' },
+      { id: 'bord', name: 'À bord', after: ['epave'], hint: 'Du côté où elle penche, un filet pend jusqu’à l’eau.', aid: 'Amène le radeau contre le côté le plus bas de la coque : le filet s’y grimpe.', note: 'Le pont tient encore. Tout n’a pas été emporté.' },
       { id: 'gouvernail', name: 'Gouvernail', after: ['voile', 'rame'], hint: 'Le vent pousse, mais il choisit la route. Une rame plus longue, fixée à la poupe, déciderait à sa place.', note: 'Une claie au bout de deux perches. Fixé au radeau, il tient le cap jusque dans la barre.' },
-      { id: 'large', name: 'Le large', after: ['gouvernail', 'cap'], hint: 'Le cap est connu, le radeau obéit. Reste à choisir son jour, et à remplir le sac pour la route.', note: 'La barre s’est ouverte. Tu sais maintenant que l’île se quitte.' },
+      { id: 'large', name: 'Le large', after: ['gouvernail', 'cap'], hint: 'Le cap est connu, le radeau obéit. Reste à choisir son jour, et à remplir le sac pour la route.', aid: 'Un gouvernail et une voile sur le radeau, un ciel calme, de quoi manger, un sac pas trop lourd. Puis droit sur le couchant.', note: 'La barre s’est ouverte. Tu sais maintenant que l’île se quitte.' },
     ],
   },
   {
     name: 'L’autre terre',
     items: [
-      { id: 'terre', name: 'La grande île', after: ['large'], hint: 'Une fumée, à l’horizon. Une fumée ne s’allume pas toute seule.', note: 'Un lagon, une rivière, une montagne éteinte. L’île à l’épave est à trois jours, droit sur le levant.' },
-      { id: 'braises', name: 'Le foyer tiède', after: ['terre'], hint: 'La fumée monte de la plaine, de l’autre côté de la rivière. En amont, l’eau est basse.', note: 'Les braises vivent encore, le poisson sèche. Ils t’ont vu venir, et ils ont préféré regarder de loin.' },
-      { id: 'cratere', name: 'La montagne éteinte', after: ['terre'], hint: 'Une ancienne coulée ouvre le flanc de la montagne. On doit pouvoir la remonter.', note: 'Le feu est parti depuis longtemps. Il a laissé du verre noir, plus tranchant que tout ce que tu connais.' },
-      { id: 'pierres', name: 'Les pierres dressées', after: ['terre'], hint: 'Au nord de la plaine, sur le cap, quelque chose se dresse qui n’est pas un arbre.', note: 'Quelqu’un a taillé ces pierres, il y a longtemps. Ce qui y est gravé bat au même rythme que l’algue.' },
+      { id: 'terre', name: 'La grande île', after: ['large'], hint: 'Une fumée, à l’horizon. Une fumée ne s’allume pas toute seule.', aid: 'Elle est au bout des trois jours de mer, droit sur le couchant.', note: 'Un lagon, une rivière, une montagne éteinte. L’île à l’épave est à trois jours, droit sur le levant.' },
+      { id: 'braises', name: 'Le foyer tiède', after: ['terre'], hint: 'La fumée monte de la plaine, de l’autre côté de la rivière. En amont, l’eau est basse.', aid: 'Le foyer est dans la plaine, au levant. Remonte la rivière jusqu’au gué.', note: 'Les braises vivent encore, le poisson sèche. Ils t’ont vu venir, et ils ont préféré regarder de loin.' },
+      { id: 'cratere', name: 'La montagne éteinte', after: ['terre'], hint: 'Une ancienne coulée ouvre le flanc de la montagne. On doit pouvoir la remonter.', aid: 'La montagne est au nord-ouest. Cherche l’ouverture dans sa pente.', note: 'Le feu est parti depuis longtemps. Il a laissé du verre noir, plus tranchant que tout ce que tu connais.' },
+      { id: 'pierres', name: 'Les pierres dressées', after: ['terre'], hint: 'Au nord de la plaine, sur le cap, quelque chose se dresse qui n’est pas un arbre.', aid: 'Le cap est au nord-est de l’île.', note: 'Quelqu’un a taillé ces pierres, il y a longtemps. Ce qui y est gravé bat au même rythme que l’algue.' },
       { id: 'balancier', name: 'Flotteur creux', after: ['terre'], hint: 'Au bord de l’eau poussent des tiges creuses. Le bois flotte ; elles, elles refusent de couler.', note: 'Trois tiges creuses et un lien. Il porte presque deux fois plus qu’un flotteur de bois.' },
       { id: 'salaison', name: 'Salaison', after: ['terre'], hint: 'La mer se retire des vasières et laisse une croûte blanche. Elle dessèche les lèvres. Et la chair ?', note: 'Deux vivres et du sel : trois portions, faites pour la mer.' },
       { id: 'nasse', name: 'Nasse', after: ['braises'], hint: 'Près du foyer, deux panneaux roulés l’un dans l’autre sur une tige creuse. L’entrée est large, la sortie introuvable.', note: 'Deux claies, une tige creuse. Posée en eau basse, elle pêche sans toi.' },
@@ -254,10 +264,10 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
   {
     name: 'Se souvenir',
     items: [
-      { id: 'page1', name: 'Page de l’habitacle', after: ['bord'], hint: 'Quelqu’un tenait un journal, près de la barre.', note: '« Six jours de brume. Le compas tourne sans s’arrêter. Le maître d’équipage dit que cela vient d’en dessous, de l’eau qui luit. »' },
-      { id: 'page2', name: 'Page du charpentier', after: ['bord'], hint: 'Le charpentier rangeait tout dans son coffre.', note: '« Le filet a remonté des algues qui battent comme un pouls. Liées au cuivre du doublage, elles ont chanté, et la coque entière a répondu. »' },
-      { id: 'page3', name: 'Page sans signature', after: ['bord'], hint: 'Une barrique, vers la proue, sonne creux.', note: '« Ceux qui en ont mangé marchent plus légers. Hier, Yann a quitté le pont. Vers le haut. »' },
-      { id: 'cap', name: 'Carte clouée au mât', after: ['bord'], hint: 'Quelque chose de clair est cloué à un mât, à mi-pont.', note: '« Terre à trois jours, droit sur le couchant. Partout ailleurs, le courant ramène à l’île. J’avais le cap. Il me manquait un radeau qui le tienne. »' },
+      { id: 'page1', name: 'Page de l’habitacle', after: ['bord'], hint: 'Quelqu’un tenait un journal, près de la barre.', aid: 'Fouille à l’arrière du pont, près de la barre.', note: '« Six jours de brume. Le compas tourne sans s’arrêter. Le maître d’équipage dit que cela vient d’en dessous, de l’eau qui luit. »' },
+      { id: 'page2', name: 'Page du charpentier', after: ['bord'], hint: 'Le charpentier rangeait tout dans son coffre.', aid: 'Fouille le coffre, sur le pont.', note: '« Le filet a remonté des algues qui battent comme un pouls. Liées au cuivre du doublage, elles ont chanté, et la coque entière a répondu. »' },
+      { id: 'page3', name: 'Page sans signature', after: ['bord'], hint: 'Une barrique, vers la proue, sonne creux.', aid: 'Fouille la barrique, à l’avant du pont.', note: '« Ceux qui en ont mangé marchent plus légers. Hier, Yann a quitté le pont. Vers le haut. »' },
+      { id: 'cap', name: 'Carte clouée au mât', after: ['bord'], hint: 'Quelque chose de clair est cloué à un mât, à mi-pont.', aid: 'Fouille au pied du mât, au milieu du pont.', note: '« Terre à trois jours, droit sur le couchant. Partout ailleurs, le courant ramène à l’île. J’avais le cap. Il me manquait un radeau qui le tienne. »' },
     ],
   },
 ];
@@ -270,4 +280,22 @@ export const discovery = (id: DiscoveryId): Discovery => ALL.find((d) => d.id ==
 export function insight(id: DiscoveryId, known: ReadonlySet<DiscoveryId>): 'trouve' | 'pressenti' | 'inconnu' {
   if (known.has(id)) return 'trouve';
   return discovery(id).after.every((a) => known.has(a)) ? 'pressenti' : 'inconnu';
+}
+
+/** Une pièce à laquelle on pense : ce qu'il en faut, ce qu'on y cherche, et où, s'il n'y en a pas dans le sac. */
+export interface Thought { count: number; name: string; sense: string; where: string | null }
+
+/**
+ * Réfléchir à un pressentiment : à chaque pas, une pièce de plus se précise, jamais une matière.
+ * `left` : pièces encore dans l'ombre ; `aid` : le geste ou le lieu, quand il n'y a rien à assembler.
+ */
+export function ponder(id: DiscoveryId, steps: number, owned: readonly Matter[], usesOf: (m: Matter) => Uses): { thoughts: Thought[]; left: number; aid: string | null } {
+  const plan = PLANS.find((p) => p.id === id);
+  if (!plan) return { thoughts: [], left: 0, aid: steps > 0 ? discovery(id).aid ?? null : null };
+  const kinds = [...new Set(plan.roles)], seen = kinds.slice(0, steps);
+  const thoughts = seen.map((r) => {
+    const count = plan.roles.filter((x) => x === r).length, info = ROLE_INFO[r];
+    return { count, name: count > 1 ? info.many : info.name, sense: info.sense, where: owned.some((m) => fits(r, m, usesOf(m))) ? null : info.where };
+  });
+  return { thoughts, left: plan.roles.length - thoughts.reduce((n, t) => n + t.count, 0), aid: null };
 }

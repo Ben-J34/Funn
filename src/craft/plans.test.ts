@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { assemble, cook, usesOf } from './assemble';
 import { BASES, type Matter } from './matter';
-import { BRANCHES, PLANS, formula, insight, rolesOf, type DiscoveryId } from './plans';
+import { BRANCHES, PLANS, begins, formula, insight, ponder, rolesOf, type DiscoveryId } from './plans';
 import { fitsRaft, raftState } from './raft';
 
 const { pierre, silex, bois, os, liane, fougere, peau, toile, resine, argile, algue, chair, cuivre, baies, fer, poisson, lanterne, bambou, sel, nacre, obsidienne, igname } = BASES;
@@ -87,6 +87,29 @@ it('ouvre l’arbre de proche en proche, sans impasse', () => {
   for (let i = 0; i < 10; i++) all.filter((d) => insight(d, known) === 'pressenti').forEach((d) => known.add(d));
   expect(known.size).toBe(all.length);
   for (const p of PLANS) expect(all).toContain(p.id);
+});
+
+it('éclaire un pressentiment pièce par pièce', () => {
+  expect(ponder('hache', 0, [], usesOf)).toEqual({ thoughts: [], left: 3, aid: null });
+  const once = ponder('lance', 1, [bois], usesOf);
+  expect([once.thoughts.map((t) => t.name), once.left]).toEqual([['lame'], 3]);
+  const all = ponder('lance', 3, [bois], usesOf);
+  expect(all.thoughts.map((t) => [t.count, t.name, t.where === null])).toEqual([[1, 'lame', false], [2, 'perches', true], [1, 'lien', false]]);
+  expect(all.left).toBe(0);
+  // Rien ne reste muet : un plan, ou une aide écrite.
+  for (const d of BRANCHES.flatMap((b) => b.items)) {
+    const end = ponder(d.id, 9, [], usesOf);
+    expect([d.id, end.left, end.thoughts.length > 0 || !!end.aid]).toEqual([d.id, 0, true]);
+  }
+});
+
+it('reconnaît le début d’une idée pressentie, et seulement celle-là', () => {
+  const felt = new Set<DiscoveryId>(['hache']);
+  expect(begins([eclat, bois], felt, usesOf)).toBe(true);
+  expect(begins([liane], felt, usesOf)).toBe(true);
+  expect(begins([eclat, bois, liane], felt, usesOf)).toBe(false);
+  expect(begins([bois, bois], felt, usesOf)).toBe(false);
+  expect(begins([bois, bois], new Set(['claie']), usesOf)).toBe(true);
 });
 
 it('ne nomme aucune matière dans les règles', () => {
