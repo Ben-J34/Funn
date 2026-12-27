@@ -5,8 +5,8 @@ import type { Textures } from './textures';
 import type { N } from './tsl';
 import type { Items } from './items';
 
-interface Glow { light: THREE.PointLight; owner: object | null; base: number; flicker: number; left: number }
-interface Fire { mesh: THREE.Mesh; object: THREE.Object3D; left: number; total: number }
+interface Glow { light: THREE.PointLight; owner: THREE.Object3D | null; base: number; flicker: number; left: number }
+export interface Fire { mesh: THREE.Mesh; object: THREE.Object3D; left: number; total: number }
 
 /**
  * Effets visibles dans le monde. Les lumières sont créées une fois pour toutes, éteintes :
@@ -24,7 +24,7 @@ export class Effects {
   private kick = 0;
 
   constructor(q: Quality, tex: Textures) {
-    this.glows = Array.from({ length: q.name === 'pc' ? 3 : 1 }, () => {
+    this.glows = Array.from({ length: q.glows }, () => {
       const light = new THREE.PointLight(0xffffff, 0, 14, 1.8);
       this.group.add(light);
       return { light, owner: null, base: 0, flicker: 0, left: 0 };
@@ -47,14 +47,27 @@ export class Effects {
 
   /** Attache une lumière à un objet ; la plus ancienne ou la plus faible cède sa place. */
   glow(owner: THREE.Object3D, color: number, intensity: number, seconds = Infinity, flicker = 0): void {
-    const slot = this.glows.find((g) => !g.owner) ?? this.glows.reduce((a, b) => (b.left < a.left ? b : a));
+    const slot = this.glows.find((g) => g.owner === owner) ?? this.glows.find((g) => !g.owner) ?? this.glows.reduce((a, b) => (b.left < a.left ? b : a));
     Object.assign(slot, { owner, base: intensity, flicker, left: seconds });
     slot.light.color.set(color);
-    owner.getWorldPosition(slot.light.position).y += 0.6;
   }
 
   unglow(owner: THREE.Object3D): void {
     for (const g of this.glows) if (g.owner === owner) g.owner = null;
+  }
+
+  /** Petite flamme à porter, en croix pour se voir sous tous les angles. */
+  flame(size: number, x: number): THREE.Group {
+    const g = new THREE.Group();
+    for (const turn of [0, Math.PI / 2]) {
+      const m = new THREE.Mesh(this.flameGeometry, this.flameMaterial);
+      m.rotation.y = turn;
+      m.renderOrder = 3;
+      g.add(m);
+    }
+    g.scale.setScalar(size);
+    g.position.set(x, 0.02, 0);
+    return g;
   }
 
   /** L'objet brûle sur place puis disparaît. */
@@ -66,6 +79,23 @@ export class Effects {
     this.group.add(mesh, object);
     this.fires.push({ mesh, object, left: seconds, total: seconds });
     this.glow(object, 0xff8a3c, 22 * size, seconds, 0.35);
+  }
+
+  /** Feu à portée de chaleur, le plus proche. */
+  fireNear(p: THREE.Vector3, reach: number): Fire | null {
+    let best: Fire | null = null;
+    for (const f of this.fires) {
+      const d = Math.hypot(f.mesh.position.x - p.x, f.mesh.position.z - p.z);
+      if (d < reach) { best = f; reach = d; }
+    }
+    return best;
+  }
+
+  /** Nourrit un feu : il repart pour `seconds` de plus. */
+  feed(f: Fire, seconds: number): void {
+    f.left = Math.min(600, f.left + seconds);
+    f.total = Math.max(f.total, f.left);
+    this.glow(f.object, 0xff8a3c, 22 * f.mesh.scale.x, f.left, 0.35);
   }
 
   /** Fait apparaître chaque matière à travers le décor. */
@@ -91,6 +121,7 @@ export class Effects {
 
   update(dt: number, now: number, eye: THREE.Vector3, camera: THREE.PerspectiveCamera): void {
     for (const g of this.glows) {
+      if (g.owner) g.owner.getWorldPosition(g.light.position).y += 0.6;
       if (g.owner && (g.left -= dt) <= 0) g.owner = null;
       const wobble = 1 + g.flicker * (Math.sin(now * 11) * 0.5 + Math.sin(now * 17.3 + 1) * 0.5);
       g.light.intensity = g.owner ? g.base * wobble * Math.min(1, g.left / 3) : 0;

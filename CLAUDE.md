@@ -5,8 +5,11 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 ## Vision
 
 - **Un naufragé, une île, l'aube.** Petite île rocheuse et brumeuse, mer agitée, épave au large. Réaliste, calme et inquiétant, jamais criard.
-- **Comprendre plutôt que mémoriser.** Aucune recette, aucun mode d'emploi. Chaque matière a des propriétés, des règles calculent le résultat, et le joueur apprend en observant.
+- **Comprendre plutôt que mémoriser.** Chaque matière a des propriétés et des règles calculent le résultat. Les créations utiles suivent une logique de rôles (manche, lame, lien, nappe…) : toute matière qui convient fait l'affaire.
+- **Découvrir de proche en proche.** Le carnet est un arbre : une trouvaille fait naître le pressentiment des suivantes. Il donne un indice, jamais une liste de pièces avant la découverte.
 - **L'imprévu est juste.** Un mélange peut s'embraser, détoner, bourgeonner, résonner ou léviter. Toujours déterministe (même mélange, même effet), toujours annoncé par un présage, jamais expliqué d'avance.
+- **Tout se fabrique.** Rien d'important n'est donné : le radeau demande des flotteurs, qui demandent des perches et des liens.
+- **Survie douce.** Froid et faim poussent à agir ; s'effondrer fait perdre du temps, jamais le sac ni les découvertes.
 - **Tout se réutilise.** Un objet assemblé est une matière comme une autre.
 - **Interface discrète.** Le monde d'abord, peu de texte.
 
@@ -14,7 +17,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, houle, terrain, sac
+npm test           # règles d'assemblage, plans, radeau, survie, houle, terrain, sac
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
@@ -24,7 +27,7 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 
 ## Règles à respecter
 
-1. `src/craft/` n'importe jamais Three.js et `assemble.ts` ne nomme jamais une matière (un test le vérifie). Un comportement nouveau se décrit par les propriétés, pas par un cas particulier.
+1. `src/craft/` n'importe jamais Three.js et `assemble.ts` et `plans.ts` ne nomment jamais une matière (des tests le vérifient). Un comportement nouveau se décrit par les propriétés, pas par un cas particulier.
 2. Tout shader s'écrit en TSL et doit marcher sur WebGPU **et** WebGL2. Tester les deux. Pas de `onBeforeCompile` ni de GLSL : WebGPU les ignore sans erreur.
 3. Le compute n'existe pas en WebGL2 : toute simulation GPU a besoin d'un repli.
 4. Tout réglage qui dépend de la machine va dans `src/core/quality.ts`.
@@ -43,7 +46,11 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Arbres** : `@dgreenheck/ez-tree`, chargé à part (4 Mo, textures incluses). Ses matériaux sont refaits en nœuds.
 - **Aucun asset externe** : textures, rochers et épave sont générés au démarrage, avec des graines fixes.
 - **Assemblage** : moyennes pondérées (la première pièce, le cœur, pèse plus), puis grandeurs émergentes par paire (cohésion, choc, contraste, levier), puis usages et effets.
-- **Sauvegarde** : le sac seulement, dans `localStorage`. Les objets posés au sol ne sont pas conservés.
+- **Arbre des créations** (`src/craft/plans.ts`) : un plan est une liste de rôles, un rôle un test sur les propriétés. Un plan reconnu fixe nom et silhouette, et annule l'effet imprévu sauf si une pièce est instable. Ajouter une création : le plan, son nœud dans `BRANCHES`, sa silhouette dans `Items.shape()`.
+- **Gestes** (`Game.findGesture()`) : un seul geste proposé à la fois, déduit de l'objet tenu et de ce qui est devant le joueur.
+- **Radeau** : règles dans `src/craft/raft.ts`, mouvement dans `src/world/raft.ts`. `src/ocean/probe.ts` calcule la hauteur des vagues sur le processeur, à partir du même spectre que la surface dessinée ; les coefficients de hauts-fonds sont partagés avec le shader.
+- **Animaux** (`src/world/animals.ts`) : géométrie et mouvements générés ; `lives()` borne leur milieu.
+- **Sauvegarde** : `localStorage`, clés `funn.bag` (sac) et `funn.state` (jauges, découvertes, constructions, radeau, lieu de réveil). Les objets posés au sol et les feux ne sont pas conservés.
 
 ## Publication
 
@@ -53,4 +60,4 @@ WebGPU exige HTTPS ou `localhost` : par l'adresse IP du réseau local, un télé
 
 ## Suite envisagée
 
-Survie (chaleur, faim, nuit) ; usages réels des objets (trancher un tronc, allumer un feu, lier un radeau) ; rejoindre l'épave ; son ; objets posés sauvegardés ; écume persistante.
+Nuit et météo ; son ; pêche ; monter à bord de l'épave ; outils en cuivre et usure ; objets posés sauvegardés ; écume persistante.

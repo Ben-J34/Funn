@@ -1,3 +1,5 @@
+import type { PlanId } from './plans';
+
 /** Matières et objets : un objet assemblé est lui-même une matière, donc réassemblable. */
 export const PROPERTIES = ['durete', 'inflammabilite', 'souplesse', 'vivant', 'instabilite'] as const;
 export type Property = (typeof PROPERTIES)[number];
@@ -11,7 +13,8 @@ export const PROPERTY_LABELS: Record<Property, string> = {
   instabilite: 'Instabilité',
 };
 
-export type BaseId = 'pierre' | 'bois' | 'liane' | 'algue';
+export type BaseId = 'pierre' | 'bois' | 'liane' | 'algue' | 'silex' | 'fougere' | 'resine' | 'argile' | 'baies'
+  | 'chair' | 'peau' | 'os' | 'toile' | 'cuivre';
 
 export interface Matter {
   /** Identité d'empilement : deux matières de même clé sont interchangeables. */
@@ -22,7 +25,15 @@ export interface Matter {
   mass: number;
   /** Nombre de chaque matière brute contenue ; sert à l'aspect, jamais aux règles. */
   content: Partial<Record<BaseId, number>>;
+  /** Aptitudes mesurées à l'assemblage ; absentes d'une matière brute. */
+  uses?: Record<Use, number>;
+  /** Plan reconnu à la fabrication (voir plans.ts). */
+  plan?: PlanId;
+  cooked?: boolean;
 }
+
+export const USES = ['frapper', 'trancher', 'lier', 'bruler', 'eclairer', 'nourrir'] as const;
+export type Use = (typeof USES)[number];
 
 function base(id: BaseId, name: string, mass: number, props: Properties): Matter {
   return { key: id, name, mass, props, content: { [id]: 1 } };
@@ -40,6 +51,38 @@ export const BASES: Record<BaseId, Matter> = {
   }),
   algue: base('algue', 'Algue étrange', 0.2, {
     durete: 0.04, inflammabilite: 0.15, souplesse: 0.7, vivant: 0.9, instabilite: 0.88,
+  }),
+  silex: base('silex', 'Silex', 0.5, {
+    durete: 0.97, inflammabilite: 0, souplesse: 0, vivant: 0, instabilite: 0.1,
+  }),
+  fougere: base('fougere', 'Fougère sèche', 0.15, {
+    durete: 0.08, inflammabilite: 0.7, souplesse: 0.74, vivant: 0.24, instabilite: 0.03,
+  }),
+  resine: base('resine', 'Résine', 0.2, {
+    durete: 0.16, inflammabilite: 0.96, souplesse: 0.5, vivant: 0.12, instabilite: 0.16,
+  }),
+  argile: base('argile', 'Argile', 0.9, {
+    durete: 0.24, inflammabilite: 0, souplesse: 0.6, vivant: 0, instabilite: 0.02,
+  }),
+  baies: base('baies', 'Baies', 0.1, {
+    durete: 0.05, inflammabilite: 0.05, souplesse: 0.35, vivant: 0.72, instabilite: 0.1,
+  }),
+  // La chasse.
+  chair: base('chair', 'Chair crue', 0.4, {
+    durete: 0.16, inflammabilite: 0.12, souplesse: 0.52, vivant: 0.6, instabilite: 0.3,
+  }),
+  peau: base('peau', 'Peau', 0.3, {
+    durete: 0.16, inflammabilite: 0.2, souplesse: 0.84, vivant: 0.1, instabilite: 0.03,
+  }),
+  os: base('os', 'Os', 0.3, {
+    durete: 0.62, inflammabilite: 0.06, souplesse: 0.08, vivant: 0.08, instabilite: 0.05,
+  }),
+  // Ces deux-là ne se trouvent qu'à l'épave.
+  toile: base('toile', 'Toile à voile', 0.4, {
+    durete: 0.08, inflammabilite: 0.85, souplesse: 0.88, vivant: 0, instabilite: 0.03,
+  }),
+  cuivre: base('cuivre', 'Cuivre', 0.8, {
+    durete: 0.7, inflammabilite: 0, souplesse: 0.42, vivant: 0, instabilite: 0.36,
   }),
 };
 

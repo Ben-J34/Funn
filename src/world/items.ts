@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { float, mix, positionGeometry, positionWorld, sin, texture, time, uv, vec3 } from 'three/tsl';
+import { float, mix, positionGeometry, positionWorld, sin, smoothstep, texture, time, uv, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { BASES, type BaseId, type Matter } from '../craft/matter';
@@ -8,6 +8,7 @@ import { rockMaterial, sway, woodMaterial } from './materials';
 import { rockGeometry } from './rocks';
 import { heightAt, shoreZ } from './terrain';
 import { TREES } from './plants';
+import { WRECK } from './wreck';
 import type { Textures } from './textures';
 import type { N } from './tsl';
 
@@ -20,6 +21,8 @@ export interface Pickup {
   grow: number;
   /** Matière brute de l'île : revient plus tard, comme rapportée par la marée. */
   natural: boolean;
+  /** Flotte sur les vagues, autour de l'épave. */
+  afloat: boolean;
   /** Secondes avant retour ; 0 quand l'objet est là. */
   away: number;
 }
@@ -39,6 +42,9 @@ function buildLooks(tex: Textures): Record<BaseId, Look> {
     tube([[-0.42, 0.05, 0], [-0.15, 0.07, 0.05], [0.12, 0.05, -0.02], [0.44, 0.09, 0.04]], 0.04, 14, 7),
     tube([[0.05, 0.06, 0], [0.16, 0.14, 0.09], [0.22, 0.17, 0.2]], 0.02, 6, 5),
   ]);
+  // Les fibres du bois suivent l'axe v : on tourne les UV des tubes.
+  const wuv = wood.attributes.uv;
+  for (let i = 0; i < wuv.count; i++) wuv.setXY(i, wuv.getY(i) * 0.7, wuv.getX(i) * 1.6);
   // Liane : un écheveau souple, dont un brin s'échappe.
   const loops: [number, number, number][] = [];
   for (let i = 0; i <= 34; i++) {
@@ -69,24 +75,114 @@ function buildLooks(tex: Textures): Record<BaseId, Look> {
   weed.emissiveNode = vec3(0.08, 0.75, 0.6).mul(pulse.mul(1.1).add(0.12)).mul(height);
   weed.positionNode = sway(height, 0.05, float(0.4));
 
+  // Toile : un lambeau plissé.
+  const cloth = new THREE.PlaneGeometry(0.62, 0.46, 14, 10).rotateX(-Math.PI / 2);
+  const cp = cloth.attributes.position;
+  for (let i = 0; i < cp.count; i++) {
+    const x = cp.getX(i), z = cp.getZ(i);
+    cp.setY(i, 0.05 + 0.035 * Math.sin(x * 17 + z * 6) + 0.025 * Math.sin(z * 23 - x * 5));
+    cp.setX(i, x + 0.03 * Math.sin(z * 19));
+  }
+  cloth.computeVertexNormals();
+  const sail = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, side: THREE.DoubleSide });
+  sail.colorNode = mix(vec3(0.3, 0.27, 0.21), vec3(0.5, 0.46, 0.37), (texture(tex.noise, uv().mul(1.4)) as N).g);
+
+  // Cuivre : feuilles de doublage arrachées, tordues, mangées de vert-de-gris.
+  const sheets = mergeGeometries([0, 1, 2].map((k) => {
+    const g = new THREE.BoxGeometry(0.34, 0.012, 0.2, 12, 1, 1), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + 0.05 * Math.sin(p.getX(i) * 9 + k * 2) + k * 0.03 + 0.05);
+    g.computeVertexNormals();
+    return g.rotateY(k * 0.8);
+  }));
+  const copper = new THREE.MeshStandardNodeMaterial({ metalness: 0.75, roughness: 0.42 });
+  copper.colorNode = mix(vec3(0.62, 0.27, 0.13), vec3(0.16, 0.36, 0.29), smoothstep(0.42, 0.62, (texture(tex.noise, uv().mul(0.8)) as N).r));
+
+  const speckle = (scale: number): N => (texture(tex.noise, uv().mul(scale)) as N).g;
+  const plain = (a: [number, number, number], b: [number, number, number], roughness: number, scale = 1.5) => {
+    const m = new THREE.MeshStandardNodeMaterial({ roughness, side: THREE.DoubleSide });
+    m.colorNode = mix(vec3(...a), vec3(...b), speckle(scale));
+    return m;
+  };
+  // Silex : un rognon cassé net, aux facettes luisantes.
+  const flint = new THREE.IcosahedronGeometry(1, 1), fp = flint.attributes.position;
+  for (let i = 0; i < fp.count; i++) {
+    const k = 0.78 + 0.35 * Math.sin(fp.getX(i) * 5.1 + fp.getY(i) * 3.7) * Math.cos(fp.getZ(i) * 4.3);
+    fp.setXYZ(i, fp.getX(i) * k * 0.12, fp.getY(i) * k * 0.05 + 0.045, fp.getZ(i) * k * 0.075);
+  }
+  flint.computeVertexNormals();
+  const flintMat = plain([0.035, 0.036, 0.042], [0.15, 0.14, 0.13], 0.24, 2);
+  flintMat.flatShading = true;
+
+  // Fougère : une rosette de frondes découpées.
+  const fronds: THREE.BufferGeometry[] = [];
+  for (let f = 0; f < 7; f++) {
+    const a = (f / 7) * 6.28 + rand() * 0.5, len = 0.34 + rand() * 0.16;
+    for (let k = 1; k < 13; k++) {
+      const t = k / 13, w = 0.1 * Math.sin(Math.PI * Math.min(1, t * 1.1 + 0.12)), y = 0.03 + 0.26 * Math.sin(t * 2.4);
+      for (const side of [-1, 1]) {
+        fronds.push(new THREE.PlaneGeometry(w, 0.024).translate((w / 2) * side, 0, 0).rotateX(-1.2).rotateY(side * 0.45).translate(0, y, t * len).rotateY(a));
+      }
+    }
+  }
+  const rounds = (list: [number, number, number, number][], squash = 1) => mergeGeometries(list.map(([x, y, z, radius]) => new THREE.SphereGeometry(radius, 10, 8).scale(1, squash, 1).translate(x, y, z)));
+  const berries = Array.from({ length: 16 }, (_, i): [number, number, number, number] => {
+    const a = i * 2.4, d = 0.03 + 0.1 * Math.sqrt(i / 16);
+    return [Math.cos(a) * d, 0.05 + 0.08 * rand(), Math.sin(a) * d, 0.013 + rand() * 0.006];
+  });
+  const lumpy = (seed: number, x: number, y: number, z: number) => rockGeometry(seed, 5).scale(x, y, z).translate(0, y * 0.75, 0);
+  const uvs = (g: THREE.BufferGeometry, k = 5) => {
+    const p = g.attributes.position;
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: p.count }, (_, i) => [p.getX(i) * k, (p.getZ(i) + p.getY(i)) * k]).flat(), 2));
+    return g;
+  };
+  const amber = new THREE.MeshPhysicalNodeMaterial({ color: 0x8a4a10, roughness: 0.12, emissive: 0x2a1000, clearcoat: 0.6 });
+  const hide = cloth.clone().scale(0.95, 1.5, 1.1);
+  const boneGeo = mergeGeometries([
+    tube([[-0.17, 0.03, 0], [0, 0.035, 0.008], [0.17, 0.03, 0]], 0.013, 8, 7),
+    ...[[-0.175, 0.012], [-0.175, -0.012], [0.175, 0.013], [0.175, -0.013]].map(([x, z]) => new THREE.SphereGeometry(0.02, 9, 7).translate(x, 0.031, z)),
+  ]);
+
   return {
+    silex: { geo: uvs(flint), mat: flintMat },
+    fougere: { geo: mergeGeometries(fronds), mat: plain([0.16, 0.09, 0.035], [0.32, 0.22, 0.09], 0.9) },
+    resine: { geo: rounds([[0, 0.03, 0, 0.045], [0.05, 0.02, 0.02, 0.03], [-0.045, 0.018, -0.02, 0.026], [0.01, 0.055, 0.01, 0.028]], 0.8), mat: amber },
+    argile: { geo: uvs(lumpy(21, 0.15, 0.07, 0.12), 4), mat: plain([0.2, 0.115, 0.075], [0.34, 0.2, 0.13], 0.62) },
+    baies: { geo: mergeGeometries([rounds(berries), tube([[0, 0, 0], [0.02, 0.06, 0.02], [0.08, 0.12, 0.05]], 0.004, 8, 5), tube([[0, 0, 0], [-0.03, 0.07, -0.02], [-0.09, 0.11, -0.05]], 0.004, 8, 5)]), mat: plain([0.16, 0.012, 0.03], [0.3, 0.03, 0.05], 0.25) },
+    chair: { geo: uvs(lumpy(33, 0.11, 0.045, 0.07), 7), mat: plain([0.24, 0.06, 0.05], [0.4, 0.17, 0.14], 0.38) },
+    peau: { geo: hide, mat: plain([0.17, 0.12, 0.08], [0.33, 0.25, 0.18], 0.95, 4) },
+    os: { geo: boneGeo, mat: plain([0.5, 0.45, 0.35], [0.66, 0.61, 0.5], 0.6) },
     pierre: { geo: rockGeometry(9, 4).scale(0.14, 0.1, 0.12).translate(0, 0.06, 0), mat: rockMaterial(tex) },
     bois: { geo: wood, mat: woodMaterial(tex, 0x8a7560) },
     liane: { geo: tube(loops, 0.014, 130, 5), mat: vine },
     algue: { geo: mergeGeometries(ribbons), mat: weed },
+    toile: { geo: cloth, mat: sail },
+    cuivre: { geo: sheets, mat: copper },
   };
+}
+
+/** Perche droite, écorcée à la main : à peine irrégulière. */
+const POLE = new THREE.CylinderGeometry(0.02, 0.025, 1, 9, 14).rotateZ(-Math.PI / 2).translate(0, 0.03, 0);
+{
+  const p = POLE.attributes.position, t = POLE.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), k = 1 + 0.12 * Math.sin(x * 21) + 0.08 * Math.sin(x * 47 + p.getZ(i) * 90);
+    p.setXYZ(i, x, 0.03 + (p.getY(i) - 0.03) * k + 0.012 * Math.sin(x * 5), p.getZ(i) * k + 0.01 * Math.sin(x * 4 + 1));
+    t.setXY(i, t.getX(i) * 0.8, t.getY(i) * 1.6);
+  }
+  POLE.computeVertexNormals();
 }
 
 export class Items {
   readonly group = new THREE.Group();
   readonly pickups: Pickup[] = [];
-  private readonly looks: Record<BaseId, Look>;
+  readonly looks: Record<BaseId, Look>;
   private readonly rocks: MeshBVH;
 
   constructor(tex: Textures, rockCollider: THREE.Mesh) {
     this.looks = buildLooks(tex);
     this.rocks = new MeshBVH(rockCollider.geometry.clone());
     this.scatter();
+    this.flotsam();
   }
 
   /** Aspect d'un objet, déduit de ce qu'il contient : manche, têtes, liens, algues. */
@@ -106,6 +202,14 @@ export class Items {
       add(Object.keys(matter.content)[0] as BaseId);
       return group;
     }
+    if (matter.plan && this.shape(matter, add)) return group;
+    for (const id of ['silex', 'os', 'argile', 'resine', 'fougere', 'peau', 'chair', 'baies'] as BaseId[]) {
+      for (let i = 0; i < count(id); i++) {
+        const m = add(id);
+        m.position.set((rand() - 0.5) * 0.4, 0.02 + rand() * 0.06, (rand() - 0.5) * 0.2);
+        m.rotation.y = rand() * 6;
+      }
+    }
     for (let i = 0; i < count('bois'); i++) {
       const m = add('bois');
       m.rotation.set((rand() - 0.5) * 0.3, (i % 2 ? 1 : 0) * 0.45 + rand() * 0.3, (rand() - 0.5) * 0.2);
@@ -117,6 +221,17 @@ export class Items {
       const side = i % 2 ? -1 : 1;
       m.position.set(tip * side + (tip ? 0 : i * 0.16 - 0.1), 0.03 + Math.floor(i / 2) * 0.12, (rand() - 0.5) * 0.08);
       m.rotation.y = rand() * 6;
+    }
+    for (let i = 0; i < count('cuivre'); i++) {
+      const m = add('cuivre');
+      m.position.set(-tip + i * 0.14, 0.02 + i * 0.04, 0);
+      m.rotation.set(0, rand() * 6, 0.3);
+    }
+    for (let i = 0; i < count('toile'); i++) {
+      const m = add('toile');
+      m.scale.set(0.55, 1.3, 0.7);
+      m.position.set(tip ? 0.12 - i * 0.2 : 0, 0.06 + i * 0.03, 0);
+      m.rotation.y = rand() * 0.8;
     }
     for (let i = 0; i < count('liane'); i++) {
       const m = add('liane');
@@ -133,28 +248,112 @@ export class Items {
     return group;
   }
 
+  /** Silhouette d'un objet reconnu, faite de ses propres matières. Faux si l'amas ordinaire suffit. */
+  private shape(m: Matter, add: (id: BaseId) => THREE.Mesh): boolean {
+    const pick = (...ids: BaseId[]) => ids.find((id) => m.content[id]) ?? ids[0];
+    const shaft = (length: number, x = 0, z = 0) => {
+      const s = add(pick('bois', 'os'));
+      if (m.content.bois) s.geometry = POLE;
+      const thick = m.content.bois ? 1 : 1.5;
+      s.scale.set(length / (m.content.bois ? 1 : 0.37), thick, thick);
+      s.position.set(x, 0, z);
+      return s;
+    };
+    const wrap = (x: number, size = 0.18) => {
+      const w = add(pick('liane', 'peau', 'toile', 'fougere'));
+      w.scale.set(size, size * 2.6, size);
+      w.rotation.z = Math.PI / 2;
+      w.position.set(x + 0.04, 0.045, 0);
+    };
+    const head = (x: number, sx: number, sy: number, sz: number) => {
+      const h = add(pick('silex', 'cuivre', 'pierre'));
+      h.scale.set(sx, sy, sz);
+      h.position.set(x, 0.01, 0);
+      return h;
+    };
+    switch (m.plan) {
+      case 'eclat':
+        head(0, 1.1, 0.5, 0.6);
+        return true;
+      case 'couteau':
+        head(0.12, 1.3, 0.4, 0.45);
+        wrap(-0.05, 0.2);
+        wrap(0.0, 0.2);
+        return true;
+      case 'hache': {
+        shaft(0.75);
+        // Fer dressé, tranchant vers l'avant.
+        const iron = head(0.31, 0.75, 0.8, 1.7);
+        iron.rotation.x = Math.PI / 2;
+        iron.position.set(0.31, 0.13, -0.04);
+        wrap(0.26, 0.2);
+        return true;
+      }
+      case 'masse': {
+        shaft(0.75);
+        head(0.34, 0.95, 1.2, 1.1);
+        wrap(0.24, 0.24);
+        return true;
+      }
+      case 'lance':
+        shaft(1.1, -0.45);
+        shaft(1.1, 0.4);
+        head(1.02, 1.3, 0.55, 0.5);
+        wrap(0.9, 0.17);
+        wrap(-0.03, 0.17);
+        return true;
+      case 'torche': {
+        shaft(0.7);
+        const r = add('resine');
+        r.scale.set(1.5, 1.3, 1.2);
+        r.position.set(0.36, 0.01, 0);
+        return true;
+      }
+      case 'flotteur':
+        for (let i = 0; i < 3; i++) shaft(1.9, 0, (i - 1) * 0.2).scale.set(1.9, 4, 4);
+        for (const x of [-0.6, 0.6]) {
+          const w = add(pick('liane', 'peau', 'toile'));
+          w.scale.set(0.35, 1.2, 1.7);
+          w.position.set(x, 0.17, 0);
+        }
+        return true;
+      case 'voile': {
+        shaft(1.5, 0, 0);
+        for (let i = 0; i < 2; i++) {
+          const c = add(pick('toile', 'peau', 'fougere'));
+          c.scale.set(1.15, 1.6, 0.6);
+          c.position.set((i - 0.5) * 0.7, 0.05, 0);
+        }
+        return true;
+      }
+      default:
+        return false;
+    }
+  }
+
   drop(matter: Matter, x: number, z: number, natural = false, growing = false): Pickup {
     const object = this.mesh(matter);
     const home = new THREE.Vector3(x, this.groundAt(x, z), z);
     object.position.copy(home);
     object.rotation.y = (x * 12.9 + z * 78.2) % 6.28;
     this.group.add(object);
-    const p: Pickup = { matter, object, home, lift: 0, grow: growing ? 0.01 : 1, natural, away: 0 };
+    const p: Pickup = { matter, object, home, lift: 0, grow: growing ? 0.01 : 1, natural, afloat: false, away: 0 };
     object.scale.setScalar(p.grow);
     this.pickups.push(p);
     return p;
   }
 
-  private groundAt(x: number, z: number): number {
+  /** Sol ou dessus de rocher ; `above` : hauteur d'où l'on sonde. */
+  groundAt(x: number, z: number, above = 1.6): number {
     const ground = heightAt(x, z);
-    const hit = this.rocks.raycastFirst(new THREE.Ray(new THREE.Vector3(x, ground + 1.6, z), new THREE.Vector3(0, -1, 0)), THREE.DoubleSide);
+    const hit = this.rocks.raycastFirst(new THREE.Ray(new THREE.Vector3(x, ground + above, z), new THREE.Vector3(0, -1, 0)), THREE.DoubleSide);
     return hit ? Math.max(ground, hit.point.y) : ground;
   }
 
   private scatter(): void {
     const rand = rng(2024);
     const fill = (id: BaseId, n: number, spot: () => [number, number]) => {
-      for (let i = 0, tries = 0; i < n && tries < 400; tries++) {
+      for (let i = 0, tries = 0; i < n && tries < 900; tries++) {
         const [x, z] = spot();
         const ground = heightAt(x, z);
         const buried = this.groundAt(x, z) > ground + 0.05;
@@ -167,14 +366,36 @@ export class Items {
       const x = (rand() - 0.5) * 44;
       return [x, shoreZ(x) - near - rand() * (far - near)];
     };
+    const inland = (near: number, far: number, wide = 50) => (): [number, number] => {
+      const x = (rand() - 0.5) * wide;
+      return [x, shoreZ(x) - near - rand() * (far - near)];
+    };
+    const byTree = (near: number, far: number) => (): [number, number] => {
+      const t = TREES[Math.floor(rand() * TREES.length)], a = rand() * 6.28, d = near + rand() * (far - near);
+      return [t.x + Math.cos(a) * d, t.z + Math.sin(a) * d];
+    };
+    fill('silex', 9, beach(4, 24));
+    fill('argile', 7, beach(1.8, 5));
+    fill('fougere', 16, inland(15, 34));
+    fill('baies', 12, inland(17, 36));
+    fill('resine', 6, byTree(0.5, 1.3));
     fill('pierre', 16, beach(5, 22));
     fill('bois', 14, beach(4, 16));
     fill('algue', 9, beach(2, 5));
     // Les lianes poussent au pied des arbres.
-    fill('liane', 11, () => {
-      const t = TREES[Math.floor(rand() * TREES.length)], a = rand() * 6.28, r = 0.7 + rand() * 2.2;
-      return [t.x + Math.cos(a) * r, t.z + Math.sin(a) * r];
-    });
+    fill('liane', 13, byTree(0.7, 3));
+  }
+
+  /** Ce que l'épave a lâché, retenu contre la coque par le ressac. */
+  private flotsam(): void {
+    const ids: BaseId[] = ['toile', 'cuivre', 'toile', 'cuivre', 'bois'];
+    for (let i = 0; i < 15; i++) {
+      const a = (i / 15) * Math.PI * 2, side = Math.cos(a) * 8.3, along = Math.sin(a) * 20;
+      const c = Math.cos(WRECK.yaw), s = Math.sin(WRECK.yaw);
+      const p = this.drop(BASES[ids[i % ids.length]], WRECK.x + side * c + along * s, WRECK.z - side * s + along * c, true);
+      p.afloat = true;
+      p.home.y = 0;
+    }
   }
 
   /** Objet visé : le plus proche du centre de l'écran, à portée de main. */
@@ -206,7 +427,7 @@ export class Items {
     return p.matter;
   }
 
-  update(dt: number, eye: THREE.Vector3, target: Pickup | null, now: number): void {
+  update(dt: number, eye: THREE.Vector3, target: Pickup | null, now: number, sea: (x: number, z: number) => number): void {
     for (const p of this.pickups) {
       if (p.away > 0) {
         p.away -= dt;
@@ -219,7 +440,7 @@ export class Items {
       p.grow = Math.min(1, p.grow + dt * 0.7);
       p.lift = Math.max(0, p.lift - dt);
       const hover = Math.min(1, p.lift / 2);
-      p.object.position.y = p.home.y + hover * (1.1 + 0.25 * Math.sin(now * 1.4 + p.home.x));
+      p.object.position.y = (p.afloat && p.home.distanceTo(eye) < 60 ? sea(p.home.x, p.home.z) + 0.05 : p.home.y) + hover * (1.1 + 0.25 * Math.sin(now * 1.4 + p.home.x));
       if (hover > 0) p.object.rotation.y += dt * 0.5;
       p.object.scale.setScalar(p.grow * (p === target ? 1.06 + 0.04 * Math.sin(now * 5) : 1));
     }

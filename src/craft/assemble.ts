@@ -1,4 +1,5 @@
-import { PROPERTIES, pieceCount, type BaseId, type Matter, type Properties, type Property } from './matter';
+import { PROPERTIES, USES, pieceCount, type BaseId, type Matter, type Properties, type Property, type Use } from './matter';
+import { planOf, type Plan } from './plans';
 
 /**
  * Assemblage libre. RÈGLE D'OR : ce fichier ne connaît que des propriétés.
@@ -7,9 +8,6 @@ import { PROPERTIES, pieceCount, type BaseId, type Matter, type Properties, type
 export const MAX_PARTS = 4;
 /** Au-delà, l'objet devient trop encombrant pour être repris dans un assemblage. */
 export const MAX_PIECES = 12;
-
-export const USES = ['frapper', 'trancher', 'lier', 'bruler', 'eclairer', 'nourrir'] as const;
-export type Use = (typeof USES)[number];
 
 export const EFFECTS = ['embrasement', 'detonation', 'croissance', 'resonance', 'levitation'] as const;
 export type EffectKind = (typeof EFFECTS)[number];
@@ -28,6 +26,8 @@ export interface Assembly {
   /** Usage dominant, ou null si l'objet n'est bon à rien. */
   use: Use | null;
   effect: Effect | null;
+  /** Objet reconnu dans l'arbre des créations, ou null pour une trouvaille sans nom. */
+  plan: Plan | null;
 }
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
@@ -100,6 +100,23 @@ function deriveUses(p: Properties, t: Tension): Record<Use, number> {
   };
 }
 
+/** Aptitudes d'une matière, brute ou assemblée. */
+export function usesOf(m: Matter): Record<Use, number> {
+  return m.uses ?? deriveUses(m.props, analyse([m]));
+}
+
+/** Le feu apaise le vivant et le rend nourrissant. Null si rien ne s'y prête. */
+export function cook(m: Matter): Matter | null {
+  const uses = usesOf(m);
+  if (m.cooked || m.plan || uses.nourrir < 0.4 || m.props.vivant < 0.5) return null;
+  const { props } = m;
+  return {
+    ...m, key: `cuit(${m.key})`, name: m.name.replace(/ crue$/, '') + (/es$/.test(m.name) ? ' cuites' : ' cuite'), cooked: true,
+    props: { ...props, vivant: props.vivant * 0.4, instabilite: props.instabilite * 0.15 },
+    uses: { ...uses, nourrir: clamp01(uses.nourrir * 1.9), eclairer: 0 },
+  };
+}
+
 /** Bruit stable tiré de la composition : même mélange, même surprise ; on peut donc l'apprendre. */
 function temperament(parts: readonly Matter[]): (salt: number) => number {
   let h = 2166136261;
@@ -116,6 +133,7 @@ function temperament(parts: readonly Matter[]): (salt: number) => number {
 }
 
 const EFFECT_THRESHOLD = 0.4;
+const STABLE = 0.5;
 
 function effectScores(p: Properties, t: Tension): Record<EffectKind, number> {
   const inst = p.instabilite;
@@ -149,6 +167,7 @@ function pickEffect(parts: readonly Matter[], p: Properties, t: Tension): Effect
 export function omen(parts: readonly Matter[]): 'calme' | 'trouble' | 'menace' {
   if (parts.length < 2) return 'calme';
   const t = analyse(parts);
+  if (t.max.instabilite < STABLE && planOf(parts, usesOf)) return 'calme';
   const worst = Math.max(...Object.values(effectScores(deriveProps(t), t)));
   return worst > 0.5 ? 'menace' : worst > 0.3 ? 'trouble' : 'calme';
 }
@@ -198,12 +217,17 @@ export function assemble(parts: readonly Matter[]): Assembly {
   for (const part of parts) {
     for (const [id, n] of Object.entries(part.content) as [BaseId, number][]) content[id] = (content[id] ?? 0) + n;
   }
-  const key = `(${parts.map((p) => p.key).join('+')})`;
+  const plan = planOf(parts, usesOf);
+  const item: Matter = { key: '', name: plan?.name ?? nameOf(use, props, t.cohesion), props, mass: t.mass, content, uses };
+  if (plan) item.plan = plan.id;
+  item.key = `(${parts.map((p) => p.key).join('+')})`;
   return {
-    item: { key, name: nameOf(use, props, t.cohesion), props, mass: t.mass, content },
+    item,
+    plan,
     cohesion: t.cohesion,
     uses,
     use,
-    effect: pickEffect(parts, props, t),
+    // Une construction bien pensée contient ses forces, sauf si une pièce est elle-même instable.
+    effect: plan && t.max.instabilite < STABLE ? null : pickEffect(parts, props, t),
   };
 }

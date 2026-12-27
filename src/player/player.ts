@@ -16,6 +16,9 @@ export class Player {
   readonly body = new playerController();
   private readonly safe = new THREE.Vector3();
   private lift = 0;
+  /** Pont sous les pieds (radeau) : tant qu'il est là, la marche est suspendue. */
+  private deck: THREE.Object3D | null = null;
+  canRun = true;
 
   constructor(private readonly camera: THREE.PerspectiveCamera, private readonly touch: boolean) {}
 
@@ -71,6 +74,36 @@ export class Player {
     if (!active && document.pointerLockElement) document.exitPointerLock();
   }
 
+  /** Commande de déplacement dans le repère du monde (x, z), longueur 0 à 1. */
+  heading(out: THREE.Vector2): THREE.Vector2 {
+    const i = (this.body as any).input;
+    const x = i.analogMoveX || Number(i.rgt) - Number(i.lft), y = i.analogMoveY || Number(i.fwd) - Number(i.bkd);
+    const f = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+    out.set(f.x * y - f.z * x, f.z * y + f.x * x);
+    return out.length() > 1 ? out.normalize() : out;
+  }
+
+  board(deck: THREE.Object3D): void {
+    this.deck = deck;
+  }
+
+  /** Repose le joueur au sol, à l'endroit donné. */
+  land(x: number, z: number): void {
+    this.deck = null;
+    const at = new THREE.Vector3(x, heightAt(x, z) + this.body.getCapsuleGroundHeight() + 0.15, z);
+    this.body.reset(at);
+    this.safe.copy(at);
+  }
+
+  get running(): boolean {
+    const v = this.body.playerVelocity;
+    return Math.hypot(v.x, v.z) > (WALK + RUN) / 2;
+  }
+
+  get aboard(): boolean {
+    return this.deck !== null;
+  }
+
   /** Allège le joueur pendant `seconds` secondes. */
   levitate(seconds: number): void {
     this.lift = Math.max(this.lift, seconds);
@@ -85,11 +118,17 @@ export class Player {
   update(dt: number): void {
     if (this.lift > 0 && (this.lift -= dt) <= 0) this.body.setGravity(GRAVITY / SCALE);
 
+    if (this.deck) {
+      const d = this.deck.position;
+      this.body.playerVelocity.set(0, 0, 0);
+      this.position.set(d.x, d.y + 0.12 + this.body.getCapsuleGroundHeight(), d.z);
+      return;
+    }
     const p = this.position;
     const depth = Math.max(0, -heightAt(p.x, p.z));
     const drag = 1 - 0.6 * Math.min(1, depth / MAX_DEPTH);
     this.body.setPlayerSpeed((WALK * drag) / SCALE);
-    this.body.setPlayerRunSpeed((RUN * drag) / SCALE);
+    this.body.setPlayerRunSpeed(((this.canRun ? RUN : WALK) * drag) / SCALE);
     void this.body.update(dt);
 
     const after = this.position;

@@ -9,8 +9,11 @@ import { Hud } from './ui/hud';
 import { SUN_COLOR, SUN_DIR, bakeEnvironment, createSky } from './world/sky';
 import { WORLD_SIZE, heightAt, shoreZ } from './world/terrain';
 import { rockMaterial, terrainMaterial, woodMaterial } from './world/materials';
+import { Animals } from './world/animals';
+import { Camp } from './world/camp';
 import { Effects } from './world/effects';
 import { Items } from './world/items';
+import { Raft } from './world/raft';
 import { createGrass, createTrees } from './world/plants';
 import { createRocks } from './world/rocks';
 import { createDebris, createWreck } from './world/wreck';
@@ -76,7 +79,12 @@ async function boot(): Promise<void> {
   const items = new Items(tex, rocks.collider);
   const effects = new Effects(q, tex);
   scene.add(items.group, effects.group);
-  const game = new Game(player, items, effects, isTouch);
+  const raft = new Raft(items, ocean.surface);
+  // La caméra porte l'objet tenu : elle doit appartenir à la scène.
+  const animals = new Animals(items);
+  const camp = new Camp(items);
+  scene.add(raft.group, animals.group, camp.group);
+  const game = new Game({ player, items, effects, raft, animals, camp, camera, spawn, sea: ocean.surface }, isTouch);
 
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
@@ -100,30 +108,32 @@ async function boot(): Promise<void> {
   renderer.setAnimationLoop((t) => {
     clock.update(t);
     const dt = Math.min(clock.getDelta(), 0.1);
+    game.sail(dt, clock.getElapsed());
     player.update(dt);
     camera.getWorldPosition(eye);
     sky.dome.position.copy(eye);
     // L'ombre suit le joueur par pas entiers, sinon ses bords scintillent.
     sun.target.position.set(Math.round(eye.x / 4) * 4, 0, Math.round(eye.z / 4) * 4);
     sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 110);
-    game.update(dt, clock.getElapsed(), camera);
+    game.update(dt, clock.getElapsed());
+    if (raft.exists) ocean.calm.value.set(raft.group.position.x, raft.group.position.z);
     ocean.update(renderer, camera, eye, clock.getElapsed());
     view.render(scene, camera);
     hud.tick();
   });
 
-  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, game, items, effects, player, camera, scene, ocean, renderer, view } });
+  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, game, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
 
   start.disabled = false;
   start.textContent = 'Commencer';
   document.getElementById('keys')!.textContent = isTouch
     ? 'Pouce gauche : marcher (pousser loin pour courir). Pouce droit : regarder.'
-    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : ramasser · Tab : atelier';
+    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser · R ou molette : changer d’objet · Tab : atelier';
   start.onclick = () => {
     document.getElementById('intro')!.classList.add('gone');
     document.getElementById('game')!.hidden = false;
     game.start();
-    game.toast('Fouille la plage : pierres, bois flotté, lianes au pied des arbres… et cette algue, au bord de l’eau.');
+    game.toast('Le froid gagne. Fouille la plage et les pins, puis ouvre l’atelier : deux choses dures, pour commencer.');
     if (!isTouch) canvas.requestPointerLock()?.catch?.(() => {});
   };
 }

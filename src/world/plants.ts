@@ -19,6 +19,14 @@ export const TREES: TreeSpot[] = [
   { ...at(-19, 23), preset: 'Pine Medium', seed: 1204, scale: 0.16 },
 ];
 
+/** Arbre à portée de main devant `eye`, ou -1. */
+export function treeAt(eye: THREE.Vector3, forward: THREE.Vector3): number {
+  return TREES.findIndex((t) => {
+    const x = t.x - eye.x, z = t.z - eye.z, d = Math.hypot(x, z);
+    return d < 2.3 && (x * forward.x + z * forward.z) / (d * Math.hypot(forward.x, forward.z)) > 0.75;
+  });
+}
+
 /** ez-tree pèse 4 Mo (textures incluses) : chargé à part, après l'île. */
 export async function createTrees(q: Quality): Promise<{ group: THREE.Group; collider: THREE.Mesh[] }> {
   const { Tree } = await import('@dgreenheck/ez-tree');

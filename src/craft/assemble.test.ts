@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { EFFECTS, USES, assemble, canAssemble, omen } from './assemble';
-import { BASES, PROPERTIES, type Matter } from './matter';
+import { EFFECTS, assemble, canAssemble, omen } from './assemble';
+import { BASES, PROPERTIES, USES, type Matter } from './matter';
 
 const { pierre, bois, liane, algue } = BASES;
 const all = Object.values(BASES);

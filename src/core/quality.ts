@@ -9,6 +9,8 @@ export interface Quality {
   /** Bloom + pipeline de post-traitement. */
   post: boolean;
   shadowSize: number;
+  /** Lumières ponctuelles en réserve (feux, lueurs). */
+  glows: number;
   /** Côté de la grille FFT (WebGPU, compute). */
   oceanN: number;
   /** Tailles des cascades de houle, en mètres (de la plus grande à la plus petite). */
@@ -30,6 +32,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     msaa: true,
     post: true,
     shadowSize: 2048,
+    glows: 4,
     oceanN: 256,
     oceanCascades: [211.3, 39.7, 7.43],
     oceanPatch: 32,
@@ -46,6 +49,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     msaa: false,
     post: false,
     shadowSize: 1024,
+    glows: 2,
     oceanN: 128,
     oceanCascades: [151.3, 17.9],
     oceanPatch: 16,

@@ -1,13 +1,14 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, attribute, cameraPosition, clamp, exp, float, fract, log2, max, mix, normalize, positionWorld, pow, reflect, sin, smoothstep,
-  texture, time, varying, vec2, vec3, vec4,
+  texture, time, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import type { Textures } from '../world/textures';
 import { hazeColor, sunColor, sunDir } from '../world/sky';
-import { WORLD_SIZE } from '../world/terrain';
+import { WORLD_SIZE, heightAt } from '../world/terrain';
 import type { N as Node } from '../world/tsl';
+import { SHOAL_DEPTH, SHOAL_MIN, WaveProbe } from './probe';
 import { cpuSimulation, gpuSimulation } from './simulation';
 import { MAX_TILES, selectTiles } from './tiles';
 
@@ -21,7 +22,7 @@ function seabed(tex: Textures, xz: Node): Node {
 
 /** La houle s'écrase sur les hauts-fonds, les longues vagues d'abord. */
 const shoaling = (depth: Node, index: number): Node =>
-  mix(float([0.07, 0.22, 0.5][index]), float(1), smoothstep(0.2, [4.6, 2, 1][index], depth));
+  mix(float(SHOAL_MIN[index]), float(1), smoothstep(0.2, SHOAL_DEPTH[index], depth));
 
 /** Rouleaux de bord : trains de crêtes qui avancent vers les profondeurs décroissantes. */
 function breaker(depth: Node, drift: Node): { phase: Node; height: Node } {
@@ -36,7 +37,11 @@ const swash = (drift: Node): Node => sin(time.mul(0.15).add(drift).mul(Math.PI *
 
 export class Ocean {
   readonly mesh: THREE.Mesh;
+  /** Position (xz) du radeau : les rouleaux s'aplatissent autour, sinon ils le traversent. */
+  readonly calm: Node = uniform(new THREE.Vector2(1e4, 1e4));
   private readonly sim;
+  private readonly probe: WaveProbe;
+  private now = 0;
   private readonly tiles: THREE.InstancedBufferAttribute;
   private readonly geometry = new THREE.InstancedBufferGeometry();
   private readonly frustum = new THREE.Frustum();
@@ -45,6 +50,7 @@ export class Ocean {
 
   constructor(q: Quality, webgpu: boolean, tex: Textures, skyColor: Node) {
     this.sim = webgpu ? gpuSimulation(q.oceanN, q.oceanCascades) : cpuSimulation(q.oceanCascades);
+    this.probe = new WaveProbe(this.sim.cascades[0].N, this.sim.cascades.map((c) => c.L));
     this.tileSize = q.oceanPatch * q.oceanMinSpacing;
 
     const n = q.oceanPatch;
@@ -60,7 +66,11 @@ export class Ocean {
     this.mesh.renderOrder = 1;
   }
 
+  /** Hauteur de l'eau en un point du monde, à l'instant de la dernière image. */
+  readonly surface = (x: number, z: number): number => this.probe.height(x, z, this.now, Math.max(0, -heightAt(x, z)));
+
   update(renderer: THREE.WebGPURenderer, camera: THREE.PerspectiveCamera, eye: THREE.Vector3, elapsed: number): void {
+    this.now = elapsed;
     this.sim.update(renderer, elapsed);
     this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.matrix, camera.coordinateSystem);
@@ -104,7 +114,7 @@ export class Ocean {
         move.addAssign((texture(c.displacement, xz.div(c.L)) as Node).level(lod).xyz.mul(shoaling(depth, i)));
       });
       const shore: Node = smoothstep(3, 0.2, depth);
-      const y: Node = move.y.add(breaker(depth, drift).height).add(swash(drift).mul(shore));
+      const y: Node = move.y.add(breaker(depth, drift).height.mul(smoothstep(1.5, 4.5, xz.distance(this.calm)))).add(swash(drift).mul(shore));
       return vec3(xz.x.add(move.x), y, xz.y.add(move.z));
     })() as Node;
 

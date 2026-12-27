@@ -1,6 +1,7 @@
-import { MAX_PARTS, USES, canAssemble, omen, type Assembly, type EffectKind, type Use } from '../craft/assemble';
+import { MAX_PARTS, canAssemble, omen, type Assembly, type EffectKind } from '../craft/assemble';
 import type { Bag } from '../craft/bag';
-import { PROPERTIES, PROPERTY_LABELS, type Matter, type Property } from '../craft/matter';
+import { BRANCHES, insight, type DiscoveryId } from '../craft/plans';
+import { PROPERTIES, PROPERTY_LABELS, USES, type Matter, type Property, type Use } from '../craft/matter';
 
 const SHORT: Record<Property, string> = { durete: 'dur', inflammabilite: 'feu', souplesse: 'souple', vivant: 'vivant', instabilite: 'instable' };
 const USE_LABELS: Record<Use, string> = {
@@ -22,6 +23,7 @@ const EFFECT_TEXT: Record<EffectKind, string> = {
 export interface BenchActions {
   assemble(parts: Matter[]): Assembly | null;
   drop(matter: Matter): void;
+  hold(matter: Matter): void;
   close(): void;
 }
 
@@ -45,8 +47,9 @@ export class Bench {
   private readonly root = document.getElementById('bench')!;
   private parts: Matter[] = [];
   private last: Assembly | null = null;
+  private page: 'atelier' | 'carnet' = 'atelier';
 
-  constructor(private readonly bag: Bag, private readonly actions: BenchActions) {}
+  constructor(private readonly bag: Bag, private readonly known: ReadonlySet<DiscoveryId>, private readonly actions: BenchActions) {}
 
   get open(): boolean {
     return !this.root.hidden;
@@ -67,7 +70,23 @@ export class Bench {
     const head = el('header');
     const close = el('button', 'Fermer');
     close.onclick = () => this.actions.close();
-    head.append(el('h2', 'Atelier'), close);
+    const tabs = el('nav');
+    for (const page of ['atelier', 'carnet'] as const) {
+      const b = el('button', page === 'atelier' ? 'Atelier' : `Carnet ${this.known.size}/${BRANCHES.reduce((n, x) => n + x.items.length, 0)}`);
+      b.setAttribute('aria-pressed', String(this.page === page));
+      b.onclick = () => {
+        this.page = page;
+        this.root.scrollTop = 0;
+        this.render();
+      };
+      tabs.append(b);
+    }
+    head.append(tabs, close);
+    if (this.page === 'carnet') {
+      this.root.replaceChildren(head, ...this.journal());
+      this.root.scrollTop = scroll;
+      return;
+    }
 
     const slots = el('div');
     slots.id = 'slots';
@@ -103,6 +122,22 @@ export class Bench {
     this.root.scrollTop = scroll;
   }
 
+  /** Arbre des découvertes : trouvé, pressenti, ou encore muet. */
+  private journal(): HTMLElement[] {
+    return BRANCHES.map((branch) => {
+      const box = el('section', '', 'branch');
+      box.append(el('h3', branch.name));
+      for (const d of branch.items) {
+        const state = insight(d.id, this.known);
+        const node = el('div', '', `node ${state}`);
+        node.append(el('strong', state === 'trouve' ? d.name : '?'));
+        node.append(el('p', state === 'trouve' ? d.note : state === 'pressenti' ? d.hint : 'Rien ne te vient encore.'));
+        box.append(node);
+      }
+      return box;
+    });
+  }
+
   private stock(): HTMLElement {
     const list = el('div', '', 'stock');
     const stacks = this.bag.list();
@@ -123,7 +158,10 @@ export class Bench {
         this.actions.drop(matter);
         this.render();
       };
-      row.append(add, drop);
+      const hold = el('button', 'Tenir');
+      hold.onclick = () => this.actions.hold(matter);
+      hold.disabled = left < 1;
+      row.append(add, hold, drop);
       list.append(row);
     }
     return list;

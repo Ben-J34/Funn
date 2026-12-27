@@ -28,6 +28,9 @@ function spar(from: THREE.Vector3, to: THREE.Vector3, r0: number, r1: number): T
 
 const LENGTH = 30;
 
+/** Échouée au large, couchée sur bâbord, la proue vers la côte. */
+export const WRECK = { x: -16, z: shoreZ(0) + 66, yaw: 2.25 };
+
 /** Section de la coque : u de -1 (poupe) à 1 (proue), v de 0 (quille) à 1 (plat-bord), côté ±1. */
 function hull(u: number, v: number, side: number): THREE.Vector3 {
   const fullness = u > 0 ? (1 - u ** 2.6) ** 0.75 : 1 - 0.35 * u ** 4;
@@ -100,10 +103,9 @@ export function createWreck(material: THREE.Material): THREE.Group {
   sail.computeVertexNormals();
   ship.add(new THREE.Mesh(sail, new THREE.MeshStandardNodeMaterial({ color: 0x8b8474, side: THREE.DoubleSide, roughness: 1 })));
 
-  // Échouée au large, couchée sur bâbord, la proue vers la côte.
-  const x = -16, z = shoreZ(0) + 66;
+  const { x, z, yaw } = WRECK;
   ship.position.set(x, heightAt(x, z) + 3.3, z);
-  ship.rotation.set(0.07, 2.25, 0.3, 'YXZ');
+  ship.rotation.set(0.07, yaw, 0.3, 'YXZ');
   return ship;
 }
 

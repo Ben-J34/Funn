@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CpuCascade } from './cpuFft';
+import { WaveProbe } from './probe';
 import { selectTiles } from './tiles';
 import { CHOPPINESS, ROUGH_SEA, initialSpectrum, omega, waveNumber, LOOP_SECONDS } from './spectrum';
 
@@ -50,4 +51,20 @@ it('pave la mer sans trou ni recouvrement', () => {
   for (let i = 0; i < tiles.count; i++) area += tiles.data[i * 4 + 2] ** 2;
   expect(area).toBe(1024 ** 2);
   expect(tiles.count).toBeLessThan(400);
+});
+
+it('la sonde suit la surface simulée', () => {
+  const N = 32, L = 151.3, t = 12.3;
+  const sim = new CpuCascade(N, L, initialSpectrum(N, [L], 0, ROUGH_SEA));
+  sim.update(t);
+  const probe = new WaveProbe(N, [L], 600);
+  let err = 0, size = 0;
+  for (let y = 0; y < N; y += 3) for (let x = 0; x < N; x += 3) {
+    const o = (y * N + x) * 4;
+    probe.sum((x * L) / N, (y * L) / N, t).forEach((v, i) => {
+      err += (v - sim.displacement[o + i]) ** 2;
+      size += sim.displacement[o + i] ** 2;
+    });
+  }
+  expect(Math.sqrt(err / size)).toBeLessThan(0.05);
 });

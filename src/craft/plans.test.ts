@@ -1,0 +1,62 @@
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { assemble, cook, usesOf } from './assemble';
+import { BASES, type Matter } from './matter';
+import { BRANCHES, PLANS, insight, type DiscoveryId } from './plans';
+import { fitsRaft, raftState } from './raft';
+
+const { pierre, silex, bois, os, liane, fougere, peau, toile, resine, argile, algue, chair, cuivre, baies } = BASES;
+const make = (...p: Matter[]) => assemble(p);
+const eclat = make(pierre, silex).item;
+const corde = make(liane, liane).item;
+
+it('mène des matières brutes à la lance et au radeau, étape par étape', () => {
+  const cases: [string, Matter[]][] = [
+    ['eclat', [silex, silex]], ['eclat', [cuivre, pierre]], ['corde', [liane, liane]], ['couteau', [eclat, liane]],
+    ['hache', [eclat, bois, liane]], ['hache', [corde, os, eclat]], ['masse', [pierre, bois, corde]],
+    ['lance', [bois, bois, eclat, corde]], ['torche', [bois, resine]], ['foyer', [pierre, pierre, argile]],
+    ['abri', [fougere, bois, bois, liane]], ['manteau', [peau, peau, liane]], ['flotteur', [bois, bois, bois, corde]],
+    ['voile', [toile, toile, bois, corde]],
+  ];
+  for (const [id, parts] of cases) {
+    const r = make(...parts);
+    expect([parts.map((p) => p.name).join('+'), r.plan?.id, r.effect]).toEqual([parts.map((p) => p.name).join('+'), id, null]);
+  }
+  expect(new Set(cases.map((c) => c[0])).size).toBe(PLANS.length);
+});
+
+it('garde les surprises des mélanges instables', () => {
+  expect(make(algue, algue).effect).not.toBeNull();
+  expect(make(pierre, algue).plan).toBeNull();
+});
+
+it('exige des flotteurs fabriqués puis reliés', () => {
+  const f = make(bois, bois, bois, liane).item;
+  expect(fitsRaft(bois)).toBe(false);
+  expect(raftState([f, f, f]).ready).toBe(false);
+  expect(raftState([f, f, corde, corde]).ready).toBe(false);
+  expect(raftState([f, f, f, liane, liane]).ready).toBe(true);
+  const sail = make(peau, peau, bois, liane).item;
+  expect(raftState([f, f, f, corde, corde, sail]).speed).toBeGreaterThan(raftState([f, f, f, corde, corde]).speed + 1);
+});
+
+it('cuit ce qui se mange, et apaise l’instable', () => {
+  expect(usesOf(cook(chair)!).nourrir).toBeGreaterThan(usesOf(chair).nourrir * 1.3);
+  expect(cook(algue)!.props.instabilite).toBeLessThan(0.2);
+  expect(cook(cook(baies)!)).toBeNull();
+  expect(cook(pierre)).toBeNull();
+});
+
+it('ouvre l’arbre de proche en proche, sans impasse', () => {
+  const known = new Set<DiscoveryId>();
+  const all = BRANCHES.flatMap((b) => b.items.map((d) => d.id));
+  expect(insight('lance', known)).toBe('inconnu');
+  for (let i = 0; i < 10; i++) all.filter((d) => insight(d, known) === 'pressenti').forEach((d) => known.add(d));
+  expect(known.size).toBe(all.length);
+  for (const p of PLANS) expect(all).toContain(p.id);
+});
+
+it('ne nomme aucune matière dans les règles', () => {
+  const src = readFileSync(new URL('./plans.ts', import.meta.url), 'utf8');
+  for (const id of Object.keys(BASES)) expect(src).not.toMatch(new RegExp(`['"\`]${id}['"\`]`));
+});

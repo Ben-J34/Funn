@@ -1,0 +1,38 @@
+/** Survie douce : elle pousse à faire un feu et à manger, sans jamais détruire la progression. */
+export interface Surroundings { depth: number; nearFire: boolean; /** Part du froid qui passe : 1 à découvert, moins sous un abri ou un manteau. */ exposure: number }
+
+const COOLING = 1 / 480;
+const HUNGER = 1 / 720;
+const WARMING = 1 / 22;
+
+export class Vitals {
+  warmth = 0.7;
+  food = 0.65;
+
+  /** Renvoie vrai si le joueur s'effondre. */
+  update(dt: number, s: Surroundings): boolean {
+    const chill = 1 + 5 * Math.min(1, s.depth / 0.8) + (this.food < 0.2 ? 0.6 : 0);
+    const cooling = COOLING * chill * s.exposure;
+    this.warmth = clamp(this.warmth + dt * (s.nearFire ? WARMING : -cooling));
+    this.food = clamp(this.food - dt * HUNGER);
+    if (this.warmth > 0) return false;
+    this.warmth = 0.5;
+    this.food = Math.max(this.food, 0.35);
+    return true;
+  }
+
+  sleep(): void {
+    this.warmth = clamp(this.warmth + 0.5);
+    this.food = Math.max(0.05, this.food - 0.12);
+  }
+
+  eat(nourishment: number): void {
+    this.food = clamp(this.food + nourishment * 0.45);
+  }
+
+  get canRun(): boolean {
+    return this.warmth > 0.2 && this.food > 0.08;
+  }
+}
+
+const clamp = (x: number) => Math.min(1, Math.max(0, x));
