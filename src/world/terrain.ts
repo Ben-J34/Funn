@@ -1,0 +1,58 @@
+import { fbm, lerp, ridged, smoothstep } from '../core/noise';
+
+/**
+ * Relief de l'île, source unique de vérité : maillage, collisions, profondeur de l'eau
+ * et placement des objets appellent tous heightAt(). Mer à y = 0, plage au sud (+z).
+ */
+export const WORLD_SIZE = 240;
+
+/** 1 en pleine plage, 0 sur les côtes rocheuses. */
+export function beachMask(x: number, z: number): number {
+  const angle = Math.atan2(x, z); // 0 = sud
+  return 1 - smoothstep(0.75, 1.25, Math.abs(angle + 0.08));
+}
+
+/** Distance signée au rivage, positive vers l'intérieur. */
+function inland(x: number, z: number): number {
+  const r = Math.hypot(x, z);
+  const nx = x / (r || 1), nz = z / (r || 1);
+  const radius = 56 + 13 * fbm(nx * 1.6 + 5.2, nz * 1.6 + 1.7, 0, 3) + 5 * fbm(nx * 5, nz * 5, 9, 3);
+  return radius - r;
+}
+
+export function heightAt(x: number, z: number): number {
+  const d = inland(x, z);
+  const beach = beachMask(x, z);
+
+  // Fond marin : douce pente devant la plage, plus abrupt ailleurs.
+  if (d < 0) {
+    const slope = lerp(0.3, 0.075, beach);
+    const bed = -14 * (1 - Math.exp((d * slope) / 14));
+    return bed + fbm(x * 0.12, z * 0.12, 3, 3) * smoothstep(0, -12, d) * 0.7;
+  }
+
+  const sand = d * 0.075 + 0.5 * smoothstep(9, 16, d) + fbm(x * 0.09, z * 0.09, 1, 4) * 0.5 * smoothstep(3, 14, d);
+
+  const rise = smoothstep(2, 46, d);
+  const crags = ridged(x * 0.035 + 3.1, z * 0.035 + 8.4, 2, 5);
+  let rock = d * 0.12 + rise * (4 + 13 * crags * crags) + fbm(x * 0.2, z * 0.2, 7, 4) * 1.1 * smoothstep(0, 6, d);
+  // Strates : la roche se casse en gradins irréguliers.
+  const step = 1.7;
+  const k = rock / step + fbm(x * 0.06, z * 0.06, 11, 2) * 1.2;
+  rock += (Math.floor(k) + smoothstep(0.25, 0.8, k - Math.floor(k)) - k) * step * 0.55 * smoothstep(1, 8, d);
+
+  const toRock = Math.max(1 - beach, smoothstep(17, 34, d));
+  return lerp(sand, Math.max(rock, sand * 0.6), toRock);
+}
+
+export function slopeAt(x: number, z: number): number {
+  const e = 0.6;
+  return Math.hypot(heightAt(x + e, z) - heightAt(x - e, z), heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
+}
+
+/** Avance vers le sud depuis l'intérieur jusqu'au trait de côte. */
+export function shoreZ(x: number): number {
+  let z = 20;
+  while (z < 110 && heightAt(x, z) > 0) z += 0.25;
+  return z;
+}

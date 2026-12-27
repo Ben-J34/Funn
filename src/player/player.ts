@@ -1,0 +1,90 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { playerController } from 'three-player-controller';
+import { heightAt } from '../world/terrain';
+
+/** La bibliothèque raisonne en centimètres ; le monde est en mètres. */
+const SCALE = 0.01;
+const WALK = 1.9;
+const RUN = 4.2;
+const GRAVITY = -11;
+const JUMP = 4.1;
+/** Profondeur à partir de laquelle la houle repousse le joueur. */
+const MAX_DEPTH = 1.1;
+
+export class Player {
+  readonly body = new playerController();
+  private readonly safe = new THREE.Vector3();
+  private lift = 0;
+
+  constructor(private readonly camera: THREE.PerspectiveCamera) {}
+
+  async init(scene: THREE.Scene, canvas: HTMLElement, colliders: THREE.Object3D[], spawn: THREE.Vector3, yaw: number) {
+    // Vue subjective : la bibliothèque exige un modèle, on lui donne un gabarit invisible.
+    const model = new THREE.Group();
+    const dummy = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.8, 0.4), new THREE.MeshBasicMaterial());
+    dummy.position.y = 0.9;
+    dummy.visible = false;
+    model.add(dummy);
+
+    await this.body.init({
+      scene,
+      camera: this.camera,
+      controls: new OrbitControls(this.camera, canvas),
+      initPos: spawn,
+      isFirstPerson: true,
+      isShowMobileControls: false, // sa détection rate l'iPad ; voir touch.ts
+      mouseSensitivity: 4,
+      keyMap: { toggleView: null, toggleFly: null, toggleVehicle: null },
+      playerModelConfig: {
+        model,
+        animations: [],
+        scale: SCALE,
+        idleAnim: '', walkAnim: '', runAnim: '', jumpAnim: '',
+        speed: WALK / SCALE,
+        runSpeed: RUN / SCALE,
+        gravity: GRAVITY / SCALE,
+        jumpHeight: JUMP / SCALE,
+        acceleration: 9,
+        deceleration: 11,
+        rotateY: yaw,
+        firstPersonCameraOffset: [0, 16, 4],
+      },
+      colliders: [{ motion: 'static', shape: { kind: 'mesh', source: colliders } }],
+    });
+    this.safe.copy(spawn);
+  }
+
+  get position(): THREE.Vector3 {
+    return this.body.getPosition();
+  }
+
+  /** Coupe les commandes pendant l'atelier, pour libérer la souris et le clavier. */
+  setActive(active: boolean): void {
+    this.body.setInput({ moveX: 0, moveY: 0, jump: false, shift: false });
+    this.body.setBindKeyboardEvents(active);
+    this.body.setBindLookEvents(active);
+    if (!active && document.pointerLockElement) document.exitPointerLock();
+  }
+
+  /** Allège le joueur pendant `seconds` secondes. */
+  levitate(seconds: number): void {
+    this.lift = Math.max(this.lift, seconds);
+    this.body.setGravity(GRAVITY * 0.22);
+  }
+
+  update(dt: number): void {
+    if (this.lift > 0 && (this.lift -= dt) <= 0) this.body.setGravity(GRAVITY);
+
+    const p = this.position;
+    const depth = Math.max(0, -heightAt(p.x, p.z));
+    const drag = 1 - 0.6 * Math.min(1, depth / MAX_DEPTH);
+    this.body.setPlayerSpeed(WALK * drag);
+    this.body.setPlayerRunSpeed(RUN * drag);
+    void this.body.update(dt);
+
+    const after = this.position;
+    if (-heightAt(after.x, after.z) > MAX_DEPTH) this.body.reset(this.safe);
+    else this.safe.copy(after);
+  }
+}

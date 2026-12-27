@@ -1,0 +1,97 @@
+/** Deux niveaux de qualité. Tout réglage qui dépend de la machine vit ici, nulle part ailleurs. */
+export type QualityName = 'pc' | 'mobile';
+
+export interface Quality {
+  name: QualityName;
+  /** Densité de pixels maximale. */
+  maxPixelRatio: number;
+  msaa: boolean;
+  /** Bloom + pipeline de post-traitement. */
+  post: boolean;
+  shadowSize: number;
+  /** Côté de la grille FFT (WebGPU, compute). */
+  oceanN: number;
+  /** Tailles des cascades de houle, en mètres (de la plus grande à la plus petite). */
+  oceanCascades: number[];
+  /** Subdivisions d'une tuile de surface marine, et pas minimal en mètres. */
+  oceanPatch: number;
+  oceanMinSpacing: number;
+  terrainSegments: number;
+  boulderDetail: number;
+  treeDetail: number;
+  pebbles: number;
+  grass: number;
+}
+
+const QUALITIES: Record<QualityName, Quality> = {
+  pc: {
+    name: 'pc',
+    maxPixelRatio: 1.75,
+    msaa: true,
+    post: true,
+    shadowSize: 2048,
+    oceanN: 256,
+    oceanCascades: [211.3, 39.7, 7.43],
+    oceanPatch: 32,
+    oceanMinSpacing: 0.25,
+    terrainSegments: 256,
+    boulderDetail: 20,
+    treeDetail: 1,
+    pebbles: 2600,
+    grass: 5200,
+  },
+  mobile: {
+    name: 'mobile',
+    maxPixelRatio: 1.25,
+    msaa: false,
+    post: false,
+    shadowSize: 1024,
+    oceanN: 128,
+    oceanCascades: [151.3, 17.9],
+    oceanPatch: 16,
+    oceanMinSpacing: 0.5,
+    terrainSegments: 160,
+    boulderDetail: 9,
+    treeDetail: 0.45,
+    pebbles: 700,
+    grass: 1200,
+  },
+};
+
+const STORAGE_KEY = 'funn.quality';
+
+export const isTouch = matchMedia('(pointer: coarse)').matches;
+
+function isQualityName(v: string | null): v is QualityName {
+  return v === 'pc' || v === 'mobile';
+}
+
+/** Priorité : ?q=pc|mobile, puis le choix enregistré, puis la détection. */
+export function pickQuality(): Quality {
+  const fromUrl = new URLSearchParams(location.search).get('q');
+  if (isQualityName(fromUrl)) return QUALITIES[fromUrl];
+  const saved = readSaved();
+  if (saved) return QUALITIES[saved];
+  return QUALITIES[isTouch ? 'mobile' : 'pc'];
+}
+
+function readSaved(): QualityName | null {
+  try {
+    const v = localStorage.getItem(STORAGE_KEY);
+    return isQualityName(v) ? v : null;
+  } catch {
+    return null; // stockage bloqué (navigation privée)
+  }
+}
+
+/** Les ressources GPU sont dimensionnées au démarrage : changer de niveau recharge la page. */
+export function switchQuality(to: QualityName): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, to);
+  } catch {
+    /* l'URL suffit */
+  }
+  const url = new URL(location.href);
+  url.searchParams.set('q', to);
+  location.href = url.href;
+}

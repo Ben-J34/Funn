@@ -1,0 +1,98 @@
+import * as THREE from 'three/webgpu';
+import { isTouch, pickQuality } from './core/quality';
+import { createView } from './core/renderer';
+import { Player } from './player/player';
+import { bindTouch } from './player/touch';
+import { Hud } from './ui/hud';
+import { SUN_COLOR, SUN_DIR, bakeEnvironment, createSky } from './world/sky';
+import { WORLD_SIZE, heightAt, shoreZ } from './world/terrain';
+import { terrainMaterial } from './world/materials';
+import { createTextures } from './world/textures';
+
+const canvas = document.getElementById('view') as HTMLCanvasElement;
+const start = document.getElementById('start') as HTMLButtonElement;
+
+function buildTerrain(segments: number, material: THREE.Material): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segments, segments).rotateX(-Math.PI / 2);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, heightAt(p.getX(i), p.getZ(i)));
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.receiveShadow = true;
+  mesh.castShadow = true;
+  return mesh;
+}
+
+async function boot(): Promise<void> {
+  const q = pickQuality();
+  const view = await createView(canvas, q);
+  const { renderer } = view;
+  const hud = new Hud(q, view.backend);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 1200);
+  const tex = createTextures();
+
+  const sky = createSky(tex);
+  scene.add(sky.dome);
+  scene.environment = bakeEnvironment(renderer, sky.dome);
+  scene.environmentIntensity = 0.75;
+  scene.fogNode = sky.fogNode;
+
+  const sun = new THREE.DirectionalLight(SUN_COLOR, 2.6);
+  sun.castShadow = true;
+  sun.shadow.mapSize.setScalar(q.shadowSize);
+  sun.shadow.camera.left = sun.shadow.camera.bottom = -38;
+  sun.shadow.camera.right = sun.shadow.camera.top = 38;
+  sun.shadow.camera.far = 220;
+  sun.shadow.normalBias = 0.12;
+  scene.add(sun, sun.target);
+
+  const terrain = buildTerrain(q.terrainSegments, terrainMaterial(tex));
+  scene.add(terrain);
+
+  const spawnZ = shoreZ(0) - 9;
+  const spawn = new THREE.Vector3(0, heightAt(0, spawnZ) + 1.7, spawnZ);
+  const player = new Player(camera);
+  await player.init(scene, canvas, [terrain], spawn, -0.25);
+  if (isTouch) bindTouch(player.body);
+
+  addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight, false);
+  });
+
+  const eye = new THREE.Vector3();
+  const clock = new THREE.Timer();
+  renderer.setAnimationLoop((t) => {
+    clock.update(t);
+    const dt = Math.min(clock.getDelta(), 0.1);
+    player.update(dt);
+    camera.getWorldPosition(eye);
+    sky.dome.position.copy(eye);
+    // L'ombre suit le joueur par pas entiers, sinon ses bords scintillent.
+    sun.target.position.set(Math.round(eye.x / 4) * 4, 0, Math.round(eye.z / 4) * 4);
+    sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 110);
+    view.render(scene, camera);
+    hud.tick();
+  });
+
+  if (import.meta.env.DEV) Object.assign(window, { funn: { player, camera, scene, renderer, view } });
+
+  start.disabled = false;
+  start.textContent = 'Commencer';
+  document.getElementById('keys')!.textContent = isTouch
+    ? 'Pouce gauche : marcher (pousser loin pour courir). Pouce droit : regarder.'
+    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : ramasser · Tab : atelier';
+  start.addEventListener('click', () => {
+    document.getElementById('intro')!.classList.add('gone');
+    document.getElementById('game')!.hidden = false;
+    if (!isTouch) canvas.requestPointerLock()?.catch?.(() => {});
+  });
+}
+
+boot().catch((err: unknown) => {
+  console.error(err);
+  start.textContent = 'Impossible de démarrer : ce navigateur n’a ni WebGPU ni WebGL 2.';
+});
