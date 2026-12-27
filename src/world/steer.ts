@@ -9,7 +9,59 @@ const LOOK = [0.45, 0.9, 1.5];
 
 export const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
+/** Maille du plan, en mètres, et nombre de cases que l'on accepte d'examiner. */
+const CELL = 0.45, PATIENCE = 2600;
+
+/** Peut-on aller tout droit d'un point à l'autre ? */
+function straight(ax: number, az: number, bx: number, bz: number, blocked: Blocked): boolean {
+  const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.15);
+  for (let i = 1; i < n; i++) if (blocked(ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n)) return false;
+  return true;
+}
+
+/** Les détours à suivre pour contourner ce qui ne bouge pas ; vide si l'on va tout droit, `null` si rien ne mène au but. */
+export function findWay(ax: number, az: number, bx: number, bz: number, blocked: Blocked): [number, number][] | null {
+  if (straight(ax, az, bx, bz, blocked)) return [];
+  interface Cell { i: number; j: number; cost: number; total: number; from: Cell | null }
+  const at = (c: Cell): [number, number] => [ax + c.i * CELL, az + c.j * CELL], left = (i: number, j: number) => Math.hypot(ax + i * CELL - bx, az + j * CELL - bz) / CELL;
+  const first: Cell = { i: 0, j: 0, cost: 0, total: left(0, 0), from: null }, open = [first], best = new Map<string, number>([['0,0', 0]]), shut = new Map<string, boolean>();
+  for (let n = 0; open.length && n < PATIENCE; n++) {
+    let k = 0;
+    for (let i = 1; i < open.length; i++) if (open[i].total < open[k].total) k = i;
+    const c = open[k];
+    open[k] = open[open.length - 1];
+    open.pop();
+    if (c.cost > best.get(`${c.i},${c.j}`)!) continue;
+    if (left(c.i, c.j) < 2 && straight(...at(c), bx, bz, blocked)) {
+      const way: [number, number][] = [];
+      for (let q: Cell | null = c; q?.from; q = q.from) way.unshift(at(q));
+      // On tend le fil : ne restent que les vrais tournants.
+      const turns: [number, number][] = [];
+      let [x, z] = [ax, az];
+      for (let i = 0; i < way.length; i++) {
+        const next = way[i + 1] ?? [bx, bz];
+        if (straight(x, z, next[0], next[1], blocked)) continue;
+        turns.push(way[i]);
+        [x, z] = way[i];
+      }
+      return turns;
+    }
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+      const i = c.i + di, j = c.j + dj, key = `${i},${j}`, cost = c.cost + Math.hypot(di, dj);
+      if ((!di && !dj) || cost >= (best.get(key) ?? Infinity)) continue;
+      let wall = shut.get(key);
+      if (wall === undefined) shut.set(key, (wall = blocked(ax + i * CELL, az + j * CELL)));
+      if (wall) continue;
+      best.set(key, cost);
+      open.push({ i, j, cost, total: cost + left(i, j), from: c });
+    }
+  }
+  return null;
+}
+
 export class Route {
+  /** Détours restants avant le but. */
+  private via: [number, number][] = [];
   private goal: { x: number; z: number } | null = null;
   private heading = 0;
   private side = 0;
@@ -22,9 +74,10 @@ export class Route {
     return this.goal !== null;
   }
 
-  to(x: number, z: number): void {
+  to(x: number, z: number, via: [number, number][] = []): void {
     if (this.goal && Math.hypot(this.goal.x - x, this.goal.z - z) < 0.05) return;
     this.goal = { x, z };
+    this.via = [...via];
     this.best = Infinity;
     this.bored = this.think = this.side = 0;
   }
@@ -38,7 +91,12 @@ export class Route {
    * Sans progrès pendant six secondes, renonce : mieux vaut s'arrêter que marcher contre un arbre.
    */
   update(w: Walker, dt: number, pace: number, blocked: Blocked, face: number | null = null): number {
-    const g = this.goal, dx = g ? g.x - w.x : 0, dz = g ? g.z - w.z : 0, far = Math.hypot(dx, dz);
+    while (this.goal && this.via.length && Math.hypot(this.via[0][0] - w.x, this.via[0][1] - w.z) < 0.35) {
+      this.via.shift();
+      this.best = Infinity;
+      this.bored = 0;
+    }
+    const g = this.goal && this.via.length ? { x: this.via[0][0], z: this.via[0][1] } : this.goal, dx = g ? g.x - w.x : 0, dz = g ? g.z - w.z : 0, far = Math.hypot(dx, dz);
     if (g) {
       if (far < this.best - 0.1) [this.best, this.bored] = [far, 0];
       else this.bored += dt;

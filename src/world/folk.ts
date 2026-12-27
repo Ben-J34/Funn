@@ -4,7 +4,7 @@ import { FOLK, Meeting, type Bond, type Reply, type Who } from '../survival/meet
 import type { Items, Pickup } from './items';
 import { HEARTH } from './grande';
 import type { Person } from './people';
-import { wrap } from './steer';
+import { findWay, wrap } from './steer';
 import { heightAt, slopeAt } from './terrain';
 import { FURNITURE, SLAB } from './traces';
 
@@ -23,6 +23,8 @@ const PLACES: Record<Who, Spot[]> = {
 const FAR = 62;
 /** Portée d'une main tendue, et distance à laquelle on se laisse approcher tant qu'on se méfie. */
 const REACH = 2.6, WARY = 8.5;
+/** Un présent rend plus hardi. */
+const BOLD = 4.5;
 /** Il faut s'être éloigné de la pierre plate pour que l'on vienne y voir. */
 const LEAVE = 6.5;
 
@@ -70,14 +72,33 @@ export class Folk {
     m.person.route.stop();
   }
 
+  /** Eau, pente ou rocher : ne change pas, donc calculé une fois par case de 25 cm. */
+  private readonly known = new Map<number, boolean>();
+  private rough(x: number, z: number): boolean {
+    const i = Math.round(x * 4), j = Math.round(z * 4), key = i * 10007 + j;
+    let r = this.known.get(key);
+    if (r === undefined) {
+      [x, z] = [i / 4, j / 4];
+      const h = heightAt(x, z);
+      this.known.set(key, (r = h < 0.35 || slopeAt(x, z) > 0.8 || this.items.groundAt(x, z) > h + 0.3));
+    }
+    return r;
+  }
+
   /** Sol où l'on ne marche pas : eau, pente, arbre, rocher, ouvrage, meuble. */
-  private closed(x: number, z: number): boolean {
-    if (heightAt(x, z) < 0.35 || slopeAt(x, z) > 0.8 || this.solid(x, z, 0.3)) return true;
-    if (this.items.groundAt(x, z) > heightAt(x, z) + 0.3) return true;
+  private closed(x: number, z: number, pad = 0): boolean {
+    if (this.rough(x, z) || this.solid(x, z, 0.3 + pad)) return true;
     return FURNITURE.some(({ ax, az, bx, bz, thick }) => {
       const dx = bx - ax, dz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-      return Math.hypot(ax + dx * t - x, az + dz * t - z) < thick;
+      return Math.hypot(ax + dx * t - x, az + dz * t - z) < thick + pad;
     });
+  }
+
+  /** Se met en route, en contournant ce qui ne bouge pas. */
+  private go(p: Person, x: number, z: number): void {
+    // Avec un peu de marge d'abord : un chemin qui frôle une bûche s'y accroche.
+    const plan = (pad: number) => findWay(p.at.x, p.at.z, x, z, (a, b) => this.closed(a, b, pad));
+    p.route.to(x, z, plan(0.2) ?? plan(0) ?? []);
   }
 
   private blocked(self: Person): (x: number, z: number) => boolean {
@@ -177,11 +198,17 @@ export class Folk {
   }
 
   private flee(m: Mind): void {
-    const { at } = m.person, away = (p: [number, number]) => Math.hypot(p[0] - this.eye.x, p[1] - this.eye.z) - Math.hypot(p[0] - at.x, p[1] - at.z) * 0.6;
+    const { at } = m.person, gap = Math.hypot(at.x - this.eye.x, at.z - this.eye.z);
+    const away = ([x, z]: [number, number]) => {
+      const dx = x - at.x, dz = z - at.z, d = Math.hypot(dx, dz) || 1;
+      // Jamais en passant devant celui que l'on fuit.
+      const toward = Math.max(0, ((this.eye.x - at.x) * dx + (this.eye.z - at.z) * dz) / d / gap);
+      return Math.hypot(x - this.eye.x, z - this.eye.z) - d * 0.6 - toward * 25;
+    };
     const post = this.posts.reduce((a, b) => (away(b) > away(a) ? b : a), this.posts[0]);
     if (!post) return;
     m.person.pace = 2;
-    m.person.route.to(...post);
+    this.go(m.person, ...post);
   }
 
   /** Repousse le joueur : on ne traverse personne. */
@@ -244,7 +271,7 @@ export class Folk {
     }
     const gap = Math.hypot(at.x - v.eye.x, at.z - v.eye.z), clear = Math.hypot(SLAB.x - v.eye.x, SLAB.z - v.eye.z);
     p.face = Math.atan2(v.eye.x - at.x, v.eye.z - at.z);
-    if (gap < WARY * (v.running ? 1.5 : 1) && !(this.errand === 'prendre')) {
+    if (gap < (this.errand ? BOLD : WARY) * (v.running ? 1.5 : 1) && !(this.errand === 'prendre')) {
       // Trop près : il recule, sans jamais tourner le dos longtemps.
       this.shy = Math.max(this.shy, this.time + (v.running ? 16 : 7));
       this.errand = null;
@@ -266,7 +293,7 @@ export class Folk {
       // Il s'arrête du côté de la pierre opposé au joueur.
       const a = Math.atan2(SLAB.x - v.eye.x, SLAB.z - v.eye.z);
       const side = [0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2, 3.1].map((k) => [SLAB.x + Math.sin(a + k) * 0.72, SLAB.z + Math.cos(a + k) * 0.72] as const).find(([x, z]) => !this.closed(x, z));
-      if (side) p.route.to(...side);
+      if (side) this.go(p, ...side);
     } else if (this.errand === 'aller' && !p.route.walking) {
       if (Math.hypot(at.x - SLAB.x, at.z - SLAB.z) > 1.4) {
         this.errand = null;
@@ -314,7 +341,7 @@ export class Folk {
         p.group.visible = true;
         m.next = this.time + 20;
         p.pace = 1.05;
-        p.route.to(x, z);
+        this.go(p, x, z);
       }
       const gap = Math.hypot(at.x - v.eye.x, at.z - v.eye.z), talk = gap < 4.2;
       if (talk && first) this.onNews('rencontre');
@@ -336,7 +363,7 @@ export class Folk {
         m.spot = v.night ? 0 : (m.spot + 1 + (Math.floor(this.time) % 2)) % places.length;
         m.next = this.time + 22 + ((this.time * 7.3 + FOLK.indexOf(p.who) * 11) % 30);
         p.pace = p.who === 'ancienne' ? 0.75 : 1;
-        p.route.to(HEARTH.x + places[m.spot][0], HEARTH.z + places[m.spot][1]);
+        this.go(p, HEARTH.x + places[m.spot][0], HEARTH.z + places[m.spot][1]);
       }
       p.face = gap < 9 ? Math.atan2(v.eye.x - at.x, v.eye.z - at.z) : place[2];
     }

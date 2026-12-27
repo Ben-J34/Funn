@@ -127,3 +127,16 @@ it('ne marche jamais dans un tronc, et se passe de ceux qui manquent', () => {
   none.update(0.1, { eye: s.eye, forward: s.eye, running: false, night: false });
   expect([none.present, none.facing(s.eye, s.eye), none.slabAhead(s.eye, s.eye)]).toEqual([false, null, false]);
 });
+
+it('trouve son chemin jusqu’à la pierre d’où qu’il parte, même si l’on attend tout près', () => {
+  for (let a = 0; a < 6.28; a += 0.4) {
+    const s = scene(), p = s.people.find((q) => q.who === 'pecheur')!;
+    s.stand(SLAB.x + Math.sin(a) * 7.2, SLAB.z + Math.cos(a) * 7.2);
+    s.live(1);
+    // Au plus mal : de l'autre côté du foyer, derrière les bûches.
+    p.stand(HEARTH.x - Math.sin(a) * 15, HEARTH.z - Math.cos(a) * 15, 0);
+    s.folk.offer(BASES.liane);
+    for (let i = 0; i < 60 && !s.news.includes('muet'); i++) s.live(1);
+    expect(s.news, `depuis ${a.toFixed(1)}`).toContain('muet');
+  }
+});

@@ -155,6 +155,7 @@ export class Person {
     });
     this.group.add(scene);
     this.group.updateMatrixWorld(true);
+    this.fingers = { L: this.hand('L'), R: this.hand('R') };
     const spot = (name: string) => this.bones[name].getWorldPosition(new THREE.Vector3()), flat = (p: THREE.Vector3): [number, number] => [p.y, p.z];
     const hip = spot('upperleg01L'), foot = spot('footL');
     this.width = foot.x;
@@ -222,6 +223,17 @@ export class Person {
   }
 
   /** Porte un objet dans la main gauche, à sa taille ; `null` pour la libérer. */
+  private readonly open = { L: 0, R: 0 };
+  /** Phalanges et axe qui les redresse, pris sur la main au repos : la première phalange y est déjà un peu repliée vers la paume. */
+  private readonly fingers: Record<'L' | 'R', { bone: THREE.Bone; axis: THREE.Vector3 }[]>;
+  private hand(s: 'L' | 'R'): { bone: THREE.Bone; axis: THREE.Vector3 }[] {
+    return [2, 3, 4, 5].flatMap((n) => {
+      const root = this.bones[`finger${n}-1${s}`], tip = this.bones[`finger${n}-2${s}`];
+      if (!root || !tip) return [];
+      const axis = tip.position.clone().cross(root.position).normalize();
+      return [{ bone: root, axis }, { bone: tip, axis }];
+    });
+  }
   carry(object: THREE.Object3D | null): void {
     this.carried?.removeFromParent();
     this.carried = object;
@@ -280,13 +292,13 @@ export class Person {
     turn('neck01', this.pitch * 0.25, this.yaw * 0.24, sway * 0.02);
     turn('neck03', this.pitch * 0.25, this.yaw * 0.24, 0);
     turn('head', this.pitch * 0.5 + breath * 0.006 + this.nod - this.bow * 0.35, this.yaw * 0.36 + this.shake, -this.yaw * 0.04 + sway * 0.012);
-    const pose = this.sign ? armsAt(this.sign.kind, on, HOLDING) : null;
+    const pose = this.sign ? armsAt(this.sign.kind, on, HOLDING) : null, act = this.sign && SIGNS[this.sign.kind];
     for (const [s, k] of [['L', 1], ['R', -1]] as const) {
       turn(`clavicle${s}`, 0, 0, k * breath * 0.012);
       // Le bras part avec la jambe opposée ; sous un châle, il bouge à peine.
       const arm = k * swing * (this.who === 'ancienne' ? 0.1 : 0.34);
       const idle = [Math.sin(t * 0.43 + k) * 0.018 + arm, 0, k * (breath * 0.01 + 0.01), -0.05 + Math.sin(t * 0.37 + k * 2) * 0.03 - step * 0.1 + Math.min(0, arm) * 0.7, 0, 0, 0];
-      const a = this.limbs[s], want = pose ? pose[s === 'L' ? 'left' : 'right'] : s === 'L' && this.carried ? CARRY : null;
+      const a = this.limbs[s], load = s === 'L' && !!this.carried, mine = !!act && (s === 'R' || !!act.left), want = pose && mine ? pose[s === 'L' ? 'left' : 'right'] : load ? CARRY : null;
       a.on = ease(a.on, want ? 1 : 0, 6, dt);
       if (want) a.at = a.on < 0.02 ? [...want] : a.at.map((v, i) => ease(v, want[i], 11, dt));
       const [x, y, z, bend, wx, wy, wz] = idle.map((v, i) => v + (a.at[i] - v) * a.on);
@@ -295,6 +307,9 @@ export class Person {
       // La paume tourne avec l'avant-bras, pas au seul poignet.
       turn(`lowerarm02${s}`, 0, wy * 0.6, 0);
       turn(`wrist${s}`, wx, wy * 0.4, wz);
+      // Une main qui tient se referme ; un signe ouvre les doigts.
+      this.open[s] = ease(this.open[s], load ? -0.7 : mine ? (act!.open ?? 0) : 0, 9, dt);
+      for (const { bone, axis } of this.fingers[s]) bone.quaternion.setFromAxisAngle(axis, 0.42 * this.open[s]);
       turn(`eye${s}`, clamp(wantPitch - this.pitch, -0.35, 0.35), clamp(wantYaw - this.yaw, -0.55, 0.55), 0);
     }
     // Clignement, parfois double ; la paupière suit aussi le regard vers le bas.

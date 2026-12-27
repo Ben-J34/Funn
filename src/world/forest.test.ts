@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { plantJungle } from './forest';
+import { Plots, plantJungle } from './forest';
 import { TREES } from './plants';
 import { heightAt, jungle, shoreZ, slopeAt } from './terrain';
 
@@ -37,4 +37,12 @@ describe('la jungle', () => {
     expect(around.some((o) => o.x === t.x && o.z === t.z)).toBe(false);
     expect(wild.filter((o) => around.some((k) => k.x === o.x && k.z === o.z)).length).toBe(around.length);
   });
+});
+
+it('trouve un tronc voisin comme si on les regardait tous', () => {
+  const plots = new Plots(wild);
+  for (let i = 0; i < 4000; i++) {
+    const x = Math.sin(i * 1.7) * 90, z = Math.cos(i * 2.3) * 90, r = 0.1 + (i % 20) / 10;
+    expect(plots.near(x, z, r)).toBe(wild.some((t) => Math.hypot(t.x - x, t.z - z) < r + t.radius));
+  }
 });

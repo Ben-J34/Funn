@@ -141,6 +141,34 @@ export interface Trunk {
 
 interface Batch { mesh: THREE.Mesh; geometry: THREE.InstancedBufferGeometry; spot: THREE.InstancedBufferAttribute; form: THREE.InstancedBufferAttribute; n: number; stamp: number }
 
+/** Troncs rangés par carrés de 4 m : on n'interroge que les voisins. */
+export class Plots {
+  private readonly cells = new Map<number, Trunk[]>();
+  private readonly widest: number;
+
+  constructor(trunks: Trunk[]) {
+    this.widest = trunks.reduce((m, t) => Math.max(m, t.radius), 0);
+    for (const t of trunks) {
+      const key = this.key(Math.floor(t.x / 4), Math.floor(t.z / 4)), c = this.cells.get(key);
+      if (c) c.push(t);
+      else this.cells.set(key, [t]);
+    }
+  }
+
+  private key(i: number, j: number): number {
+    return i * 4099 + j;
+  }
+
+  near(x: number, z: number, reach: number): boolean {
+    const r = reach + this.widest;
+    for (let i = Math.floor((x - r) / 4); i <= Math.floor((x + r) / 4); i++) for (let j = Math.floor((z - r) / 4); j <= Math.floor((z + r) / 4); j++) {
+      const c = this.cells.get(this.key(i, j));
+      if (c?.some((t) => Math.hypot(t.x - x, t.z - z) < reach + t.radius)) return true;
+    }
+    return false;
+  }
+}
+
 /** Arbre frappé (son numéro) et force de la secousse. */
 const struck: N = uniform(new THREE.Vector2(-1, 0));
 
@@ -295,8 +323,10 @@ export class Forest {
 
   /** Vrai si un tronc se dresse à moins de `reach` de ce point. */
   near(x: number, z: number, reach: number): boolean {
-    return this.trunks.some((t) => Math.hypot(t.x - x, t.z - z) < reach + t.radius);
+    this.plots ??= new Plots(this.trunks);
+    return this.plots.near(x, z, reach);
   }
+  private plots: Plots | null = null;
 
   shake(id: number): void {
     if (this.trunks[id].species === 'pin') shakeTree(id);

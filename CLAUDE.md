@@ -102,7 +102,7 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
   - Matières calculées ici, créées avant `warmUp()`. Cheveux et yeux sur le calque `DETAIL` : l'occlusion verrait les mèches comme des planches.
   - De loin (`folkRange`), `meshoptimizer` donne au chargement un second ordre de triangles, trois fois plus court, sur les mêmes points. Un regroupement par cases a été essayé : il trouait les vêtements.
   - `Person.update()` : souffle, appui, clignement, regard (les yeux d'abord, la tête ensuite, dans un angle limité), marche, geste, objet tenu à gauche (`carry()`).
-  - `stride.ts` (sans Three.js) : les pieds sont posés au sol et la jambe s'en déduit ; un test suit les vrais os pour qu'aucun pied ne glisse. `steer.ts` : contourner, sans carte ; renonce après 6 s sans progrès.
+  - `stride.ts` (sans Three.js) : les pieds sont posés au sol et la jambe s'en déduit ; un test suit les vrais os pour qu'aucun pied ne glisse. `steer.ts` : `findWay()` cherche un chemin autour de ce qui ne bouge pas, avec une marge ; `Route` le suit et évite à vue le reste. Renonce après 6 s sans progrès.
   - `signs.ts` : les gestes, une pose de bras par signe. Paume ouverte vers l'autre pour saluer, vers le haut pour donner.
 - **Rencontre** : règles dans `src/survival/meeting.ts` (sans Three.js), mise en scène dans `src/world/folk.ts`.
   - Trois temps, selon la confiance : `guet` (le pêcheur observe de loin ; troc muet sur la pierre plate, `SLAB` dans `traces.ts`), `accueil` (les trois autour du feu ; saluer, tendre), `amitie`. Un objet qui vole vers eux les fait fuir et coûte cher.

@@ -15,6 +15,8 @@ interface Pose {
   /** Tête : hocher, secouer, incliner. */
   nod?: (t: number) => number;
   shake?: (t: number) => number;
+  /** Doigts : tendus à 1, à demi repliés au repos à 0, refermés en dessous. */
+  open?: number;
   /** Buste penché, genoux pliés. */
   bow?: number;
   crouch?: number;
@@ -28,13 +30,13 @@ const front = (turn = 0, high = 0): Arm => arm([-0.42 - high, 0.35, -0.12], -1.3
 export const HOLDING = arm([-0.18, 0.15, -0.1], -1.2, [0, 1.2, 0]);
 
 export const SIGNS: Record<Sign, Pose> = {
-  salut: { seconds: 2.4, right: arm([-0.75, 0, -0.3], -1.85, [0, -1.4, 0]), nod: (t) => max(0, sin((t - 1) * 3)) * 0.14 },
+  salut: { seconds: 2.4, open: 1, right: arm([-0.75, 0, -0.3], -1.85, [0, -1.4, 0]), nod: (t) => max(0, sin((t - 1) * 3)) * 0.14 },
   oui: { seconds: 1.4, right: arm([0, 0, 0], -0.1), nod: (t) => abs(sin(t * 4.5)) * 0.2 },
-  non: { seconds: 1.8, right: arm([-0.5, 0, -0.1], -1.5, [-0.7, -1.2, 0]), play: (t, r) => (r.up[1] += sin(t * 6) * 0.12), shake: (t) => sin(t * 5.5) * 0.22 },
-  coeur: { seconds: 3, right: arm([-0.32, 0.85, -0.12], -1.85, [0, 0.2, 0]), nod: (t) => max(0, sin(t * 1.1)) * 0.24, bow: 0.06 },
-  encore: { seconds: 2.4, right: arm([-0.6, 0, -0.05], -1.05, [0, 1.5, 0]), play: (t, r) => (r.bend += sin(t * 5) * 0.07) },
-  recul: { seconds: 2, right: arm([-0.95, 0, -0.12], -1.25, [-0.5, -1.3, 0]), left: arm([-0.95, 0, -0.12], -1.25, [-0.5, -1.3, 0]), shake: (t) => sin(t * 6) * 0.12, bow: -0.1 },
-  tendre: { seconds: 2, right: arm([-0.75, 0.1, 0], -0.6, [0, 1.4, 0]), nod: (t) => max(0, sin(t * 3)) * 0.12, bow: 0.08 },
+  non: { seconds: 1.8, open: 1, right: arm([-0.5, 0, -0.1], -1.5, [-0.7, -1.2, 0]), play: (t, r) => (r.up[1] += sin(t * 6) * 0.12), shake: (t) => sin(t * 5.5) * 0.22 },
+  coeur: { seconds: 3, open: 0.8, right: arm([-0.32, 0.85, -0.12], -1.85, [0, 0.2, 0]), nod: (t) => max(0, sin(t * 1.1)) * 0.24, bow: 0.06 },
+  encore: { seconds: 2.4, open: 0.4, right: arm([-0.6, 0, -0.05], -1.05, [0, 1.5, 0]), play: (t, r) => (r.bend += sin(t * 5) * 0.07) },
+  recul: { seconds: 2, open: 1, right: arm([-0.95, 0, -0.12], -1.25, [-0.5, -1.3, 0]), left: arm([-0.95, 0, -0.12], -1.25, [-0.5, -1.3, 0]), shake: (t) => sin(t * 6) * 0.12, bow: -0.1 },
+  tendre: { seconds: 2, open: 0.6, right: arm([-0.75, 0.1, 0], -0.6, [0, 1.4, 0]), nod: (t) => max(0, sin(t * 3)) * 0.12, bow: 0.08 },
   ramasser: { seconds: 1.8, right: arm([-1.0, 0.15, 0], -0.25), bow: 0.72, crouch: 0.3 },
   noue: {
     seconds: 3.4, right: front(), left: front(),
