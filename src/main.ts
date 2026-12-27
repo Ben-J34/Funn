@@ -106,7 +106,7 @@ async function boot(): Promise<void> {
   const raft = new Raft(items, ocean.surface);
   // La caméra porte l'objet tenu : elle doit appartenir à la scène.
   const animals = new Animals(items);
-  const camp = new Camp(items);
+  const camp = new Camp(items, (ground) => zones.setBare(ground));
   const tackle = new Tackle(items);
   scene.add(raft.group, animals.group, camp.group, tackle.group);
   const thumbs = new Thumbs(renderer, items, view.backend === 'WebGL2');

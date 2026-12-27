@@ -5,10 +5,29 @@ import type { Matter, Use } from './matter';
  * Un plan décrit des rôles (un manche, une lame, un lien…) et un rôle se lit dans les propriétés :
  * toute matière qui convient fait l'affaire, y compris un objet déjà fabriqué.
  */
-export const ROLES = ['lame', 'dur', 'manche', 'lien', 'nappe', 'poix', 'terre', 'flotteur', 'crochet'] as const;
+export const ROLES = ['lame', 'dur', 'manche', 'lien', 'nappe', 'poix', 'terre', 'crochet', 'claie', 'torchis', 'toit', 'toitepais'] as const;
 export type Role = (typeof ROLES)[number];
 
 type Uses = Record<Use, number>;
+
+/** Pièces d'ouvrage : elles ne valent plus que pour ce qu'elles sont, jamais comme simple lien ou simple nappe. */
+const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri'];
+
+/** Comment un rôle s'appelle, et ce qu'on y cherche. */
+export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string }> = {
+  lame: { name: 'lame', many: 'lames', sense: 'ce qui tranche' },
+  dur: { name: 'pièce dure', many: 'pièces dures', sense: 'ce qui cogne sans céder' },
+  manche: { name: 'perche', many: 'perches', sense: 'long et rigide : poteau ou manche' },
+  lien: { name: 'lien', many: 'liens', sense: 'souple et solide : ce qui attache' },
+  nappe: { name: 'nappe', many: 'nappes', sense: 'souple et large : ce qui couvre' },
+  poix: { name: 'poix', many: 'poix', sense: 'colle, bouche et brûle longtemps' },
+  terre: { name: 'terre', many: 'terres', sense: 'se pétrit et ne brûle pas' },
+  crochet: { name: 'hameçon', many: 'hameçons', sense: 'ce qui retient' },
+  claie: { name: 'claie', many: 'claies', sense: 'un panneau tressé' },
+  torchis: { name: 'torchis', many: 'torchis', sense: 'ce qui garnit un mur' },
+  toit: { name: 'toit', many: 'toits', sense: 'ce qui abrite' },
+  toitepais: { name: 'toit épais', many: 'toits épais', sense: 'ce qui abrite mieux' },
+};
 
 const FITS: Record<Role, (m: Matter, u: Uses) => boolean> = {
   lame: (m, u) => u.trancher >= 0.4 && m.props.durete >= 0.6 && m.plan !== 'hamecon',
@@ -19,22 +38,36 @@ const FITS: Record<Role, (m: Matter, u: Uses) => boolean> = {
   nappe: (m) => isSheet(m),
   poix: (m) => m.props.inflammabilite >= 0.9 && m.props.durete < 0.35,
   terre: (m) => m.props.inflammabilite < 0.05 && m.props.vivant < 0.05 && m.props.souplesse >= 0.5,
-  flotteur: (m) => m.plan === 'flotteur',
   crochet: (m) => m.plan === 'hamecon',
+  claie: (m) => m.plan === 'claie',
+  torchis: (m) => m.plan === 'torchis',
+  toit: (m) => m.plan === 'toit',
+  toitepais: (m) => m.plan === 'toitepais',
 };
+const PIECE_ROLES: Role[] = ['claie', 'torchis', 'toit', 'toitepais'];
+
+/** Cette matière peut-elle tenir ce rôle ? */
+export const fits = (role: Role, m: Matter, u: Uses): boolean =>
+  (PIECE_ROLES.includes(role) || !m.plan || !PIECES.includes(m.plan)) && FITS[role](m, u);
+
+/** Les rôles qu'une matière peut tenir ; une pièce d'ouvrage n'a que son nom. */
+export const rolesOf = (m: Matter, u: Uses): Role[] => ROLES.filter((r) => !PIECE_ROLES.includes(r) && fits(r, m, u));
 
 const isSheet = (m: Matter) => m.props.souplesse >= 0.7 && m.props.vivant < 0.3 && m.props.durete < 0.35;
 
 export type PlanId =
-  | 'eclat' | 'corde' | 'foyer' | 'torche' | 'couteau' | 'hache' | 'masse' | 'lance' | 'abri' | 'manteau' | 'flotteur' | 'voile' | 'hamecon' | 'canne';
+  | 'eclat' | 'corde' | 'foyer' | 'torche' | 'couteau' | 'hache' | 'masse' | 'lance' | 'abri' | 'manteau' | 'flotteur' | 'voile' | 'hamecon' | 'canne'
+  | 'claie' | 'torchis' | 'mur' | 'toit' | 'toitepais' | 'toitetanche' | 'ossature' | 'litiere';
 
 /** Découvertes qui ne sont pas des objets, mais des gestes. */
-export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3';
+export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane';
 
 export interface Plan {
   id: PlanId;
   name: string;
   roles: Role[];
+  /** Autre façon d'y arriver. */
+  or?: Role[];
   /** Se pose dans le monde au lieu de se tenir. */
   structure?: boolean;
 }
@@ -43,13 +76,21 @@ export interface Plan {
 export const PLANS: Plan[] = [
   { id: 'lance', name: 'Lance', roles: ['lame', 'manche', 'manche', 'lien'] },
   { id: 'flotteur', name: 'Flotteur', roles: ['manche', 'manche', 'manche', 'lien'] },
-  { id: 'abri', name: 'Abri', roles: ['nappe', 'manche', 'manche', 'lien'], structure: true },
+  { id: 'abri', name: 'Tente', roles: ['nappe', 'manche', 'manche', 'lien'], or: ['toit', 'manche'], structure: true },
   { id: 'voile', name: 'Voile', roles: ['nappe', 'nappe', 'manche', 'lien'] },
   { id: 'canne', name: 'Canne à pêche', roles: ['crochet', 'manche', 'lien'] },
   { id: 'hache', name: 'Hache', roles: ['lame', 'manche', 'lien'] },
+  { id: 'ossature', name: 'Ossature', roles: ['claie', 'claie', 'lien'], structure: true },
+  { id: 'claie', name: 'Claie', roles: ['manche', 'manche', 'lien'] },
+  { id: 'toit', name: 'Toit', roles: ['nappe', 'manche', 'lien'], structure: true },
   { id: 'masse', name: 'Masse', roles: ['dur', 'manche', 'lien'] },
   { id: 'manteau', name: 'Manteau', roles: ['nappe', 'nappe', 'lien'] },
   { id: 'foyer', name: 'Foyer', roles: ['dur', 'dur', 'terre'], structure: true },
+  { id: 'toitepais', name: 'Toit épais', roles: ['toit', 'nappe'], structure: true },
+  { id: 'toitetanche', name: 'Toit étanche', roles: ['toitepais', 'poix'], structure: true },
+  { id: 'mur', name: 'Mur de torchis', roles: ['claie', 'torchis'] },
+  { id: 'torchis', name: 'Torchis', roles: ['terre', 'nappe'] },
+  { id: 'litiere', name: 'Litière', roles: ['nappe', 'nappe'] },
   { id: 'couteau', name: 'Couteau', roles: ['lame', 'lien'] },
   { id: 'hamecon', name: 'Hameçon', roles: ['lame', 'manche'] },
   { id: 'torche', name: 'Torche', roles: ['manche', 'poix'] },
@@ -61,8 +102,9 @@ export const PLANS: Plan[] = [
 export function planOf(parts: readonly Matter[], usesOf: (m: Matter) => Uses): Plan | null {
   const uses = parts.map(usesOf);
   const fill = (roles: Role[], left: number[]): boolean =>
-    roles.length === 0 ? left.length === 0 : left.some((i) => FITS[roles[0]](parts[i], uses[i]) && fill(roles.slice(1), left.filter((k) => k !== i)));
-  return PLANS.find((p) => p.roles.length === parts.length && fill(p.roles, parts.map((_, i) => i))) ?? null;
+    roles.length === 0 ? left.length === 0 : left.some((i) => fits(roles[0], parts[i], uses[i]) && fill(roles.slice(1), left.filter((k) => k !== i)));
+  const all = parts.map((_, i) => i);
+  return PLANS.find((p) => [p.roles, p.or].some((r) => r?.length === parts.length && fill(r, all))) ?? null;
 }
 
 /**
@@ -74,20 +116,28 @@ export function gather(id: PlanId, stacks: readonly { matter: Matter; count: num
   const pieces = (m: Matter) => Object.values(m.content).reduce((a, b) => a + b, 0);
   const pool = stacks.map((s) => ({ m: s.matter, left: s.count, u: usesOf(s.matter), n: pieces(s.matter) })).sort((a, b) => a.n - b.n || a.m.props.instabilite - b.m.props.instabilite || b.left - a.left);
   const parts: Matter[] = [];
-  const fill = (k: number, size: number): boolean => {
+  const fill = (roles: Role[], k: number, size: number): boolean => {
     // Un autre plan, plus exigeant, pourrait se reconnaître dans les mêmes pièces : on vérifie.
-    if (k === plan.roles.length) return planOf(parts, usesOf)?.id === id;
+    if (k === roles.length) return planOf(parts, usesOf)?.id === id;
     for (const s of pool) {
-      if (!s.left || size + s.n > 12 || !FITS[plan.roles[k]](s.m, s.u)) continue;
+      if (!s.left || size + s.n > 12 || !fits(roles[k], s.m, s.u)) continue;
       s.left--;
       parts.push(s.m);
-      if (fill(k + 1, size + s.n)) return true;
+      if (fill(roles, k + 1, size + s.n)) return true;
       parts.pop();
       s.left++;
     }
     return false;
   };
-  return fill(0, 0) ? parts : null;
+  return fill(plan.roles, 0, 0) || (plan.or && fill(plan.or, 0, 0)) ? parts : null;
+}
+
+/** Une recette en clair, rôle par rôle, et ce qui dans le sac peut le tenir. */
+export function formula(roles: readonly Role[], owned: readonly Matter[], usesOf: (m: Matter) => Uses): { count: number; name: string; with: string[] }[] {
+  return [...new Set(roles)].map((r) => {
+    const count = roles.filter((x) => x === r).length;
+    return { count, name: count > 1 ? ROLE_INFO[r].many : ROLE_INFO[r].name, with: owned.filter((m) => fits(r, m, usesOf(m))).map((m) => m.name) };
+  });
 }
 
 export interface Discovery {
@@ -107,18 +157,18 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
     items: [
       { id: 'eclat', name: 'Éclat', after: [], hint: 'Que se passe-t-il quand deux choses dures se rencontrent ?', note: 'Du dur contre du dur : une arête coupante.' },
       { id: 'couteau', name: 'Couteau', after: ['eclat'], hint: 'L’éclat entaille aussi la main. Il lui faudrait une prise souple.', note: 'Un éclat gainé d’un lien. Il dépouille le gibier.' },
-      { id: 'hache', name: 'Hache', after: ['eclat'], hint: 'Au bout d’un bras de levier bien lié, l’éclat mordrait le bois.', note: 'Éclat, manche, lien. Les arbres cèdent vite.' },
-      { id: 'masse', name: 'Masse', after: ['corde'], hint: 'Lourd au bout d’un manche, solidement attaché.', note: 'Dur, manche, lien. Elle assomme et brise.' },
+      { id: 'hache', name: 'Hache', after: ['eclat'], hint: 'Au bout d’un bras de levier bien lié, l’éclat mordrait le bois.', note: 'Une lame au bout d’une perche. Les arbres cèdent vite.' },
+      { id: 'masse', name: 'Masse', after: ['corde'], hint: 'Lourd au bout d’un manche, solidement attaché.', note: 'Du lourd au bout d’une perche. Elle assomme et brise.' },
     ],
   },
   {
     name: 'Chasser',
     items: [
-      { id: 'lance', name: 'Lance', after: ['eclat', 'corde'], hint: 'Pour toucher ce qui fuit, il faut un éclat au bout d’une longue portée.', note: 'Éclat, deux manches bout à bout, lien. Elle se jette et se reprend.' },
+      { id: 'lance', name: 'Lance', after: ['eclat', 'corde'], hint: 'Pour toucher ce qui fuit, il faut un éclat au bout d’une longue portée.', note: 'Une lame, deux perches bout à bout. Elle se jette et se reprend.' },
       { id: 'depouille', name: 'Dépouille', after: ['couteau'], hint: 'Un gibier, une lame dans le sac : rien ne se perd.', note: 'Avec une lame, le gibier donne aussi sa peau et ses os.' },
       { id: 'cuisson', name: 'Cuisson', after: ['feu'], hint: 'La chair crue pèse sur l’estomac. Et près des flammes ?', note: 'Cuit, ce qui vivait nourrit bien mieux et s’apaise.' },
       { id: 'hamecon', name: 'Hameçon', after: ['eclat'], hint: 'Une arête coupante peut courber une pointe dans ce qui est rigide.', note: 'Une lame, une tige rigide : une pointe qui retient.' },
-      { id: 'canne', name: 'Canne à pêche', after: ['hamecon', 'corde'], hint: 'La pointe est prête. Il faut la porter loin, au bout d’un fil.', note: 'Hameçon, manche, lien. Face à l’eau, lance et regarde le bouchon.' },
+      { id: 'canne', name: 'Canne à pêche', after: ['hamecon', 'corde'], hint: 'La pointe est prête. Il faut la porter loin, au bout d’un fil.', note: 'Un hameçon au bout d’une perche. Face à l’eau, lance et regarde le bouchon.' },
       { id: 'peche', name: 'Pêche', after: ['canne'], hint: 'Le bouchon frémit, puis plonge. Pas avant.', note: 'On ferre quand le bouchon plonge. Le large et les heures basses donnent mieux.' },
     ],
   },
@@ -126,10 +176,25 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
     name: 'S’abriter',
     items: [
       { id: 'feu', name: 'Feu', after: [], hint: 'Quelque chose qui brûle, et de quoi faire jaillir une étincelle.', note: 'Un combustible en main, deux choses dures dans le sac.' },
-      { id: 'torche', name: 'Torche', after: ['feu'], hint: 'Certains pins pleurent une matière qui brûle longtemps.', note: 'Un manche enduit de poix. Elle réchauffe et allume sans étincelle.' },
+      { id: 'torche', name: 'Torche', after: ['feu'], hint: 'Certains pins pleurent une matière qui brûle longtemps.', note: 'Une perche enduite de poix. Elle réchauffe et allume sans étincelle.' },
       { id: 'foyer', name: 'Foyer', after: ['feu'], hint: 'Le vent dévore les flammes. De la pierre jointoyée les protégerait.', note: 'Deux pierres et de la terre. Le feu y dure trois fois plus.' },
-      { id: 'abri', name: 'Abri', after: ['corde'], hint: 'Une nappe tendue sur deux perches couperait le vent.', note: 'Nappe, deux perches, lien. On y dort, et on s’y réveille.' },
       { id: 'manteau', name: 'Manteau', after: ['corde'], hint: 'Deux épaisseurs cousues garderaient la chaleur.', note: 'Deux nappes, un lien. Porté dans le sac, il retient la chaleur.' },
+    ],
+  },
+  {
+    name: 'Bâtir',
+    items: [
+      { id: 'toit', name: 'Toit', after: ['corde'], hint: 'Quelque chose de large, tendu sur une perche, arrêterait la pluie.', note: 'Une nappe tendue sur une perche. Il lui faut un appui.' },
+      { id: 'roche', name: 'Abri sous roche', after: ['toit'], hint: 'Un toit n’a pas besoin de murs s’il trouve où s’appuyer. L’île ne manque pas de rochers.', note: 'Un toit adossé au rocher : le plus simple des abris. On y dort, et on s’y réveille.' },
+      { id: 'abri', name: 'Tente', after: ['toit'], hint: 'Une perche de plus, et le toit tiendrait debout tout seul.', note: 'Elle se pose n’importe où. On y dort, et on s’y réveille.' },
+      { id: 'litiere', name: 'Litière', after: ['roche'], hint: 'Le sol boit la chaleur de celui qui y dort. Deux épaisseurs l’en sépareraient.', note: 'À étendre sous un abri : on y dort mieux.' },
+      { id: 'toitepais', name: 'Toit épais', after: ['toit'], hint: 'Un toit laisse encore passer des gouttes. Et avec une couche de plus ?', note: 'Un toit doublé. Il remplace le premier sur un abri déjà bâti.' },
+      { id: 'toitetanche', name: 'Toit étanche', after: ['toitepais', 'torche'], hint: 'Ce qui nourrit la torche colle aussi. Il boucherait les derniers trous.', note: 'Un toit épais enduit de poix. Plus une goutte.' },
+      { id: 'claie', name: 'Claie', after: ['corde'], hint: 'Des perches croisées, liées aux nœuds : cela ferait un panneau.', note: 'Un panneau tressé. Seule, elle coupe le vent sur le côté d’un abri.' },
+      { id: 'torchis', name: 'Torchis', after: ['claie'], hint: 'La terre se fend en séchant. Il lui faudrait de quoi la retenir.', note: 'De la terre armée d’une nappe effilochée. Elle garnit les murs.' },
+      { id: 'mur', name: 'Mur de torchis', after: ['torchis'], hint: 'Le panneau est plein de trous, la terre ne tient pas debout. Et ensemble ?', note: 'Une claie garnie de torchis : le froid reste dehors.' },
+      { id: 'ossature', name: 'Ossature', after: ['claie', 'toit'], hint: 'Deux panneaux dressés face à face, bien attachés, porteraient bien plus qu’une toile.', note: 'Le squelette d’une cabane. Il attend un toit et trois murs.' },
+      { id: 'cabane', name: 'Cabane', after: ['ossature'], hint: 'L’ossature est debout. Il reste à la couvrir et à la fermer.', note: 'Un toit et trois murs. Une vraie maison, ou presque.' },
     ],
   },
   {

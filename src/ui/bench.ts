@@ -1,7 +1,7 @@
 import { MAX_PARTS, canAssemble, omen, usesOf, type Assembly, type EffectKind } from '../craft/assemble';
 import type { Bag, Stack } from '../craft/bag';
 import type { Belt } from '../craft/belt';
-import { BRANCHES, PLANS, gather, insight, planOf, type DiscoveryId, type PlanId } from '../craft/plans';
+import { BRANCHES, PLANS, ROLE_INFO, discovery, formula, gather, insight, planOf, rolesOf, type DiscoveryId, type PlanId, type Role } from '../craft/plans';
 import { PROPERTIES, PROPERTY_LABELS, USES, type Matter, type Property, type Use } from '../craft/matter';
 import { FAMILIES, FAMILY_LABELS, byProperty, familyOf, sorted } from '../craft/sort';
 import type { Thumbs } from './thumbs';
@@ -54,6 +54,17 @@ function meter(label: string, value: number): HTMLElement {
   bar.style.setProperty('--v', value.toFixed(2));
   row.append(bar);
   return row;
+}
+
+/** À quoi sert une chose : ses rôles si elle entre dans une création, sinon ce qu'elle sait faire. */
+function purpose(matter: Matter): HTMLElement[] {
+  const uses = usesOf(matter), best = USES.filter((u) => uses[u] >= 0.25).sort((a, b) => uses[b] - uses[a]).slice(0, 3);
+  const roles = rolesOf(matter, uses), out: HTMLElement[] = [];
+  if (roles.length) out.push(el('p', `Peut servir de : ${roles.map((r) => `${ROLE_INFO[r].name} (${ROLE_INFO[r].sense})`).join(', ')}`, 'role'));
+  // Une pièce à bâtir ne se juge pas à son tranchant : on rappelle ce qu'on en a compris.
+  if (matter.plan && familyOf(matter) === 'camp') out.push(el('p', discovery(matter.plan).note));
+  else if (best.length) out.push(el('p', `Bon pour : ${best.map((u) => USE_LABELS[u].toLowerCase()).join(', ')}`));
+  return out.length ? out : [el('p', 'Une matière, rien de plus pour l’instant.')];
 }
 
 /** Panneau du sac : ranger et tenir, assembler, relire ses découvertes. */
@@ -223,6 +234,8 @@ export class Bench {
       tile.append(this.picture(matter), el('span', matter.name));
       if (left !== 1) tile.append(el('b', String(left)));
       if (building) {
+        const roles = rolesOf(matter, usesOf(matter));
+        if (roles.length) tile.append(el('small', roles.map((r) => ROLE_INFO[r].name).join(', ')));
         tile.disabled = left < 1 || this.parts.length >= MAX_PARTS;
         if (this.sort) {
           const bar = el('em');
@@ -244,8 +257,7 @@ export class Bench {
   private detail({ matter, count }: Stack): HTMLElement {
     const box = el('div', '', 'detail'), title = el('div', '', 'title');
     title.append(this.picture(matter), el('strong', matter.name), el('b', `×${count}`));
-    const uses = usesOf(matter), best = USES.filter((u) => uses[u] >= 0.25).sort((a, b) => uses[b] - uses[a]).slice(0, 3);
-    title.append(el('p', best.length ? `Bon pour : ${best.map((u) => USE_LABELS[u].toLowerCase()).join(', ')}` : 'Une matière, rien de plus pour l’instant.'));
+    title.append(...purpose(matter));
     const props = el('div', '', 'props');
     for (const k of PROPERTIES) props.append(meter(PROPERTY_LABELS[k], matter.props[k]));
 
@@ -283,7 +295,10 @@ export class Bench {
         node.append(el('strong', state === 'trouve' ? d.name : '?'));
         node.append(el('p', state === 'trouve' ? d.note : state === 'pressenti' ? d.hint : 'Rien ne te vient encore.'));
         // Ce qu'on a compris une fois, on sait le refaire.
-        if (state === 'trouve' && PLANS.some((p) => p.id === d.id)) {
+        const plan = state === 'trouve' && PLANS.find((p) => p.id === d.id);
+        if (plan) {
+          node.append(this.recipe(plan.roles, stacks));
+          if (plan.or) node.append(el('p', 'ou bien', 'or'), this.recipe(plan.or, stacks));
           const parts = gather(d.id as PlanId, stacks, usesOf);
           const again = button(parts ? 'Réunir les pièces' : 'Il manque une pièce', () => {
             this.parts = parts!;
@@ -300,11 +315,22 @@ export class Bench {
     });
   }
 
+  /** Les pièces d'une création déjà trouvée, et ce qui dans le sac peut les tenir. */
+  private recipe(roles: readonly Role[], stacks: readonly Stack[]): HTMLElement {
+    const list = el('ul', '', 'recipe');
+    for (const f of formula(roles, stacks.map((s) => s.matter), usesOf)) {
+      const row = el('li', `${f.count} ${f.name}`);
+      const names = f.with.slice(0, 4).join(', ') + (f.with.length > 4 ? '…' : '');
+      row.append(el('span', names || 'rien dans ton sac', f.with.length ? '' : 'lack'));
+      list.append(row);
+    }
+    return list;
+  }
+
   private outcome(r: Assembly): HTMLElement {
     const box = el('div', '', 'outcome'), title = el('div', '', 'title');
     title.append(this.picture(r.item), el('strong', r.item.name));
-    const best = USES.filter((u) => r.uses[u] >= 0.25).sort((a, b) => r.uses[b] - r.uses[a]).slice(0, 3);
-    title.append(el('p', best.length ? `Bon pour : ${best.map((u) => USE_LABELS[u].toLowerCase()).join(', ')}` : 'Bon à rien, sinon comme matière.'));
+    title.append(...purpose(r.item));
     box.append(title);
     if (r.effect) box.append(el('p', EFFECT_TEXT[r.effect.kind], 'effect'));
     const props = el('div', '', 'props');

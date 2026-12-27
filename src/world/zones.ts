@@ -133,7 +133,10 @@ interface Crop {
   sow(x: number, z: number, rand: () => number): number;
 }
 
-interface Patch { mesh: THREE.Mesh | null; crop: Crop; x: number; z: number; total: number; seed: number; sown: boolean }
+interface Patch { mesh: THREE.Mesh | null; crop: Crop; x: number; z: number; total: number; seed: number; sown: boolean; /** Touffes d'origine, si on en a arraché. */ full?: Float32Array }
+
+/** Sol dégagé par une construction. */
+export interface Bare { x: number; z: number; radius: number }
 
 /** Rang d'une touffe dans sa zone (0 à 1) et taille : les dernières s'effacent les premières avec la distance. */
 function unpackSpot(range: number): { at: N; size: N; turn: N; thin: N } {
@@ -226,6 +229,7 @@ export class Zones {
   private readonly staged: Staged[];
   private readonly patches: Patch[] = [];
   private readonly last = new THREE.Vector3(1e9, 0, 0);
+  private bare: readonly Bare[] = [];
 
   constructor(q: Quality, private readonly ground: Ground, full: THREE.Mesh, soil: THREE.Material, pebble: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardNodeMaterial }) {
     this.staged = tiles(full, ground.segments, soil, q.lodRange);
@@ -275,6 +279,27 @@ export class Zones {
     this.last.x = 1e9; // les nouvelles venues se règlent à l'image suivante
   }
 
+  /** Dégage l'herbe et les galets sous les constructions ; ce qui n'est plus dans la liste repousse. */
+  setBare(bare: readonly Bare[]): void {
+    const touched = [...this.bare, ...bare];
+    this.bare = bare;
+    for (const p of this.patches) {
+      if (touched.some((b) => Math.abs(b.x - p.x) < CELL / 2 + b.radius && Math.abs(b.z - p.z) < CELL / 2 + b.radius)) this.weed(p);
+    }
+  }
+
+  private weed(p: Patch): void {
+    if (!p.mesh || (!this.bare.length && !p.full)) return;
+    const spot = p.mesh.geometry.getAttribute('spot') as THREE.InstancedBufferAttribute, to = spot.array as Float32Array;
+    const from = (p.full ??= to.slice());
+    for (let i = 0; i < from.length; i += 4) {
+      const hidden = this.bare.some((b) => Math.hypot(b.x - from[i], b.z - from[i + 2]) < b.radius);
+      // La taille est la partie entière : on ne garde que le rang.
+      to[i + 3] = hidden ? from[i + 3] % 1 : from[i + 3];
+    }
+    spot.needsUpdate = true;
+  }
+
   private stage(s: Staged, eye: THREE.Vector3): void {
     const d = Math.max(0, Math.hypot(s.x - eye.x, s.z - eye.z) - s.radius);
     const wanted = (margin: number) => (d < s.range + margin ? 0 : d < s.range * 2 + margin ? 1 : 2);
@@ -312,5 +337,6 @@ export class Zones {
     p.mesh.receiveShadow = true;
     p.mesh.matrixAutoUpdate = false;
     this.group.add(p.mesh);
+    this.weed(p);
   }
 }

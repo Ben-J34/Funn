@@ -17,7 +17,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, climat, pêche, houle, terrain, sac, démarche
+npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, sac, démarche
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
@@ -52,7 +52,9 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Arbres** : `@dgreenheck/ez-tree`, chargé à part (4 Mo, textures incluses). Ses matériaux sont refaits en nœuds.
 - **Aucun asset externe** (hors icônes de `public/`) : textures, rochers et épave sont générés au démarrage, avec des graines fixes.
 - **Assemblage** : moyennes pondérées (la première pièce, le cœur, pèse plus), puis grandeurs émergentes par paire (cohésion, choc, contraste, levier), puis usages et effets.
-- **Arbre des créations** (`src/craft/plans.ts`) : un plan est une liste de rôles, un rôle un test sur les propriétés. Un plan reconnu fixe nom et silhouette, et annule l'effet imprévu sauf si une pièce est instable. Ajouter une création : le plan, son nœud dans `BRANCHES`, sa silhouette dans `Items.shape()`.
+- **Arbre des créations** (`src/craft/plans.ts`) : un plan est une liste de rôles, un rôle un test sur les propriétés. Un plan reconnu fixe nom et silhouette, et annule l'effet imprévu sauf si une pièce est instable. Ajouter une création : le plan, son nœud dans `BRANCHES`, sa silhouette dans `Items.shape()`. `or` donne une seconde recette. Une pièce d'ouvrage (`PIECES`) ne tient plus aucun rôle générique : un toit ne redevient pas une nappe.
+- **Rôles expliqués** : `ROLE_INFO` les nomme, `rolesOf()` les affiche dans le sac, `formula()` détaille une création dans le carnet, seulement une fois trouvée.
+- **Abri évolutif** : règles dans `src/craft/shelter.ts` (sans Three.js), image dans `src/world/camp.ts`. Trois appuis : `roche` (un toit adossé, `Game.wallAhead()` cherche la paroi), `tente`, `cabane` (ossature). On y pose toit, murs et litière ; une meilleure pièce remplace la moins bonne, qui est rendue. `shelterState()` donne la part de froid qui passe. Mains vides devant un abri, on le démonte pièce par pièce. Les murs repoussent le joueur par calcul (`Camp.block()`), hors du contrôleur. `Zones.setBare()` arrache herbe et galets sous les ouvrages.
 - **Gestes** (`Game.findGesture()`) : un seul geste proposé à la fois, déduit de l'objet tenu et de ce qui est devant le joueur ; à défaut, `suggest()` propose de prendre ce qui servirait ici. Le geste ne fait effet qu'au contact (`Move.hit` dans `hand.ts`), pas à l'appui.
 - **Main** (`src/player/hand.ts`) : main modélisée attachée à la caméra, un mouvement par geste (`MOVES`), une prise par outil (`GRIPS`). Nouvel outil : ajouter sa prise. L'avant-bras plie à part de la main.
 - **Démarche** (`src/player/gait.ts`, sans Three.js) : pas, balancement et flexion des genoux. La caméra bouge par `Player.nod()` seulement ; rien si `prefers-reduced-motion`.
@@ -76,4 +78,4 @@ WebGPU exige HTTPS ou `localhost` : par l'adresse IP du réseau local, un télé
 
 ## Suite envisagée
 
-Usure des outils ; une raison de quitter l'île ; objets posés sauvegardés ; écume persistante.
+Abri : porte, coffre ; radeau : rame, gouvernail ; usure des outils ; une raison de quitter l'île ; objets posés sauvegardés ; écume persistante.

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { assemble, cook, usesOf } from './assemble';
 import { BASES, type Matter } from './matter';
-import { BRANCHES, PLANS, insight, type DiscoveryId } from './plans';
+import { BRANCHES, PLANS, formula, insight, rolesOf, type DiscoveryId } from './plans';
 import { fitsRaft, raftState } from './raft';
 
 const { pierre, silex, bois, os, liane, fougere, peau, toile, resine, argile, algue, chair, cuivre, baies, fer, poisson, lanterne } = BASES;
@@ -10,6 +10,7 @@ const make = (...p: Matter[]) => assemble(p);
 const eclat = make(pierre, silex).item;
 const corde = make(liane, liane).item;
 const hamecon = make(eclat, os).item;
+const claie = make(bois, bois, liane).item, toit = make(fougere, bois, liane).item, epais = make(toit, peau).item, torchis = make(argile, fougere).item;
 
 it('mène des matières brutes à la lance et au radeau, étape par étape', () => {
   const cases: [string, Matter[]][] = [
@@ -19,12 +20,24 @@ it('mène des matières brutes à la lance et au radeau, étape par étape', () 
     ['abri', [fougere, bois, bois, liane]], ['manteau', [peau, peau, liane]], ['flotteur', [bois, bois, bois, corde]],
     ['voile', [toile, toile, bois, corde]], ['hamecon', [eclat, os]], ['hamecon', [bois, eclat]], ['eclat', [fer, pierre]],
     ['canne', [hamecon, bois, liane]], ['canne', [corde, make(eclat, bois).item, os]],
+    ['claie', [bois, os, liane]], ['toit', [peau, bois, corde]], ['abri', [toit, bois]], ['toitepais', [toit, fougere]], ['toitetanche', [epais, resine]],
+    ['torchis', [argile, toile]], ['mur', [claie, torchis]], ['ossature', [claie, claie, corde]], ['litiere', [fougere, fougere]],
   ];
   for (const [id, parts] of cases) {
     const r = make(...parts);
     expect([parts.map((p) => p.name).join('+'), r.plan?.id, r.effect]).toEqual([parts.map((p) => p.name).join('+'), id, null]);
   }
   expect(new Set(cases.map((c) => c[0])).size).toBe(PLANS.length);
+});
+
+it('explique les rôles par ce que chaque matière sait faire', () => {
+  const roles = (m: Matter) => rolesOf(m, usesOf(m));
+  expect([bois, liane, corde, fougere, toile, pierre, eclat, resine, argile, baies].map(roles)).toEqual(
+    [['manche'], ['lien'], ['lien'], ['nappe'], ['nappe'], ['dur'], ['lame'], ['poix'], ['terre'], []]);
+  // Un toit ne redevient pas une nappe, une claie ne redevient pas une perche.
+  for (const m of [claie, toit, epais, torchis]) expect(roles(m)).toEqual([]);
+  const plan = PLANS.find((p) => p.id === 'flotteur')!;
+  expect(formula(plan.roles, [bois, os, pierre], usesOf)).toEqual([{ count: 3, name: 'perches', with: ['Bois', 'Os'] }, { count: 1, name: 'lien', with: [] }]);
 });
 
 it('garde les surprises des mélanges instables', () => {

@@ -21,9 +21,10 @@ export class Vitals {
     return true;
   }
 
-  sleep(): void {
-    this.warmth = clamp(this.warmth + 0.5);
-    this.food = Math.max(0.05, this.food - 0.12);
+  /** `comfort`, de 0 à 1 : bien au chaud sur une litière, la nuit coûte moitié moins. */
+  sleep(comfort = 0): void {
+    this.warmth = clamp(this.warmth + 0.4 + 0.6 * comfort);
+    this.food = Math.max(0.05, this.food - 0.14 + 0.08 * comfort);
   }
 
   eat(nourishment: number): void {

@@ -218,6 +218,39 @@ const HOOK = mergeGeometries([
   new THREE.ConeGeometry(0.012, 0.035, 6).rotateZ(-Math.PI / 2).translate(0, 0.03, -0.069),
 ]);
 
+/** Panneau de `w` sur `h`, debout au-dessus de l'origine : des montants, et des brins qui passent devant puis derrière. */
+export function lattice(w: number, h: number, stakes = 6, rows = 11, thick = 0.016): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < stakes; i++) {
+    const x = (i / (stakes - 1) - 0.5) * (w - 0.08), tall = h * (1.02 + 0.05 * Math.sin(i * 5.1));
+    parts.push(new THREE.CylinderGeometry(thick * 0.9, thick * 1.25, tall, 6).translate(x, tall / 2, 0));
+  }
+  for (let j = 0; j < rows; j++) {
+    const y = ((j + 0.6) / rows) * h, side = j % 2 ? 1 : -1, points: THREE.Vector3[] = [];
+    for (let i = 0; i <= stakes * 2; i++) {
+      const t = i / (stakes * 2);
+      points.push(new THREE.Vector3((t - 0.5) * w, y + 0.012 * Math.sin(i * 2.3 + j * 1.7), side * thick * 1.7 * Math.cos(t * (stakes - 1) * Math.PI)));
+    }
+    parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), stakes * 4, thick * (0.75 + 0.2 * Math.sin(j * 3.3)), 5));
+  }
+  return mergeGeometries(parts);
+}
+
+/** Garniture de terre lissée à la main sur un panneau : inégale, plus mince en haut. */
+export function daub(w: number, h: number): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(w * 0.985, h * 0.96, 0.085, 26, 22, 1).translate(0, h * 0.48, 0), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), top = Math.max(0, y / h - 0.8);
+    const bump = 0.012 * Math.sin(x * 9 + y * 5) + 0.009 * Math.sin(x * 21 - y * 17) + 0.006 * Math.sin(y * 37 + x * 3);
+    p.setXYZ(i, x, y + top * 0.22 * Math.sin(x * 11 + 1), p.getZ(i) * (1 - top * 1.6) + Math.sign(p.getZ(i)) * bump);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+const SMALL_LATTICE = lattice(0.9, 0.7, 6, 8, 0.018).rotateX(-Math.PI / 2).translate(0, 0.03, 0.35);
+const SMALL_DAUB = daub(0.9, 0.7).rotateX(-Math.PI / 2).translate(0, 0.03, 0.35);
+
 /** Là où vont les objets ramassés : à hauteur de ceinture. */
 const POCKET = new THREE.Vector3();
 
@@ -390,6 +423,50 @@ export class Items {
         }
         return true;
       }
+      case 'claie':
+      case 'mur': {
+        add('bois').geometry = SMALL_LATTICE;
+        if (m.plan === 'mur') add('argile').geometry = SMALL_DAUB;
+        return true;
+      }
+      case 'ossature':
+        for (let i = 0; i < 5; i++) shaft(1.5, 0, (i - 2) * 0.07).position.y = i % 2 ? 0.05 : 0;
+        for (const x of [-0.45, 0.45]) wrap(x, 0.34);
+        return true;
+      case 'toit':
+      case 'toitepais':
+      case 'toitetanche': {
+        shaft(1.3, 0, -0.18);
+        const layers = m.plan === 'toit' ? 1 : 2;
+        for (let i = 0; i < layers * 2; i++) {
+          const c = add(pick('fougere', 'peau', 'toile'));
+          c.scale.set(1.1, 1.5, 0.95);
+          c.position.set(((i % 2) - 0.5) * 0.55, 0.04 + Math.floor(i / 2) * 0.05, 0.05 - Math.floor(i / 2) * 0.06);
+          c.rotation.y = i * 1.3;
+        }
+        if (m.plan === 'toitetanche') {
+          const r = add('resine');
+          r.scale.set(4.2, 0.7, 0.6);
+          r.position.set(0, 0.09, -0.06);
+        }
+        return true;
+      }
+      case 'torchis':
+        for (let i = 0; i < 3; i++) {
+          const c = add('argile');
+          c.position.set((i - 1) * 0.13, i === 1 ? 0.06 : 0, (i % 2) * 0.06);
+          c.rotation.y = i * 2;
+        }
+        add(pick('fougere', 'toile', 'peau')).scale.setScalar(0.7);
+        return true;
+      case 'litiere':
+        for (let i = 0; i < 3; i++) {
+          const c = add(pick('fougere', 'peau', 'toile'));
+          c.scale.set(1.15, 1.3, 1);
+          c.position.set((i - 1) * 0.2, 0.02 + (i % 2) * 0.04, 0);
+          c.rotation.y = i * 2.1;
+        }
+        return true;
       default:
         return false;
     }

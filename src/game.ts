@@ -5,6 +5,7 @@ import { Belt } from './craft/belt';
 import { BASES, type BaseId, type Matter } from './craft/matter';
 import { BRANCHES, discovery, type DiscoveryId } from './craft/plans';
 import { FLOATS_NEEDED, fitsRaft } from './craft/raft';
+import { advice, kindOf, placeFor, slotOf, type ShelterState } from './craft/shelter';
 import { familyOf, isTool } from './craft/sort';
 import type { Ground, Sound } from './audio/sound';
 import { DAWN, type Climate } from './survival/climate';
@@ -17,7 +18,7 @@ import { BeltBar } from './ui/beltBar';
 import { Bench, type Page } from './ui/bench';
 import type { Thumbs } from './ui/thumbs';
 import { FALL, type Animal, type Animals } from './world/animals';
-import type { Camp } from './world/camp';
+import type { Camp, Structure } from './world/camp';
 import type { Effects } from './world/effects';
 import { ROD, type Items, type Pickup } from './world/items';
 import { TREES, settleTrees, shakeTree, treeAt } from './world/plants';
@@ -148,7 +149,11 @@ export class Game {
   private readonly sound: Sound;
   private sky = { night: false, clouds: false };
   /** À l'abri de la pluie. */
-  sheltered = false;
+  /** Abri où l'on se tient, s'il a un toit. */
+  private shelter: ShelterState | null = null;
+  get sheltered(): boolean {
+    return this.shelter !== null;
+  }
 
   constructor(private readonly world: World, private readonly touch: boolean) {
     ({ player: this.player, items: this.items, effects: this.effects, raft: this.raft, animals: this.animals, camp: this.camp, tackle: this.tackle, climate: this.climate, sound: this.sound, hand: this.hand } = world);
@@ -243,6 +248,7 @@ export class Game {
     if (this.gesture) label(this.useButton, 'F', this.gesture.label);
 
     for (let i = this.soon.length - 1; i >= 0; i--) if ((this.soon[i].left -= dt) <= 0) this.soon.splice(i, 1)[0].run();
+    if (!this.player.aboard && !this.player.perched) this.camp.block(this.player.position);
     this.walk(dt);
     this.hand.update(dt, now, this.gait, this.forward);
     settleTrees(dt);
@@ -291,7 +297,7 @@ export class Game {
 
   /** Un feu à découvert se consume bien plus vite sous la pluie ; un toit proche l'en protège. */
   private wear(x: number, z: number): number {
-    return this.camp.near('abri', x, z, ROOF_FIRE) ? 1 : 1 + 3 * this.climate.rain;
+    return this.camp.roofOver(x, z, ROOF_FIRE) ? 1 : 1 + 3 * this.climate.rain;
   }
 
   /** Fait passer le temps, et prévient sobrement quand le ciel tourne. */
@@ -299,7 +305,7 @@ export class Game {
     const c = this.climate;
     c.update(dt);
     const p = this.player.position;
-    this.sheltered = !this.player.aboard && !!this.camp.near('abri', p.x, p.z, ROOF);
+    this.shelter = this.player.aboard ? null : this.camp.roofOver(p.x, p.z, ROOF);
     const dusk = c.sun[1] < 0.12 && c.days % 1 > 0.5, clouds = c.clouds > 0.3;
     if (dusk && !this.sky.night) this.toast('Le jour baisse. La nuit sera froide.');
     else if (clouds && !this.sky.clouds) this.toast('Le vent tourne. Ça sent la pluie.');
@@ -332,7 +338,7 @@ export class Game {
     const depth = this.player.aboard || this.player.perched ? 0 : Math.max(0, -heightAt(p.x, p.z));
     const v = this.vitals;
     const torch = this.held?.plan === 'torche';
-    const exposure = (this.sheltered ? 0.15 : this.climate.chill) * (this.owns('manteau') ? 0.45 : 1) * (torch ? 0.5 : 1);
+    const exposure = this.climate.chill * (this.shelter?.exposure ?? 1) * (this.owns('manteau') ? 0.45 : 1) * (torch ? 0.5 : 1);
     const fainted = v.update(dt, { depth, exposure, nearFire: !!this.effects.fireNear(p, FIRE_REACH) });
     if (torch && (this.torchLeft -= dt * (this.sheltered ? 1 : 1 + 2 * this.climate.rain)) <= 0) {
       this.torchLeft = TORCH_SECONDS;
@@ -448,15 +454,15 @@ export class Game {
 
   private bedStep(): string | null {
     const p = this.player.position;
-    return this.camp.near('abri', p.x, p.z, 2.4) ? 'Dormir' : null;
+    return this.camp.roofOver(p.x, p.z, 2.4) ? 'Dormir' : null;
   }
 
   private sleep(): void {
-    const p = this.player.position, bed = this.camp.near('abri', p.x, p.z, 2.4);
-    if (!bed) return;
+    const p = this.player.position, bed = this.camp.shelterNear(p.x, p.z, 2.4), state = bed && this.camp.state(bed);
+    if (!bed || !state?.roof) return;
     replay('faint');
     const night = this.climate.sun[1] < 0.12;
-    this.vitals.sleep();
+    this.vitals.sleep((state.bed ? 0.5 : 0) + 0.5 * (1 - Math.min(1, state.exposure / 0.6)));
     this.climate.rest();
     this.wake.set(bed.x, bed.z);
     this.work.clear();
@@ -587,13 +593,24 @@ export class Game {
     const bite = (m: Matter) => Math.max(usesOf(m).trancher, usesOf(m).frapper * 0.6);
     if (this.animals.within(this.eye, this.forward, 2.6)) return best((m) => bite(m) * (m.plan === 'lance' ? 2 : 1));
     if (treeAt(this.eye, this.forward) >= 0) return best((m) => bite(m) * (m.plan === 'hache' ? 2 : 1));
+    const home = this.camp.shelterNear(this.eye.x, this.eye.z, 2.8);
+    const fit = home && best((m) => (placeFor(home.matter, home.parts ?? [], m) !== null ? 1 : 0));
+    if (fit) return fit;
     if (this.effects.fireNear(this.eye, 2.6)) return best((m) => (familyOf(m) === 'vivre' && cook(m) ? usesOf(m).nourrir : 0));
     return null;
   }
 
   /** Le geste découle des aptitudes de l'objet et de ce qui est devant le joueur. */
   private findGesture(): Gesture | null {
-    return this.ownGesture() ?? this.suggest();
+    return this.ownGesture() ?? this.undoGesture() ?? this.suggest();
+  }
+
+  /** Mains vides, devant un abri : le reprendre pièce par pièce. */
+  private undoGesture(): Gesture | null {
+    const s = this.held || this.player.aboard || this.player.perched ? null : this.camp.shelterNear(this.eye.x, this.eye.z, 2.6);
+    if (!s) return null;
+    const last = s.parts?.at(-1) ?? s.matter;
+    return { label: `Démonter : ${last.name}`, motion: 'prendre', run: () => this.dismantle(s) };
   }
 
   private ownGesture(): Gesture | null {
@@ -626,7 +643,9 @@ export class Game {
     if (tree >= 0 && bite > ABLE) return { label: 'Entailler l’arbre', motion: 'frapper', run: () => this.chop(tree, m.plan === 'hache' ? bite * 1.8 : bite) };
 
     if (ashore) {
-      if (m.plan === 'abri' || m.plan === 'foyer') return { label: `Bâtir : ${m.name}`, motion: 'poser', run: () => this.build(m) };
+      const work = this.workGesture(m);
+      if (work) return work;
+      if (m.plan === 'foyer') return { label: `Bâtir : ${m.name}`, motion: 'poser', run: () => this.build(m) };
       const at = this.raft.group.position;
       if (this.raft.exists) {
         const near = Math.hypot(at.x - this.eye.x, at.z - this.eye.z) < 3.4;
@@ -647,17 +666,85 @@ export class Game {
 
   /** Le foyer protège les flammes du vent. */
   private shielded(x: number, z: number): number {
-    return this.camp.near('foyer', x, z, 1) ? HEARTH : 1;
+    return this.camp.hearthNear(x, z, 1) ? HEARTH : 1;
+  }
+
+  /** Améliorer l'abri voisin, sinon en commencer un avec ce qu'on tient. */
+  private workGesture(m: Matter): Gesture | null {
+    const slot = slotOf(m), kind = kindOf(m);
+    if (!slot && !kind) return null;
+    const near = this.camp.shelterNear(this.eye.x, this.eye.z, 3.4);
+    if (near && slot) {
+      const at = placeFor(near.matter, near.parts ?? [], m);
+      if (at !== null) {
+        const label = slot === 'litiere' ? 'Étendre la litière' : slot === 'toit' ? (this.camp.state(near).roof ? 'Changer le toit' : 'Poser le toit') : at < 0 ? 'Fermer un côté' : 'Remplacer une claie';
+        return { label, motion: 'poser', run: () => this.improve(near, m) };
+      }
+      return { label: slot === 'litiere' ? 'Étendre la litière' : slot === 'toit' ? 'Changer le toit' : 'Fermer un côté', run: () => this.toast(slot === 'toit' ? 'Celui-ci n’apporterait rien de plus.' : 'Il n’y a plus de place pour cela ici.') };
+    }
+    if (kind) return { label: kind === 'roche' ? 'Adosser au rocher' : `Bâtir : ${m.name}`, motion: 'poser', run: () => this.build(m) };
+    return { label: slot === 'litiere' ? 'Étendre la litière' : 'Dresser', run: () => this.toast('Il faut d’abord un abri où la mettre : un toit contre un rocher, une tente ou une ossature.') };
+  }
+
+  private improve(s: Structure, m: Matter): void {
+    if (!this.spend(m)) return;
+    const old = this.camp.fit(s, m);
+    if (old) this.receive(old);
+    this.sound.play('batir');
+    this.toast(advice(s.matter, s.parts ?? []));
+    if (kindOf(s.matter) === 'cabane' && this.camp.state(s).whole) this.discover('cabane');
+    this.saveState();
+  }
+
+  /** Rend les pièces une à une, la dernière posée d'abord : on ne perd rien à s'être trompé. */
+  private dismantle(s: Structure): void {
+    const back = this.camp.undo(s);
+    this.receive(back);
+    this.sound.play('batir');
+    this.announce(`+ 1 ${back.name}`);
+    this.saveState();
+  }
+
+  /** Paroi assez haute devant soi pour y adosser un toit : milieu de l'abri, et hauteur d'appui. */
+  private wallAhead(): { x: number; z: number; high: number } | null {
+    const side = [this.forward.z, -this.forward.x].map((v) => (v * 0.8) / (Math.hypot(this.forward.x, this.forward.z) || 1));
+    for (let d = 0.8; d < 4; d += 0.2) {
+      const [x, z] = this.ahead(d), [cx, cz] = this.ahead(d - 0.95), ground = heightAt(cx, cz);
+      const top = this.items.groundAt(x, z, 5) - ground;
+      if (top < 1.75) continue;
+      if (this.items.groundAt(cx, cz) > ground + 0.35) return null;
+      // Assez large pour que les deux bouts du toit y reposent.
+      if ([-1, 1].some((s) => this.items.groundAt(x + side[0] * s, z + side[1] * s, 5) - ground < 1.1)) continue;
+      return { x: cx, z: cz, high: Math.min(2.3, top) };
+    }
+    return null;
+  }
+
+  /** Un abri qui tient seul demande un sol dégagé. */
+  private roomAt(x: number, z: number): boolean {
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+      const px = x + i * 0.75, pz = z + j * 0.75;
+      if (this.items.groundAt(px, pz, 2.5) > heightAt(px, pz) + 0.35) return false;
+    }
+    return !TREES.some((t) => Math.hypot(t.x - x, t.z - z) < 1.9);
   }
 
   private build(m: Matter): void {
-    const [x, z] = this.ahead(m.plan === 'abri' ? 2.6 : 1.7);
+    const kind = kindOf(m), wall = kind === 'roche' ? this.wallAhead() : null;
+    if (kind === 'roche' && !wall) return this.toast('Il lui faut un appui. Approche-toi d’un rocher plus haut que toi.');
+    const [x, z] = wall ? [wall.x, wall.z] : this.ahead(kind ? 2.6 : 1.7);
     if (heightAt(x, z) < 0.6) return this.toast('Trop près de l’eau : la marée l’emporterait.');
     if (slopeAt(x, z) > 0.45) return this.toast('Le sol est trop pentu ici.');
-    if (this.camp.near(m.plan as 'abri' | 'foyer', x, z, 2.5)) return this.toast('Il y en a déjà un ici.');
+    if (kind && kind !== 'roche' && !this.roomAt(x, z)) return this.toast('Pas assez de place : un rocher ou un arbre gêne.');
+    if (kind ? this.camp.shelterNear(x, z, 3.4) : this.camp.hearthNear(x, z, 2.5)) return this.toast('Il y en a déjà un ici.');
     if (!this.spend(m)) return;
     this.sound.play('batir');
-    this.camp.place({ matter: m, x, z, yaw: Math.atan2(this.eye.x - x, this.eye.z - z) });
+    // Déjà sous le futur toit : l'entrée regarde quand même vers l'extérieur.
+    const yaw = wall ? Math.atan2(-this.forward.x, -this.forward.z) : Math.atan2(this.eye.x - x, this.eye.z - z);
+    const s: Structure = { matter: m, x, z, yaw, ...(wall && { high: wall.high }) };
+    this.camp.place(s);
+    if (wall) this.discover('roche');
+    if (kind) this.toast(advice(m, []));
     this.saveState();
   }
 
@@ -764,10 +851,10 @@ export class Game {
   private light(m: Matter | null, lit: boolean): void {
     if (!m) return this.toast('Rien à enflammer dans le sac.');
     let [x, z] = this.ahead(1.6);
-    const hearth = this.camp.near('foyer', x, z, 1.4);
+    const hearth = this.camp.hearthNear(x, z, 1.4);
     if (hearth) ({ x, z } = hearth);
     if (heightAt(x, z) < 0.35) return this.toast('Trop humide. La braise se noie.');
-    if (this.climate.rain > 0.3 && !this.camp.near('abri', x, z, ROOF_FIRE)) return this.toast('La pluie noie la braise. Il faudrait un toit.');
+    if (this.climate.rain > 0.3 && !this.camp.roofOver(x, z, ROOF_FIRE)) return this.toast('La pluie noie la braise. Il faudrait un toit.');
     // Une étincelle naît de deux choses dures ; le sac en contient-il ?
     const hard = this.bag.list().flatMap((s) => (s.count > 1 ? [s.matter, s.matter] : [s.matter])).map((k) => k.props.durete).sort((a, b) => b - a);
     if (!lit && (hard[0] ?? 0) * (hard[1] ?? 0) < 0.5) return this.toast('Rien à faire jaillir : il manque une étincelle.');
