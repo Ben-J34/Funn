@@ -44,3 +44,12 @@ it('exporte une copie qui se relit, et refuse le reste', () => {
   expect(parse(copy.state)).toEqual(parse(old));
   for (const bad of ['', '{}', 'null', '{"jeu":"autre"}', '{"jeu":"funn","state":null,"bag":[]}']) expect(unpack(bad)).toBeNull();
 });
+
+it('garde la confiance gagnée sur la grande île, et relit sans elle', () => {
+  const s = parse(old)!, folk = { trust: 0.4, credit: { pecheur: 1.2 }, turn: { vanniere: 2 }, last: 'sel' };
+  const there = parse(JSON.stringify({ ...s, isle: 'grande', lands: { ...s.lands, grande: { camp: [], left: [], folk } } }))!;
+  expect(there.lands.grande!.folk).toEqual(folk);
+  expect(crossTo(crossTo(there, 'epave'), 'grande').lands.grande!.folk).toEqual(folk);
+  expect(parse(JSON.stringify({ ...s, lands: { grande: { folk: { trust: 'x' } } } }))!.lands.grande).toEqual({ camp: [], left: [] });
+  expect(parse(JSON.stringify({ ...s, lands: { grande: { folk: { trust: 0.2, credit: { autre: 3, pecheur: -1 }, turn: null } } } }))!.lands.grande!.folk).toEqual({ trust: 0.2, credit: {}, turn: {} });
+});

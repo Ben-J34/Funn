@@ -78,6 +78,15 @@ function plume(tex: Textures): THREE.Mesh {
   return mesh;
 }
 
+/** Séchoirs et bûches, autour du foyer : place et orientation. */
+const RACKS: [number, number, number][] = [[3, -1.4, 0.5], [3.6, 1.6, 0.2]], LOGS: [number, number, number][] = [[-1.7, 1.1, 0.7], [-0.5, -2, -0.3]];
+/** La pierre plate où l'on dépose ce que l'on offre. */
+export const SLAB = { x: HEARTH.x + 0.5, z: HEARTH.z + 2.3, high: 0.13 };
+/** Ce que l'on contourne en marchant : segments (deux bouts) et épaisseur. */
+export const FURNITURE = [
+  ...RACKS.map((r) => [...r, 1.05, 0.5]), ...LOGS.map((l) => [...l, 0.75, 0.36]), [0, 0, 0, 0, 0.95], [SLAB.x - HEARTH.x, SLAB.z - HEARTH.z, 0, 0, 0.42], [-3.7, -2.4, 0, 0, 1.7],
+].map(([x, z, yaw, half, thick]) => ({ ax: HEARTH.x + x - Math.cos(yaw) * half, az: HEARTH.z + z + Math.sin(yaw) * half, bx: HEARTH.x + x + Math.cos(yaw) * half, bz: HEARTH.z + z - Math.sin(yaw) * half, thick }));
+
 /** Le campement au bord de la plaine : quelqu'un s'y tenait il y a une heure. */
 function hearth(items: Items, group: THREE.Group, collider: THREE.Mesh[]): void {
   const { looks } = items, rand = rng(606), { x: X, z: Z } = HEARTH;
@@ -93,18 +102,18 @@ function hearth(items: Items, group: THREE.Group, collider: THREE.Mesh[]): void 
     for (const end of [-1, 1]) for (const lean of [-1, 1]) wood.push(put(pole(1.75, 0.028).rotateX(lean * 0.32).translate(end * 0.95, 0.8, 0), x, z, yaw));
     wood.push(put(pole(2.2, 0.024).rotateZ(Math.PI / 2).translate(0, 1.5, 0), x, z, yaw));
   };
-  rack(3, -1.4, 0.5);
-  rack(3.6, 1.6, 0.2);
-  for (const [x, z, yaw] of [[-1.7, 1.1, 0.7], [-0.5, -2, -0.3]]) wood.push(put(pole(1.5, 0.15).rotateZ(Math.PI / 2).translate(0, 0.1, 0), x, z, yaw));
+  for (const [x, z, yaw] of RACKS) rack(x, z, yaw);
+  for (const [x, z, yaw] of LOGS) wood.push(put(pole(1.5, 0.15).rotateZ(Math.PI / 2).translate(0, 0.1, 0), x, z, yaw));
   const frame = new THREE.Mesh(mergeGeometries(wood.map((g) => { g.deleteAttribute('uv1'); return g.index ? g.toNonIndexed() : g; })), looks.bois.mat);
 
   const ring = new THREE.Mesh(mergeGeometries(Array.from({ length: 11 }, (_, i) => {
     const a = (i / 11) * 6.283, s = 0.15 + rand() * 0.07;
     return put(rockGeometry(40 + (i % 4), 5).scale(s * 1.2, s * 0.8, s), Math.cos(a) * 0.62, Math.sin(a) * 0.62, rand() * 6, 0.05);
   })), rockMaterial(items.tex));
-  const fish = new THREE.Mesh(mergeGeometries([[3, -1.4, 0.5], [3.6, 1.6, 0.2]].flatMap(([x, z, yaw], k) => Array.from({ length: 6 - k * 2 }, (_, i) =>
+  const slab = new THREE.Mesh(put(rockGeometry(43, 7).scale(0.46, SLAB.high * 0.9, 0.36), SLAB.x - X, SLAB.z - Z, 0.4, 0.02), rockMaterial(items.tex));
+  const fish = new THREE.Mesh(mergeGeometries(RACKS.flatMap(([x, z, yaw], k) => Array.from({ length: 6 - k * 2 }, (_, i) =>
     put(looks.poisson.geo.clone().rotateX(-1.35).rotateZ(Math.PI / 2).rotateY(i * 0.4).translate((i - 2.5 + k) * 0.3, 1.28, 0), x, z, yaw)))), looks.poisson.mat);
-  for (const m of [frame, ring, fish]) {
+  for (const m of [frame, ring, fish, slab]) {
     m.castShadow = m.receiveShadow = true;
     group.add(m);
   }

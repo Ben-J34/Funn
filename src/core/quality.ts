@@ -39,6 +39,8 @@ export interface Quality {
   treeShade: number;
   /** Au-delà, le sol et les rochers passent à une version allégée ; le double, à la plus simple. */
   lodRange: number;
+  /** Jusqu'où un habitant garde toute sa finesse. */
+  folkRange: number;
   /** Une ombre recalculée toutes les `shadowEvery` images. */
   shadowEvery: number;
   /** Particules vivantes au plus (fumée, éclats, embruns). */
@@ -77,6 +79,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     treeRange: 15,
     treeShade: 26,
     lodRange: 34,
+    folkRange: 9,
     shadowEvery: 2,
     particles: 260,
     tracks: 90,
@@ -108,6 +111,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     treeRange: 13,
     treeShade: 18,
     lodRange: 20,
+    folkRange: 4.5,
     shadowEvery: 2,
     particles: 100,
     tracks: 40,

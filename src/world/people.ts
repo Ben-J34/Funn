@@ -2,7 +2,9 @@ import * as THREE from 'three/webgpu';
 import { attribute, float, mix, normalMap, sin, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
 import { DETAIL } from '../core/renderer';
 import { embossed } from '../player/skin';
+import type { Sign, Who } from '../survival/meeting';
 import { gain } from './materials';
+import { HOLDING, SIGNS, armsAt } from './signs';
 import { Route, wrap, type Blocked, type Walker } from './steer';
 import { Stride } from './stride';
 import { heightAt } from './terrain';
@@ -16,7 +18,6 @@ import type { N } from './tsl';
 const FILES = import.meta.glob('../assets/gens/*.glb', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>;
 
 type Tint = [number, number, number];
-export type Who = 'ancienne' | 'pecheur' | 'vanniere';
 interface Look { skin: Tint; hair: Tint; iris: Tint; /** Pagne, bandeau, châle, ceinture. */ dyes: [Tint, Tint, Tint, Tint] }
 
 const LOOKS: Record<Who, Look> = {
@@ -105,6 +106,20 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 /** Valeur qui rejoint son but en douceur, quel que soit le débit d'images. */
 const ease = (from: number, to: number, rate: number, dt: number) => from + (to - from) * (1 - Math.exp(-rate * dt));
 
+type Simplifier = typeof import('meshoptimizer/simplifier').MeshoptSimplifier;
+/** Version lointaine : moins de triangles sur les mêmes points, bords gardés. `share` est la part visée, `error` l'écart permis (rapporté à la taille). */
+function coarse(g: THREE.BufferGeometry, tool: Simplifier, [share, error]: readonly [number, number]): THREE.BufferGeometry {
+  const p = g.attributes.position, at = new Float32Array(p.count * 3), index = Uint32Array.from(g.index!.array);
+  for (let i = 0; i < p.count; i++) at.set([p.getX(i), p.getY(i), p.getZ(i)], i * 3);
+  const low = new THREE.BufferGeometry();
+  for (const [k, v] of Object.entries(g.attributes)) low.setAttribute(k, v);
+  low.setIndex(new THREE.BufferAttribute(tool.simplify(index, at, 3, Math.floor((index.length * share) / 3) * 3, error)[0], 1));
+  low.boundingSphere = g.boundingSphere;
+  return low;
+}
+/** Part des triangles gardée de loin, et écart permis. */
+const FEWER: Record<string, readonly [number, number]> = { peau: [0.25, 0.01], tissu: [0.25, 0.01], cheveux: [0.35, 0.03] };
+
 export class Person {
   readonly group = new THREE.Group();
   private readonly bones: Record<string, THREE.Bone> = {};
@@ -124,7 +139,7 @@ export class Person {
   /** Écart des pieds, de part et d'autre du corps. */
   private readonly width: number;
 
-  constructor(readonly who: Who, scene: THREE.Object3D, tex: Textures, private readonly seed: number) {
+  constructor(readonly who: Who, scene: THREE.Object3D, tex: Textures, private readonly seed: number, private readonly range: number, tool: Simplifier) {
     const look = LOOKS[who], mats: Record<string, () => THREE.Material> = { peau: () => skinOf(tex, look), cheveux: () => hairOf(tex, look), oeil: () => eyeOf(tex, look), tissu: () => clothOf(tex, look) };
     this.time = seed * 7;
     scene.traverse((o) => {
@@ -133,6 +148,7 @@ export class Person {
       if (!mesh.isSkinnedMesh) return;
       mesh.material = mats[mesh.name]();
       mesh.receiveShadow = true;
+      if (FEWER[mesh.name]) this.levels.push({ mesh, fine: mesh.geometry, low: coarse(mesh.geometry, tool, FEWER[mesh.name]) });
       mesh.castShadow = mesh.name !== 'oeil';
       // L'occlusion ne sait pas percer les mèches : elle les verrait comme des planches.
       if (mesh.name === 'cheveux' || mesh.name === 'oeil') mesh.layers.set(DETAIL);
@@ -153,7 +169,7 @@ export class Person {
   }
 
   /** Marche, pivote, et pose les pieds. Renvoie l'ampleur du pas en cours. */
-  private walk(dt: number, blocked: Blocked): number {
+  private walk(dt: number, blocked: Blocked, crouch: number): number {
     const { at, group, stride, bones: b } = this, before = at.yaw;
     const gone = this.route.update(at, dt, this.pace, blocked, this.face);
     // Pivoter sur place se fait à petits pas.
@@ -161,7 +177,7 @@ export class Person {
     const y = heightAt(at.x, at.z), s = Math.sin(at.yaw), c = Math.cos(at.yaw);
     group.position.set(at.x, y, at.z);
     group.rotation.y = at.yaw;
-    const pose = stride.pose((left, z) => clamp(heightAt(at.x + s * z + c * (left ? this.width : -this.width), at.z + c * z - s * (left ? this.width : -this.width)) - y, -0.25, 0.25));
+    const pose = stride.pose((left, z) => clamp(heightAt(at.x + s * z + c * (left ? this.width : -this.width), at.z + c * z - s * (left ? this.width : -this.width)) - y, -0.25, 0.25), crouch);
     b.root.position.y = this.rest('root').y - pose.sink;
     for (const [k, leg] of [['L', pose.left], ['R', pose.right]] as const) {
       b[`upperleg01${k}`].rotation.x = leg.thigh;
@@ -174,12 +190,67 @@ export class Person {
   }
   private swing = 0;
 
+  private readonly levels: { mesh: THREE.SkinnedMesh; fine: THREE.BufferGeometry; low: THREE.BufferGeometry }[] = [];
+  private plain = false;
+  /** De loin, un maillage allégé, et des cheveux sans ombre. */
+  private detail(far: number): void {
+    const plain = far > this.range + (this.plain ? -0.5 : 0.5);
+    if (plain === this.plain) return;
+    this.plain = plain;
+    for (const { mesh, fine, low } of this.levels) {
+      mesh.geometry = plain ? low : fine;
+      if (mesh.name === 'cheveux') mesh.castShadow = !plain;
+    }
+  }
+
+  /** Geste en cours. */
+  private sign: { kind: Sign; t: number } | null = null;
+  private bow = 0;
+  private crouch = 0;
+  private nod = 0;
+  private shake = 0;
+  private readonly limbs = { L: { on: 0, at: Array<number>(7).fill(0) }, R: { on: 0, at: Array<number>(7).fill(0) } };
+  private carried: THREE.Object3D | null = null;
+
+  /** Commence un geste. Renvoie sa durée. */
+  play(kind: Sign): number {
+    this.sign = { kind, t: 0 };
+    return SIGNS[kind].seconds;
+  }
+  get busy(): boolean {
+    return this.sign !== null;
+  }
+
+  /** Porte un objet dans la main gauche, à sa taille ; `null` pour la libérer. */
+  carry(object: THREE.Object3D | null): void {
+    this.carried?.removeFromParent();
+    this.carried = object;
+    if (!object) return;
+    const box = new THREE.Box3().setFromObject(object), size = box.getSize(new THREE.Vector3()), [thin, mid, long] = size.toArray().sort((a, b) => a - b), k = Math.min(1, 0.5 / long, 0.15 / mid);
+    const holder = new THREE.Group();
+    object.position.sub(box.getCenter(new THREE.Vector3()));
+    holder.add(object);
+    holder.scale.setScalar(k);
+    holder.position.set(-0.03 - thin * k * 0.6, -0.09, 0.015);
+    this.bones.wristL.add(holder);
+    this.carried = holder;
+  }
+
   /** `eye` : où regarde le joueur ; on ne le suit des yeux que s'il est assez près, et devant. */
   update(dt: number, eye: THREE.Vector3, blocked: Blocked = () => false): void {
-    const step = this.walk(dt, blocked), still = 1 - step, { swing } = this;
+    // Le geste monte et retombe en fondu, par-dessus la marche et le souffle.
+    const sign = this.sign && SIGNS[this.sign.kind];
+    if (this.sign && (this.sign.t += dt) > sign!.seconds) this.sign = null;
+    const on = this.sign ? this.sign.t : 0, show = this.sign ? sign! : null;
+    this.bow = ease(this.bow, show?.bow ?? 0, 5, dt);
+    this.crouch = ease(this.crouch, show?.crouch ?? 0, 5, dt);
+    this.nod = ease(this.nod, show?.nod?.(on) ?? 0, 10, dt);
+    this.shake = ease(this.shake, show?.shake?.(on) ?? 0, 10, dt);
+    const step = this.walk(dt, blocked, this.crouch), still = 1 - step, { swing } = this;
     const t = (this.time += dt), b = this.bones, p = this.group.position;
     const headY = p.y + b.head.getWorldPosition(new THREE.Vector3()).y - p.y;
     const dx = eye.x - p.x, dz = eye.z - p.z, far = Math.hypot(dx, dz);
+    this.detail(far);
     const side = wrap(Math.atan2(dx, dz) - this.group.rotation.y);
     const heed = far < 9 && Math.abs(side) < 1.75;
     // Le regard va d'un point à l'autre par petits sauts, la tête suit avec retard.
@@ -203,18 +274,27 @@ export class Person {
       b[`upperleg01${s}`].rotation.y = -lean * 0.03 * still + swing * 0.07;
       b[`upperleg01${s}`].rotation.z = -sway * 0.026 * still - over * 0.017;
     }
-    turn('spine04', 0.012 + step * 0.03, swing * 0.05, -sway * 0.02 * still);
-    turn('spine02', -0.012 + breath * 0.011, this.yaw * 0.08 + swing * 0.07, -sway * 0.012 * still);
+    turn('spine04', 0.012 + step * 0.03 + this.bow * 0.6, swing * 0.05, -sway * 0.02 * still);
+    turn('spine02', -0.012 + breath * 0.011 + this.bow * 0.4, this.yaw * 0.08 + swing * 0.07, -sway * 0.012 * still);
     turn('spine01', breath * -0.008, this.yaw * 0.08 + swing * 0.03, 0);
     turn('neck01', this.pitch * 0.25, this.yaw * 0.24, sway * 0.02);
     turn('neck03', this.pitch * 0.25, this.yaw * 0.24, 0);
-    turn('head', this.pitch * 0.5 + breath * 0.006, this.yaw * 0.36, -this.yaw * 0.04 + sway * 0.012);
+    turn('head', this.pitch * 0.5 + breath * 0.006 + this.nod - this.bow * 0.35, this.yaw * 0.36 + this.shake, -this.yaw * 0.04 + sway * 0.012);
+    const pose = this.sign ? armsAt(this.sign.kind, on, HOLDING) : null;
     for (const [s, k] of [['L', 1], ['R', -1]] as const) {
       turn(`clavicle${s}`, 0, 0, k * breath * 0.012);
       // Le bras part avec la jambe opposée ; sous un châle, il bouge à peine.
       const arm = k * swing * (this.who === 'ancienne' ? 0.1 : 0.34);
-      turn(`upperarm01${s}`, Math.sin(t * 0.43 + k) * 0.018 + arm, 0, k * (breath * 0.01 + 0.01));
-      turn(`lowerarm01${s}`, -0.05 + Math.sin(t * 0.37 + k * 2) * 0.03 - step * 0.1 + Math.min(0, arm) * 0.7, 0, 0);
+      const idle = [Math.sin(t * 0.43 + k) * 0.018 + arm, 0, k * (breath * 0.01 + 0.01), -0.05 + Math.sin(t * 0.37 + k * 2) * 0.03 - step * 0.1 + Math.min(0, arm) * 0.7, 0, 0, 0];
+      const a = this.limbs[s], want = pose ? pose[s === 'L' ? 'left' : 'right'] : s === 'L' && this.carried ? CARRY : null;
+      a.on = ease(a.on, want ? 1 : 0, 6, dt);
+      if (want) a.at = a.on < 0.02 ? [...want] : a.at.map((v, i) => ease(v, want[i], 11, dt));
+      const [x, y, z, bend, wx, wy, wz] = idle.map((v, i) => v + (a.at[i] - v) * a.on);
+      turn(`upperarm01${s}`, x, y, z);
+      turn(`lowerarm01${s}`, bend, 0, 0);
+      // La paume tourne avec l'avant-bras, pas au seul poignet.
+      turn(`lowerarm02${s}`, 0, wy * 0.6, 0);
+      turn(`wrist${s}`, wx, wy * 0.4, wz);
       turn(`eye${s}`, clamp(wantPitch - this.pitch, -0.35, 0.35), clamp(wantYaw - this.yaw, -0.55, 0.55), 0);
     }
     // Clignement, parfois double ; la paupière suit aussi le regard vers le bas.
@@ -229,17 +309,19 @@ export class Person {
   }
 }
 
+const CARRY = armsAt('oui', 0, HOLDING).left;
 /** Course de la paupière, en radians autour de l'œil. */
 const LID = 0.5;
 
 
 /** Charge les personnes demandées ; celle dont le fichier manque reste absente. */
-export async function loadPeople(who: Who[], tex: Textures): Promise<Person[]> {
-  const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
+export async function loadPeople(who: Who[], tex: Textures, range: number): Promise<Person[]> {
+  const [{ GLTFLoader }, { MeshoptDecoder }, { MeshoptSimplifier: tool }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js'), import('meshoptimizer/simplifier')]);
+  await tool.ready;
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const got = await Promise.all(who.map(async (name, i) => {
     try {
-      return new Person(name, (await loader.loadAsync(await FILES[`../assets/gens/${name}.glb`]())).scene, tex, i + 1);
+      return new Person(name, (await loader.loadAsync(await FILES[`../assets/gens/${name}.glb`]())).scene, tex, i + 1, range, tool);
     } catch (e) {
       console.warn('Personne absente', name, e);
       return null;

@@ -18,7 +18,9 @@ import { load } from './survival/save';
 import { LANDFALL } from './survival/voyage';
 import { HEARTH } from './world/grande';
 import { isle } from './world/isle';
-import { loadPeople, type Person } from './world/people';
+import { Folk } from './world/folk';
+import { loadPeople } from './world/people';
+import { FOLK } from './survival/meeting';
 import { CLEARED, createTraces } from './world/traces';
 import { Rain } from './world/rain';
 import { SkyCycle, createSky, daylight, sunDir } from './world/sky';
@@ -69,6 +71,7 @@ async function boot(): Promise<void> {
   const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 1200);
   camera.layers.enable(DETAIL);
   const { tex } = forge;
+  const folkFiles = first ? null : loadPeople([...FOLK], tex, q.folkRange);
   await step('Le jour se lève', 0.1);
 
   const sky = createSky(tex);
@@ -147,18 +150,14 @@ async function boot(): Promise<void> {
     embers.position.set(HEARTH.x, heightAt(HEARTH.x, HEARTH.z), HEARTH.z);
     effects.ignite(embers, 1e7, 0.4);
   }
-  // À l'essai (`?habitants`) : trois personnes autour du foyer, qui respirent et suivent le joueur des yeux.
-  const people: Person[] = !first && new URLSearchParams(location.search).has('habitants') ? await loadPeople(['ancienne', 'pecheur', 'vanniere'], tex) : [];
-  const places: Record<string, [number, number, number]> = { ancienne: [-1.5, -0.9, 0.9], pecheur: [1.35, -1.2, 0.15], vanniere: [0.1, -1.75, 0.35] };
-  for (const p of people) {
-    const [x, z, yaw] = places[p.who];
-    scene.add(p.stand(HEARTH.x + x, HEARTH.z + z, yaw).group);
-  }
+  // Ceux qui vivent ici. Si leurs fichiers manquent, l'île se joue sans eux.
+  const people = await folkFiles, folk = people && new Folk(people, items, (x, z, reach) => forest.near(x, z, reach) || camp.built.some((s) => Math.hypot(s.x - x, s.z - z) < reach + (s.parts ? 1.6 : 0.6)), load()?.lands.grande?.folk);
+  if (people) scene.add(...people.map((p) => p.group));
   scene.add(raft.group, animals.group, swarms.group, camp.group, tackle.group);
   const thumbs = new Thumbs(renderer, items, view.backend === 'WebGL2');
   const hand = new Hand(tex, models.main, isTouch);
   hand.aspect = camera.aspect;
-  const game = new Game({ thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
+  const game = new Game({ folk, thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
 
   bindFullscreen(isTouch, (text) => game.toast(text));
   onResize(() => {
@@ -189,7 +188,7 @@ async function boot(): Promise<void> {
   await step('Tu ouvres les yeux', 0.9);
   scene.updateMatrixWorld(true);
   ocean.update(renderer, camera, camera.getWorldPosition(eye), 0);
-  warmUp(scene, items, effects.samples(), () => view.render(scene, camera));
+  warmUp(scene, items, effects.samples(), people?.map((p) => p.group) ?? [], () => view.render(scene, camera));
   let frame = 0;
   renderer.setAnimationLoop((t) => {
     clock.update(t);
@@ -205,7 +204,6 @@ async function boot(): Promise<void> {
     zones.update(eye);
     game.update(dt, clock.getElapsed());
     forest.update(eye, camera, dt);
-    for (const p of people) p.update(dt, eye);
     cycle.update(climate, dt);
     swarms.update(daylight.value, climate.rain, eye);
     rain.update(climate.rain, eye, game.sheltered);
@@ -218,7 +216,7 @@ async function boot(): Promise<void> {
     hud.tick();
   });
 
-  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, people, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
+  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, people, folk, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
 
   start.disabled = false;
   start.style.removeProperty('--p');
@@ -246,7 +244,7 @@ async function boot(): Promise<void> {
  * Une image où rien n'est écarté, derrière l'écran d'accueil : chaque matériau est compilé maintenant,
  * pas au premier regard en arrière.
  */
-function warmUp(scene: THREE.Scene, items: Items, extra: THREE.Object3D[], render: () => void): void {
+function warmUp(scene: THREE.Scene, items: Items, extra: THREE.Object3D[], shy: THREE.Object3D[], render: () => void): void {
   const palette = new THREE.Group(), hidden: THREE.Object3D[] = [];
   for (const { geo, mat } of Object.values(items.looks)) {
     const m = new THREE.Mesh(geo, mat);
@@ -256,6 +254,8 @@ function warmUp(scene: THREE.Scene, items: Items, extra: THREE.Object3D[], rende
   palette.add(...extra);
   palette.position.y = -40;
   scene.add(palette);
+  // Ceux qui se cachent encore doivent eux aussi être prêts.
+  for (const o of shy) o.visible = true;
   scene.traverse((o) => {
     if (!o.frustumCulled) return;
     hidden.push(o);
@@ -263,6 +263,7 @@ function warmUp(scene: THREE.Scene, items: Items, extra: THREE.Object3D[], rende
   });
   render();
   for (const o of hidden) o.frustumCulled = true;
+  for (const o of shy) o.visible = false;
   scene.remove(palette);
 }
 

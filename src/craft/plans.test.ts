@@ -84,7 +84,7 @@ it('ouvre l’arbre de proche en proche, sans impasse', () => {
   const known = new Set<DiscoveryId>();
   const all = BRANCHES.flatMap((b) => b.items.map((d) => d.id));
   expect(insight('lance', known)).toBe('inconnu');
-  for (let i = 0; i < 10; i++) all.filter((d) => insight(d, known) === 'pressenti').forEach((d) => known.add(d));
+  for (let i = 0; i < 20; i++) all.filter((d) => insight(d, known) === 'pressenti').forEach((d) => known.add(d));
   expect(known.size).toBe(all.length);
   for (const p of PLANS) expect(all).toContain(p.id);
 });

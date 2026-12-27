@@ -73,7 +73,7 @@ export type PlanId =
   | 'balancier' | 'nasse' | 'salaison' | 'coupecoupe' | 'parure';
 
 /** Découvertes qui ne sont pas des objets, mais des gestes. */
-export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres';
+export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie';
 
 export interface Plan {
   id: PlanId;
@@ -252,6 +252,10 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
     items: [
       { id: 'terre', name: 'La grande île', after: ['large'], hint: 'Une fumée, à l’horizon. Une fumée ne s’allume pas toute seule.', aid: 'Elle est au bout des trois jours de mer, droit sur le couchant.', note: 'Un lagon, une rivière, une montagne éteinte. L’île à l’épave est à trois jours, droit sur le levant.' },
       { id: 'braises', name: 'Le foyer tiède', after: ['terre'], hint: 'La fumée monte de la plaine, de l’autre côté de la rivière. En amont, l’eau est basse.', aid: 'Le foyer est dans la plaine, au levant. Remonte la rivière jusqu’au gué.', note: 'Les braises vivent encore, le poisson sèche. Ils t’ont vu venir, et ils ont préféré regarder de loin.' },
+      { id: 'muet', name: 'Le troc muet', after: ['braises'], hint: 'Une pierre plate, près du foyer, et rien dessus. On dirait qu’elle attend.', aid: 'Pose quelque chose sur la pierre plate, puis éloigne-toi d’une dizaine de pas, sans courir, et attends.', note: 'Tu as posé, tu t’es écarté. On a pris, et laissé autre chose à la place. Personne n’a rien dit.' },
+      { id: 'rencontre', name: 'Face à face', after: ['muet'], hint: 'Il vient quand tu t’éloignes. Un jour, peut-être, il ne repartira pas.', aid: 'Laisse encore de quoi sur la pierre plate. Ne cours pas vers eux, ne lance rien.', note: 'Ils sont trois. Ils ont levé la main, paume ouverte, et ils ont attendu.' },
+      { id: 'echange', name: 'De la main à la main', after: ['rencontre'], hint: 'Leurs mains dessinent dans l’air ce qui leur manque.', aid: 'Mains vides, salue l’un d’eux et regarde son geste. Puis tends-lui ce qui y répond.', note: 'Pas un mot, et pourtant le compte y est. Chacun manque de ce que l’autre sait trouver.' },
+      { id: 'amitie', name: 'Une place au feu', after: ['echange'], hint: 'Ils te regardent encore du coin de l’œil. Cela se gagne à force.', aid: 'Échange encore, avec chacun des trois. Ce qui est beau et ne sert à rien les touche davantage.', note: 'L’ancienne a montré le cap, au nord-est, puis sa poitrine, puis le ciel. Les pierres dressées ne sont pas mortes.' },
       { id: 'cratere', name: 'La montagne éteinte', after: ['terre'], hint: 'Une ancienne coulée ouvre le flanc de la montagne. On doit pouvoir la remonter.', aid: 'La montagne est au nord-ouest. Cherche l’ouverture dans sa pente.', note: 'Le feu est parti depuis longtemps. Il a laissé du verre noir, plus tranchant que tout ce que tu connais.' },
       { id: 'pierres', name: 'Les pierres dressées', after: ['terre'], hint: 'Au nord de la plaine, sur le cap, quelque chose se dresse qui n’est pas un arbre.', aid: 'Le cap est au nord-est de l’île.', note: 'Quelqu’un a taillé ces pierres, il y a longtemps. Ce qui y est gravé bat au même rythme que l’algue.' },
       { id: 'balancier', name: 'Flotteur creux', after: ['terre'], hint: 'Au bord de l’eau poussent des tiges creuses. Le bois flotte ; elles, elles refusent de couler.', note: 'Trois tiges creuses et un lien. Il porte presque deux fois plus qu’un flotteur de bois.' },

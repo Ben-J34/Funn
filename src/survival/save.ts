@@ -2,6 +2,7 @@ import type { Stack } from '../craft/bag';
 import type { Matter } from '../craft/matter';
 import type { DiscoveryId } from '../craft/plans';
 import { DAWN } from './climate';
+import { FOLK, type Bond } from './meeting';
 
 /**
  * La partie sauvegardée. Ce que porte le naufragé le suit partout ; ce qu'il a bâti ou posé reste sur son île.
@@ -17,6 +18,8 @@ export interface Ground {
   /** Où l'on se réveille, et où l'on se tenait. */
   wake?: [number, number];
   at?: [number, number];
+  /** Où l'on en est avec ceux qui vivent là. */
+  folk?: Bond;
 }
 
 export interface Save {
@@ -40,11 +43,23 @@ const spot = (v: unknown): [number, number] | undefined => (Array.isArray(v) && 
 const list = <T>(v: unknown, ok: (o: T) => boolean): T[] => (Array.isArray(v) ? (v as T[]).filter((o) => o && ok(o)) : []);
 const isMatter = (m: Matter) => !!m?.key && !!m.props && !!m.content;
 
+/** Confiance et comptes en cours ; ce qui est illisible repart de zéro. */
+function bond(b: Partial<Bond> | undefined): { folk?: Bond } {
+  if (!num(b?.trust, 0, 1)) return {};
+  const row = (o: unknown, high: number) => Object.fromEntries(FOLK.flatMap((w) => {
+    const v = (o as Record<string, unknown> | null)?.[w];
+    return num(v, 0, high) ? [[w, v]] : [];
+  }));
+  const turn = row(b.turn, 1e6);
+  for (const w in turn) turn[w] = Math.floor(turn[w]);
+  return { folk: { trust: b.trust, credit: row(b.credit, 100), turn, ...(typeof b.last === 'string' && { last: b.last }) } };
+}
+
 function ground(g: Partial<Ground> | undefined): Ground {
   return {
     camp: list(g?.camp, (s) => num(s.x, -1e3, 1e3) && num(s.z, -1e3, 1e3)),
     left: list(g?.left, (o: Ground['left'][number]) => Array.isArray(o) && isMatter(o[0]) && num(o[1], -1e3, 1e3) && num(o[2], -1e3, 1e3)),
-    ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }),
+    ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk),
   };
 }
 

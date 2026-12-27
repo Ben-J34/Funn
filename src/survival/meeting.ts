@@ -61,7 +61,7 @@ export interface Reply {
   taken: boolean;
   back: Matter | null;
 }
-export interface Bond { trust: number; credit: Partial<Record<Who, number>>; turn: Partial<Record<Who, number>> }
+export interface Bond { trust: number; credit: Partial<Record<Who, number>>; turn: Partial<Record<Who, number>>; /** Clé de la dernière chose rendue en silence. */ last?: string }
 
 const SHE = (who: Who) => who !== 'pecheur';
 const pronoun = (who: Who) => (SHE(who) ? 'Elle' : 'Il');
@@ -71,16 +71,19 @@ export class Meeting {
   /** Ce qui a déjà été donné, sans contrepartie encore ; et combien d'échanges ont eu lieu avec chacun. */
   private readonly credit: Partial<Record<Who, number>>;
   private readonly turn: Partial<Record<Who, number>>;
+  /** Dernière chose rendue en silence : jamais deux fois la même de suite. */
+  lately = '';
   private readonly greeted = new Map<Who, number>();
 
   constructor(bond?: Bond) {
     this.trust = bond?.trust ?? 0;
     this.credit = { ...bond?.credit };
     this.turn = { ...bond?.turn };
+    this.lately = bond?.last ?? '';
   }
 
   toJSON(): Bond {
-    return { trust: +this.trust.toFixed(3), credit: this.credit, turn: this.turn };
+    return { trust: +this.trust.toFixed(3), credit: this.credit, turn: this.turn, ...(this.lately && { last: this.lately }) };
   }
 
   get stage(): Stage {
@@ -102,9 +105,10 @@ export class Meeting {
   /** Une chose laissée près du feu, quand personne n'ose encore venir : on la prend, et on rend selon ce qu'elle vaut. */
   silent(m: Matter): Matter | null {
     if (isDread(m)) return null;
-    const mine = FOLK.flatMap((w) => WARES[w]).filter((g) => g.matter.key !== m.key);
+    const mine = FOLK.flatMap((w) => WARES[w]).filter((g) => g.matter.key !== m.key && g.matter.key !== this.lately);
     const fair = worth(m) * 1.15, pick = mine.reduce((a, b) => (Math.abs(price(b) - fair) < Math.abs(price(a) - fair) ? b : a));
     this.gain(isGift(m) ? WELCOME : 0.15);
+    this.lately = pick.matter.key;
     return pick.matter;
   }
 

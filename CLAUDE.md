@@ -9,6 +9,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 - **Découvrir de proche en proche.** Le carnet est un arbre : une trouvaille fait naître le pressentiment des suivantes. Il donne un indice ; qui bloque peut y « réfléchir », et une pièce de plus se précise à chaque fois. Toujours un rôle, jamais une matière.
 - **L'imprévu est juste.** Un mélange peut s'embraser, détoner, bourgeonner, résonner ou léviter. Toujours déterministe (même mélange, même effet), toujours annoncé par un présage, jamais expliqué d'avance.
 - **Tout se fabrique.** Rien d'important n'est donné : le radeau demande des flotteurs, qui demandent des perches et des liens.
+- **On se comprend par les mains.** Les habitants ne parlent pas : ils miment un manque, on y répond. La confiance se gagne en silence et se perd d'un geste ; jamais de marchand, de monnaie ni de quête écrite.
 - **L'île se quitte.** Un but, jamais annoncé : l'épave donne le cap, la barre ne laisse passer qu'un radeau prêt.
 - **La première île apprend, la seconde ouvre.** Trois jours de mer mènent à une île plus vaste (lagon, mangrove, rivière, plaine, volcan éteint, pierres gravées) où d'autres vivent. On n'emporte que ce que le radeau porte ; le reste attend, et l'on peut toujours revenir.
 - **Survie douce.** Froid et faim poussent à agir ; s'effondrer fait perdre du temps, jamais le sac ni les découvertes.
@@ -19,13 +20,12 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, sac, démarche, prise de la main, jungle, élagage, départ, sauvegarde, grande île
+npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, sac, démarche, prise de la main, jungle, élagage, départ, sauvegarde, grande île, marche et rencontre des habitants
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
 
 Paramètres d'URL : `?q=pc|mobile` force la qualité, `?gl=1` force WebGL2. En développement seulement, `?ile=grande|epave` force l'île.
-`?habitants` montre les trois habitants près du foyer de la grande île (essai : sans lui, rien n'est chargé).
 En développement, `window.funn` expose joueur, scène, objets et moteur de rendu.
 
 ## Règles à respecter
@@ -98,9 +98,17 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Pêche** : règles dans `src/survival/fishing.ts` (attente, frémissement, plongée du bouchon), image dans `src/world/tackle.ts`. Le bouton change de texte et un son prévient : jouable sans voir le bouchon.
 - **Épave** (`src/world/wreck.ts`) : `deckAt()` donne la hauteur du pont incliné, relayée par `Items.groundAt()`. Le joueur y tient par `Player.climb()` ; un maillage simplifié, jamais dessiné, sert aux collisions. Les fouilles (`LOOT` dans `game.ts`) ne se font qu'une fois. Les pages du journal donnent des indices vrais, vérifiés par un test.
 - **Animaux** (`src/world/animals.ts`) : géométrie et mouvements générés ; `lives()` borne leur milieu. Un maillage par bête, articulé dans le vertex shader : attribut `joint` (pivot, membre) et `userData.pose`. Crabes, lapins et râles se chassent ; les lézards (`tiny`) non. Les volées (`Flock`) changent d'arbre quand on approche. Le butin tombe après la chute (`FALL`).
-- **Habitants** (`src/world/people.ts`, à l'essai) : trois adultes façonnés par `tools/personnage.py` à partir des données CC0 de MakeHuman (jamais son code, AGPL) : corps, squelette réduit, vêtements tombés par simulation, cheveux en rubans. Un fichier de 400 à 460 Ko par personne, quatre maillages (`peau`, `tissu`, `cheveux`, `oeil`) sur un même squelette ; `_mask` porte les zones de couleur et l'ombre propre. La peau cachée par les vêtements est retirée du fichier.
+- **Habitants** (`src/world/people.ts`) : trois adultes façonnés par `tools/personnage.py` à partir des données CC0 de MakeHuman (jamais son code, AGPL) : corps, squelette réduit, vêtements tombés par simulation, cheveux en rubans. Un fichier de 445 à 465 Ko par personne, chargé sur la grande île seulement ; quatre maillages (`peau`, `tissu`, `cheveux`, `oeil`) sur un même squelette ; `_mask` porte les zones de couleur et l'ombre propre. La peau cachée par les vêtements est retirée du fichier. Sans les fichiers, l'île se joue sans eux.
   - Matières calculées ici, créées avant `warmUp()`. Cheveux et yeux sur le calque `DETAIL` : l'occlusion verrait les mèches comme des planches.
-  - `Person.update()` : souffle, appui, clignement, regard (les yeux d'abord, la tête ensuite, dans un angle limité). Pas encore de marche ni de version lointaine allégée.
+  - De loin (`folkRange`), `meshoptimizer` donne au chargement un second ordre de triangles, trois fois plus court, sur les mêmes points. Un regroupement par cases a été essayé : il trouait les vêtements.
+  - `Person.update()` : souffle, appui, clignement, regard (les yeux d'abord, la tête ensuite, dans un angle limité), marche, geste, objet tenu à gauche (`carry()`).
+  - `stride.ts` (sans Three.js) : les pieds sont posés au sol et la jambe s'en déduit ; un test suit les vrais os pour qu'aucun pied ne glisse. `steer.ts` : contourner, sans carte ; renonce après 6 s sans progrès.
+  - `signs.ts` : les gestes, une pose de bras par signe. Paume ouverte vers l'autre pour saluer, vers le haut pour donner.
+- **Rencontre** : règles dans `src/survival/meeting.ts` (sans Three.js), mise en scène dans `src/world/folk.ts`.
+  - Trois temps, selon la confiance : `guet` (le pêcheur observe de loin ; troc muet sur la pierre plate, `SLAB` dans `traces.ts`), `accueil` (les trois autour du feu ; saluer, tendre), `amitie`. Un objet qui vole vers eux les fait fuir et coûte cher.
+  - Un manque est un rôle, mimé, jamais une matière nommée. Une parure est toujours acceptée ; ce qui est instable, jamais.
+  - Personne n'apparaît ni ne disparaît sous les yeux du joueur. `FURNITURE` dit ce que l'on contourne autour du foyer : à tenir à jour avec ce que `traces.ts` y pose.
+  - Sauvé dans `lands.grande.folk` (`Bond`).
 - **Essaims** (`src/world/swarms.ts`) : papillons, lucioles, poissons, entièrement dans le vertex shader. Papillons et lucioles suivent le joueur dans un carré qui se referme sur lui-même. 
 - **Temps et météo** (`src/survival/climate.ts`, sans Three.js) : tout découle de `days`, seul nombre sauvegardé. Cycle de 20 min, dont 64 % de jour ; dépressions déterministes, toujours annoncées par les nuages. Froid de la nuit et de la pluie dans `chill` ; un toit (`abri`) protège le joueur et le feu.
 - **Ciel** (`src/world/sky.ts`) : table `HOURS` de teintes par hauteur de soleil, interpolée dans des uniforms. Une seule lumière directionnelle, soleil puis lune ; elle change de direction à `HANDOVER`, où son éclat est nul. L'ambiance est recalculée dans la même texture quand le soleil a bougé de `skyStep`. Three ne rafraîchit un matériau sans nœud que si `environmentIntensity` change : `SkyCycle` la fait varier d'un écart infime, ne pas l'enlever.
@@ -117,4 +125,4 @@ WebGPU exige HTTPS ou `localhost` : par l'adresse IP du réseau local, un télé
 
 ## Suite envisagée
 
-La grande île, par étapes : la rencontre (trois habitants, langage par gestes, troc) ; le feu et la terre (four, poterie, métal, cultures) ; le village ; le mystère des pierres et une vraie fin. Aussi : usure des outils, écume persistante.
+La grande île, par étapes : le feu et la terre (four, poterie, métal, cultures) ; le village ; le mystère des pierres et une vraie fin. Aussi : usure des outils, écume persistante.

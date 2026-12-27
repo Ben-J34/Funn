@@ -1,0 +1,66 @@
+import type { Sign } from '../survival/meeting';
+
+/**
+ * Les gestes des habitants, en angles d'os. Décrits pour le bras droit ; le gauche s'en déduit en miroir.
+ * Bras : [lever (négatif), tourner vers l'intérieur, écarter (négatif)] ; coude : plier (négatif) ; poignet : [plier, tourner la paume, pencher].
+ */
+export interface Arm { up: [number, number, number]; bend: number; wrist: [number, number, number] }
+interface Pose {
+  seconds: number;
+  right: Arm;
+  /** Sans lui, le bras gauche reste à ce qu'il porte. */
+  left?: Arm;
+  /** Ce qui bouge dans le geste ; `t` en secondes. */
+  play?: (t: number, right: Arm, left: Arm) => void;
+  /** Tête : hocher, secouer, incliner. */
+  nod?: (t: number) => number;
+  shake?: (t: number) => number;
+  /** Buste penché, genoux pliés. */
+  bow?: number;
+  crouch?: number;
+}
+
+const { sin, abs, max } = Math;
+const arm = (up: Arm['up'], bend: number, wrist: Arm['wrist'] = [0, 0, 0]): Arm => ({ up, bend, wrist });
+/** Les deux mains devant soi, à hauteur de taille. */
+const front = (turn = 0, high = 0): Arm => arm([-0.42 - high, 0.35, -0.12], -1.35, [0, turn, 0]);
+/** Le bras qui tient ce qu'on propose. */
+export const HOLDING = arm([-0.18, 0.15, -0.1], -1.2, [0, 1.2, 0]);
+
+export const SIGNS: Record<Sign, Pose> = {
+  salut: { seconds: 2.4, right: arm([-0.75, 0, -0.3], -1.85, [0, -1.4, 0]), nod: (t) => max(0, sin((t - 1) * 3)) * 0.14 },
+  oui: { seconds: 1.4, right: arm([0, 0, 0], -0.1), nod: (t) => abs(sin(t * 4.5)) * 0.2 },
+  non: { seconds: 1.8, right: arm([-0.5, 0, -0.1], -1.5, [-0.7, -1.2, 0]), play: (t, r) => (r.up[1] += sin(t * 6) * 0.12), shake: (t) => sin(t * 5.5) * 0.22 },
+  coeur: { seconds: 3, right: arm([-0.32, 0.85, -0.12], -1.85, [0, 0.2, 0]), nod: (t) => max(0, sin(t * 1.1)) * 0.24, bow: 0.06 },
+  encore: { seconds: 2.4, right: arm([-0.6, 0, -0.05], -1.05, [0, 1.5, 0]), play: (t, r) => (r.bend += sin(t * 5) * 0.07) },
+  recul: { seconds: 2, right: arm([-0.95, 0, -0.12], -1.25, [-0.5, -1.3, 0]), left: arm([-0.95, 0, -0.12], -1.25, [-0.5, -1.3, 0]), shake: (t) => sin(t * 6) * 0.12, bow: -0.1 },
+  tendre: { seconds: 2, right: arm([-0.75, 0.1, 0], -0.6, [0, 1.4, 0]), nod: (t) => max(0, sin(t * 3)) * 0.12, bow: 0.08 },
+  ramasser: { seconds: 1.8, right: arm([-1.0, 0.15, 0], -0.25), bow: 0.72, crouch: 0.3 },
+  noue: {
+    seconds: 3.4, right: front(), left: front(),
+    // Les mains se croisent, puis tirent d'un coup de chaque côté.
+    play: (t, r, l) => {
+      const c = t % 1.7, round = c < 1.1 ? 1 : 0, pull = c > 1.1 ? sin((c - 1.1) * 5.2) : 0;
+      r.up[1] += round * (0.18 + sin(c * 9) * 0.12) - pull * 0.45;
+      l.up[1] += round * (0.18 - sin(c * 9) * 0.12) - pull * 0.45;
+      r.bend += sin(c * 9) * 0.12 * round;
+      l.bend -= sin(c * 9) * 0.12 * round;
+    },
+  },
+  tranche: { seconds: 2.8, right: front(0, 0.12), left: front(1.4), play: (t, r) => (r.bend -= max(0, sin(t * 4.4)) * 0.5 - 0.12), nod: (t) => max(0, -sin(t * 4.4)) * 0.06 },
+  souffle: { seconds: 3, right: arm([-0.75, 0.75, -0.25], -2.0), play: (t, r) => (t > 1.9 && (r.up = [-1.3, -0.1, -0.05], r.bend = -0.15)), nod: (t) => (t < 1.9 ? 0.08 : 0) },
+  etend: { seconds: 3.2, right: front(-0.4), left: front(-0.4), play: (t, r, l) => ((r.up[1] = l.up[1] = 0.1 - sin(t * 2.4) * 0.42), (r.wrist[0] = l.wrist[0] = -0.2)), nod: () => 0.16 },
+  petrit: { seconds: 3.2, right: front(), left: front(), play: (t, r, l) => ((r.bend += sin(t * 6) * 0.2), (l.bend -= sin(t * 6) * 0.2), (r.wrist[0] = 0.5 + sin(t * 6) * 0.3), (l.wrist[0] = 0.5 - sin(t * 6) * 0.3)), nod: () => 0.18 },
+  pince: { seconds: 3, right: arm([-0.5, 0.75, -0.2], -1.95), play: (t, r) => (r.bend = t < 1.2 ? -1.35 : -1.95), nod: (t) => (t < 1.2 ? 0.16 : -0.04) },
+  mange: { seconds: 2.8, right: arm([-0.75, 0.62, -0.2], -2.15), play: (t, r) => (r.bend += (1 - abs(sin(t * 2.4))) * 0.5) },
+  dresse: { seconds: 3, right: arm([-1.0, 0.1, 0], -1.0), left: arm([-0.55, 0.1, 0], -1.0), play: (t, r) => (r.up[0] = -0.75 - max(0, sin(t * 1.15)) * 1.1), nod: (t) => -max(0, sin(t * 1.15)) * 0.22 },
+  colle: { seconds: 2.8, right: arm([-0.6, 0.3, -0.12], -1.75, [0, 0.4, 0]), play: (t, r) => (r.wrist[1] += sin(t * 5) * 0.4), nod: () => 0.1 },
+};
+
+/** Pose des bras à l'instant `t` ; le bras gauche garde `carry` si le geste ne le demande pas. */
+export function armsAt(sign: Sign, t: number, carry: Arm): { right: number[]; left: number[] } {
+  const p = SIGNS[sign], copy = (a: Arm): Arm => ({ up: [...a.up], bend: a.bend, wrist: [...a.wrist] }), r = copy(p.right), l = copy(p.left ?? carry);
+  p.play?.(t, r, l);
+  const flat = (a: Arm, k: 1 | -1) => [a.up[0], a.up[1] * k, a.up[2] * k, a.bend, a.wrist[0], -a.wrist[1] * k, a.wrist[2] * k];
+  return { right: flat(r, 1), left: flat(l, -1) };
+}

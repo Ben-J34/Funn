@@ -63,8 +63,8 @@ export class Stride {
     return { z: travel * (down ? AHEAD - t : AHEAD - 1 + smooth(t)) + z, y: y + (down ? 0 : Math.sin(Math.PI * t) * 0.045 * k), pitch, down };
   }
 
-  /** `ground(z)` : hauteur du sol sous un pied situé à `z` mètres devant le corps, relative au corps ; à gauche puis à droite. */
-  pose(ground: (left: boolean, z: number) => number = () => 0): Pose {
+  /** `ground(z)` : hauteur du sol sous un pied situé à `z` mètres devant le corps, relative au corps ; à gauche puis à droite. `crouch` : genoux pliés, en mètres. */
+  pose(ground: (left: boolean, z: number) => number = () => 0, crouch = 0): Pose {
     const { hip, knee, ankle } = this.limbs;
     const L1 = Math.hypot(knee[0] - hip[0], knee[1] - hip[1]), L2 = Math.hypot(ankle[0] - knee[0], ankle[1] - knee[1]);
     const a1 = Math.atan2(knee[1] - hip[1], hip[0] - knee[0]), a2 = Math.atan2(ankle[1] - knee[1], knee[0] - ankle[0]);
@@ -74,7 +74,7 @@ export class Stride {
     });
     // Le bassin descend juste assez pour que les deux pieds atteignent leur place, sans jamais tendre la jambe à fond.
     const full = (L1 + L2) * 0.992;
-    let sink = 0.014 * this.amount;
+    let sink = Math.max(crouch, 0.014 * this.amount);
     for (const f of feet) sink = Math.max(sink, hip[0] - f.y - Math.sqrt(Math.max(0.01, full ** 2 - (f.z - hip[1]) ** 2)));
     const top = hip[0] - sink;
     const [left, right] = feet.map((f): Leg => {

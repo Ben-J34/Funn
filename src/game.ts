@@ -24,6 +24,7 @@ import { FALL, type Animal, type Animals } from './world/animals';
 import type { Camp, Structure } from './world/camp';
 import type { Effects } from './world/effects';
 import { ROD, type Items, type Pickup } from './world/items';
+import type { Folk } from './world/folk';
 import type { Forest, Trunk } from './world/forest';
 import { SIGHTS } from './world/grande';
 import { isle, type IsleId } from './world/isle';
@@ -85,6 +86,8 @@ interface World {
   sound: Sound;
   thumbs: Thumbs;
   hand: Hand;
+  /** Ceux qui vivent ici, s'il y en a. */
+  folk: Folk | null;
 }
 
 /** Objet lancé, en vol. */
@@ -241,6 +244,7 @@ export class Game {
     });
     // Un clic dans la scène reprend la souris ; pendant l'atelier, il ne doit rien capturer.
     this.player.setActive(false);
+    if (world.folk) world.folk.onNews = (n) => (n === 'prendre' ? this.sound.play('prendre') : this.discover(n));
     this.animals.onFlush = (at) => this.started && this.sound.flush(1 - Math.min(0.7, at.distanceTo(this.eye) / 30));
   }
 
@@ -366,7 +370,10 @@ export class Game {
     if (this.gesture) label(this.useButton, 'F', this.gesture.label);
 
     for (let i = this.soon.length - 1; i >= 0; i--) if ((this.soon[i].left -= dt) <= 0) this.soon.splice(i, 1)[0].run();
-    if (!this.player.aboard && !this.player.perched) this.camp.block(this.player.position);
+    if (!this.player.aboard && !this.player.perched) {
+      this.camp.block(this.player.position);
+      this.world.folk?.block(this.player.position);
+    }
     this.camp.update(dt, this.chest);
     this.walk(dt, now);
     this.hand.update(dt, now, this.gait, this.forward);
@@ -380,6 +387,7 @@ export class Game {
     this.fly(dt);
     this.fish(dt, now, free);
     this.animals.update(dt, now, this.eye, this.player.running, !this.climate.night && this.climate.rain < 0.3);
+    this.world.folk?.update(dt, { eye: this.eye, forward: this.forward, running: this.player.running, night: this.climate.night });
     this.items.update(dt, this.eye, this.target, now, sea);
     this.effects.update(dt, now, this.eye, 1 + this.climate.clouds, (x, z) => this.wear(x, z));
   }
@@ -778,7 +786,32 @@ export class Game {
 
   /** Le geste découle des aptitudes de l'objet et de ce qui est devant le joueur. */
   private findGesture(): Gesture | null {
-    return this.ownGesture() ?? (this.held ? null : this.undoGesture()) ?? this.suggest() ?? this.undoGesture();
+    return this.folkGesture() ?? this.ownGesture() ?? (this.held ? null : this.undoGesture()) ?? this.suggest() ?? this.undoGesture();
+  }
+
+  /** Avec ceux qui vivent ici : laisser une offrande, saluer, ou tendre ce qu'on tient. */
+  private folkGesture(): Gesture | null {
+    const { folk } = this.world, m = this.held;
+    if (!folk || this.player.aboard) return null;
+    if (m && folk.slabAhead(this.eye, this.forward)) return { label: `Laisser sur la pierre : ${m.name}`, motion: 'poser', run: () => {
+      if (!this.spend(m)) return;
+      folk.offer(m);
+      this.toast('Le vent tombe. Quelqu’un, là-bas, n’a pas bougé.');
+      this.saveState();
+    } };
+    const who = folk.facing(this.eye, this.forward);
+    if (!who) return null;
+    if (!m) return { label: 'Saluer', motion: 'saluer', run: () => this.toast(folk.greet(who, this.climate.days).text) };
+    return { label: `Tendre : ${m.name}`, motion: 'poser', run: () => {
+      const r = folk.give(who, m);
+      if (r.taken) this.spend(m);
+      this.toast(r.text);
+      if (r.back) this.later(1.1, () => {
+        this.gain(r.back!);
+        this.discover('echange');
+        this.saveState();
+      });
+    } };
   }
 
   /** Reprendre un ouvrage pièce par pièce, en commençant par celle qu'on regarde. */
@@ -987,7 +1020,9 @@ export class Game {
         p.addScaledVector(t.velocity, dt / steps);
         const prey = this.animals.hitBy(p);
         if (prey) this.wound(prey, t.damage);
-        landed = !!prey || p.y <= this.items.groundAt(p.x, p.z) || p.y < -0.4;
+        const struck = !prey && !!this.world.folk?.hitBy(p);
+        if (struck) this.toast('Ils reculent tous ensemble. Il faudra du temps.');
+        landed = !!prey || struck || p.y <= this.items.groundAt(p.x, p.z) || p.y < -0.4;
       }
       if (t.matter.plan) t.object.rotation.set(0, Math.atan2(t.velocity.x, t.velocity.z) - Math.PI / 2, Math.atan2(t.velocity.y, Math.hypot(t.velocity.x, t.velocity.z)), 'YXZ');
       else t.object.rotation.x += dt * 9;
@@ -1088,7 +1123,7 @@ export class Game {
       lands: {
         ...this.lands,
         [isle.id]: {
-          camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
+          ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
           left: this.items.pickups.filter((p) => !p.natural).slice(-MAX_LEFT).map(({ matter, home }) => [matter, +home.x.toFixed(2), +home.z.toFixed(2)] as [Matter, number, number]),
         },
       },
