@@ -6,9 +6,12 @@ import type { Thumbs } from './thumbs';
 /** Ceinture affichée au bas de l'écran : une touche ou un doigt suffit pour changer d'objet. */
 export class BeltBar {
   private readonly root = document.getElementById('belt')!;
+  /** Range ce qu'on tient : visible seulement quand la main est prise. */
+  private readonly release = document.getElementById('release') as HTMLButtonElement;
   private readonly tiles: HTMLButtonElement[] = [];
 
-  constructor(private readonly bag: Bag, private readonly belt: Belt, private readonly thumbs: Thumbs, onPick: (slot: number) => void) {
+  constructor(private readonly bag: Bag, private readonly belt: Belt, private readonly thumbs: Thumbs, onPick: (slot: number) => void, onRelease: () => void) {
+    this.release.onclick = onRelease;
     const open = document.getElementById('open-bench')!;
     for (let i = 0; i < BELT_SIZE; i++) {
       const b = document.createElement('button');
@@ -21,6 +24,8 @@ export class BeltBar {
   }
 
   show(held: Matter | null): void {
+    this.release.hidden = !held;
+    if (held) this.release.lastElementChild!.textContent = `Ranger : ${held.name}`;
     const byKey = new Map(this.bag.list().map((s) => [s.matter.key, s]));
     this.tiles.forEach((b, i) => {
       const key = this.belt.slots[i], s = key ? byKey.get(key) : undefined, pic = b.firstElementChild as HTMLElement;

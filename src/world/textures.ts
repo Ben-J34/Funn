@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { forge } from './generate';
+import { WORLD_SIZE } from './terrain';
 
 /** Textures calculées au démarrage : aucun fichier image à télécharger. */
 export interface Textures {
@@ -9,7 +10,7 @@ export interface Textures {
   rock: THREE.DataTexture;
   /** RGB : normale de sable (rides et grains), A : relief. Raccordable. */
   sand: THREE.DataTexture;
-  /** R : altitude du terrain, pour la profondeur d'eau. */
+  /** R : altitude du terrain, pour la profondeur d'eau. V : herbe. B : pied des rochers et des troncs, dans l'ombre. */
   height: THREE.DataTexture;
 }
 
@@ -49,9 +50,29 @@ export function forgeTextures(detail: number, segments: number): Forge {
   };
   const sound = async () => {
     const h = await jobs[3], half = height.image.data as unknown as Uint16Array;
-    for (let i = 0; i < h.length; i++) half[i * 4] = THREE.DataUtils.toHalfFloat(h[i]);
+    for (let i = 0; i < h.length / 2; i++) {
+      half[i * 4] = THREE.DataUtils.toHalfFloat(h[i * 2]);
+      half[i * 4 + 1] = THREE.DataUtils.toHalfFloat(h[i * 2 + 1]);
+    }
     height.needsUpdate = true;
   };
   const ready = Promise.all([pour(tex.noise, jobs[1]), pour(tex.rock, jobs[2]), pour(tex.sand, jobs[4]), sound()]).then(() => {});
   return { tex, ground: jobs[0] as Promise<Float32Array>, ready };
+}
+
+/** Assombrit le sol au pied de ce qui y est posé pour toujours : `[x, z, rayon]`. Sans coût ensuite, même sur mobile. */
+export function rootShade(tex: Textures, spots: readonly [number, number, number][]): void {
+  const half = tex.height.image.data as unknown as Uint16Array, dark = new Float32Array(DEPTH * DEPTH), cell = WORLD_SIZE / DEPTH;
+  for (const [x, z, radius] of spots) {
+    const reach = radius + 1.7, to = (v: number) => (v / WORLD_SIZE + 0.5) * DEPTH - 0.5;
+    for (let j = Math.max(0, Math.ceil(to(z - reach))); j <= Math.min(DEPTH - 1, to(z + reach)); j++) {
+      for (let i = Math.max(0, Math.ceil(to(x - reach))); i <= Math.min(DEPTH - 1, to(x + reach)); i++) {
+        const away = Math.hypot((i + 0.5) * cell - WORLD_SIZE / 2 - x, (j + 0.5) * cell - WORLD_SIZE / 2 - z) - radius;
+        const k = Math.min(1, Math.max(0, 1 - away / 1.7));
+        dark[j * DEPTH + i] = Math.max(dark[j * DEPTH + i], k * k);
+      }
+    }
+  }
+  for (let i = 0; i < dark.length; i++) half[i * 4 + 2] = THREE.DataUtils.toHalfFloat(dark[i]);
+  tex.height.needsUpdate = true;
 }

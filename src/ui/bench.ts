@@ -1,5 +1,5 @@
 import { MAX_PARTS, canAssemble, omen, usesOf, type Assembly, type EffectKind } from '../craft/assemble';
-import type { Bag, Stack } from '../craft/bag';
+import { Bag, type Stack } from '../craft/bag';
 import type { Belt } from '../craft/belt';
 import { BRANCHES, PLANS, ROLE_INFO, discovery, formula, gather, insight, planOf, rolesOf, type DiscoveryId, type PlanId, type Role } from '../craft/plans';
 import { PROPERTIES, PROPERTY_LABELS, USES, type Matter, type Property, type Use } from '../craft/matter';
@@ -22,7 +22,7 @@ const EFFECT_TEXT: Record<EffectKind, string> = {
   resonance: 'Il vibre, et l’île répond : tu perçois chaque matière à travers le décor.',
   levitation: 'Ton poids s’efface. Autour de toi, les choses quittent le sol.',
 };
-const PAGES = { sac: 'Sac', atelier: 'Assembler', carnet: 'Carnet' } as const;
+const PAGES = { coffre: 'Coffre', sac: 'Sac', atelier: 'Assembler', carnet: 'Carnet' } as const;
 export type Page = keyof typeof PAGES;
 
 export interface BenchActions {
@@ -30,6 +30,12 @@ export interface BenchActions {
   drop(matter: Matter, all: boolean): void;
   hold(matter: Matter): void;
   eat(matter: Matter): void;
+  /** Libère les mains. */
+  release(): void;
+  /** Clé de l'objet tenu. */
+  holding(): string | null;
+  /** Du sac au coffre ouvert (`into`), ou l'inverse. */
+  stow(matter: Matter, n: number, into: boolean): void;
   /** Met à la ceinture, ou l'en retire. */
   strap(matter: Matter): void;
   close(): void;
@@ -73,6 +79,10 @@ export class Bench {
   private parts: Matter[] = [];
   private last: Assembly | null = null;
   private page: Page = 'sac';
+  /** Contenu du coffre ouvert. */
+  private chest: Bag | null = null;
+  /** Au coffre, un toucher déplace tout le tas. */
+  private heap = false;
   /** Objet dont on lit le détail, par sa clé. */
   private chosen: string | null = null;
   private sort: Property | null = null;
@@ -90,8 +100,9 @@ export class Bench {
     return !this.root.hidden;
   }
 
-  toggle(open: boolean, page: Page = 'sac'): void {
+  toggle(open: boolean, page: Page = 'sac', chest: Bag | null = null): void {
     this.root.hidden = !open;
+    this.chest = chest;
     if (open) {
       this.last = null;
       this.page = page;
@@ -112,6 +123,7 @@ export class Bench {
     const scroll = this.root.querySelector('.scroll')?.scrollTop ?? 0;
     const head = el('header'), tabs = el('nav');
     for (const page of Object.keys(PAGES) as Page[]) {
+      if (page === 'coffre' && !this.chest) continue;
       const total = BRANCHES.reduce((n, x) => n + x.items.length, 0);
       const b = button(page === 'carnet' ? `Carnet ${this.known.size}/${total}` : PAGES[page], () => {
         this.page = page;
@@ -129,6 +141,7 @@ export class Bench {
     const body = el('div', '', 'scroll');
     const foot: HTMLElement[] = [];
     if (this.page === 'carnet') body.append(...this.journal());
+    else if (this.page === 'coffre' && this.chest) body.append(...this.store(this.chest));
     else if (this.page === 'atelier') {
       this.root.replaceChildren(head, this.table(), body);
       if (this.last) body.append(this.outcome(this.last));
@@ -147,6 +160,34 @@ export class Bench {
     }
     this.root.replaceChildren(head, body, ...foot);
     body.scrollTop = scroll;
+  }
+
+  /** Coffre et sac l'un sous l'autre : toucher une chose la fait changer de côté. */
+  private store(chest: Bag): HTMLElement[] {
+    const row = (title: string, stacks: Stack[], into: boolean, none: string) => {
+      const list = el('div', '', 'grid');
+      if (!stacks.length) list.append(el('p', none, 'none'));
+      for (const { matter, count } of stacks) {
+        const tile = button('', () => this.after(() => this.actions.stow(matter, this.heap ? count : 1, into)), 'tile');
+        tile.append(this.picture(matter), el('span', matter.name));
+        if (count > 1) tile.append(el('b', String(count)));
+        tile.setAttribute('aria-label', `${into ? 'Mettre au coffre' : 'Reprendre'} : ${matter.name}`);
+        list.append(tile);
+      }
+      return [el('h3', title), list];
+    };
+    const mode = el('div', '', 'chips');
+    for (const heap of [false, true]) {
+      const b = button(heap ? 'Tout le tas' : 'Un par un', () => this.after(() => (this.heap = heap)));
+      b.setAttribute('aria-pressed', String(this.heap === heap));
+      mode.append(b);
+    }
+    const mine = sorted(this.bag.list()), theirs = sorted(chest.list());
+    mode.append(
+      button('Ranger les matières', () => this.after(() => mine.filter((s) => familyOf(s.matter) === 'matiere').forEach((s) => this.actions.stow(s.matter, s.count, true)))),
+      button('Tout reprendre', () => this.after(() => theirs.forEach((s) => this.actions.stow(s.matter, s.count, false)))),
+    );
+    return [mode, ...row('Dans le coffre', theirs, false, 'Vide.'), ...row('Dans ton sac', mine, true, 'Ton sac est vide.')];
   }
 
   /** Emplacements, présage et bouton d'assemblage : toujours visibles, le sac défile dessous. */
@@ -262,7 +303,7 @@ export class Bench {
     for (const k of PROPERTIES) props.append(meter(PROPERTY_LABELS[k], matter.props[k]));
 
     const act = el('div', '', 'actions');
-    act.append(button('Tenir', () => this.actions.hold(matter), 'main'));
+    act.append(this.actions.holding() === matter.key ? button('Libérer les mains', () => this.actions.release(), 'main') : button('Tenir', () => this.actions.hold(matter), 'main'));
     if (familyOf(matter) === 'vivre') act.append(button('Manger', () => this.after(() => this.actions.eat(matter))));
     act.append(
       button('Assembler', () => {
@@ -285,7 +326,10 @@ export class Bench {
 
   /** Arbre des découvertes : trouvé, pressenti, ou encore muet. */
   private journal(): HTMLElement[] {
-    const stacks = this.bag.list();
+    // Coffre ouvert : ce qu'il contient compte aussi.
+    const both = Bag.of(this.bag.list());
+    for (const s of this.chest?.list() ?? []) both.add(s.matter, s.count);
+    const stacks = both.list();
     return BRANCHES.map((branch) => {
       const box = el('section', '', 'branch');
       box.append(el('h3', branch.name));
@@ -301,6 +345,7 @@ export class Bench {
           if (plan.or) node.append(el('p', 'ou bien', 'or'), this.recipe(plan.or, stacks));
           const parts = gather(d.id as PlanId, stacks, usesOf);
           const again = button(parts ? 'Réunir les pièces' : 'Il manque une pièce', () => {
+            for (const p of new Set(parts)) this.actions.stow(p, parts!.filter((x) => x === p).length - this.bag.count(p.key), false);
             this.parts = parts!;
             this.page = 'atelier';
             this.last = null;
@@ -321,7 +366,7 @@ export class Bench {
     for (const f of formula(roles, stacks.map((s) => s.matter), usesOf)) {
       const row = el('li', `${f.count} ${f.name}`);
       const names = f.with.slice(0, 4).join(', ') + (f.with.length > 4 ? '…' : '');
-      row.append(el('span', names || 'rien dans ton sac', f.with.length ? '' : 'lack'));
+      row.append(el('span', names || 'rien sous la main', f.with.length ? '' : 'lack'));
       list.append(row);
     }
     return list;

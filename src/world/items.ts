@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { BASES, type BaseId, type Matter } from '../craft/matter';
 import { rng } from '../core/noise';
+import { DETAIL } from '../core/renderer';
 import { rockMaterial, sway, woodMaterial } from './materials';
 import { rockGeometry } from './rocks';
 import { heightAt, shoreZ } from './terrain';
@@ -347,6 +348,7 @@ export class Items {
       w.scale.set(size, size * 2.6, size);
       w.rotation.z = Math.PI / 2;
       w.position.set(x + 0.04, 0.045, 0);
+      return w;
     };
     const head = (x: number, sx: number, sy: number, sz: number) => {
       const h = add(pick('silex', 'cuivre', 'pierre', 'fer'));
@@ -360,8 +362,11 @@ export class Items {
         return true;
       case 'couteau':
         head(0.12, 1.3, 0.4, 0.45);
-        wrap(-0.05, 0.2);
-        wrap(0.0, 0.2);
+        for (const x of [-0.09, -0.05, -0.01]) {
+          const w = wrap(x, 0.09);
+          w.scale.y = 0.3;
+          w.position.y = 0.02;
+        }
         return true;
       case 'hache': {
         shaft(0.75);
@@ -608,7 +613,10 @@ export class Items {
       p.object.visible = far < (p.afloat ? 70 : SIGHT);
       if (far > SHADED !== p.dim) {
         p.dim = !p.dim;
-        p.object.traverse((o) => (o.castShadow = !p.dim));
+        p.object.traverse((o) => {
+          o.castShadow = !p.dim;
+          o.layers.set(p.dim ? DETAIL : 0);
+        });
       }
       if (!p.object.visible) continue;
       p.grow = Math.min(1, p.grow + dt * 0.7);

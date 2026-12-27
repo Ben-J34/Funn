@@ -51,9 +51,10 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
   padding: 10px 16px; border-radius: 6px; background: var(--panel); opacity: 0; transition: opacity 0.3s; pointer-events: none;
 }
 #toast.on { opacity: 1; }
-#bag { position: fixed; left: 50%; bottom: calc(78px + var(--safe-b)); transform: translateX(-50%); display: flex; gap: 14px; font-size: 14px; text-shadow: 0 1px 3px #000a; pointer-events: none; white-space: nowrap; }
+#bag { position: fixed; left: 50%; bottom: calc(110px + var(--safe-b)); transform: translateX(-50%); display: flex; gap: 14px; font-size: 14px; text-shadow: 0 1px 3px #000a; pointer-events: none; white-space: nowrap; }
 #bag { opacity: 0; transition: opacity 0.4s; }
 #bag.on { opacity: 1; }
+#release { position: fixed; left: 50%; bottom: calc(72px + var(--safe-b)); transform: translateX(-50%); min-height: 30px; padding: 3px 12px; font-size: 13px; white-space: nowrap; background: rgb(24 30 34 / 0.62); }
 #belt { position: fixed; left: 50%; bottom: calc(12px + var(--safe-b)); transform: translateX(-50%); display: flex; gap: 5px; }
 #belt button { height: 54px; }
 #open-bench { white-space: nowrap; }
@@ -86,6 +87,7 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
   #belt button { height: 46px; min-height: 46px; }
   .slot { width: 46px; }
   #open-bench { padding: 0 12px; }
+  #release { bottom: calc(56px + var(--safe-b)); min-height: 34px; padding: 3px 14px; }
   #bag { left: auto; transform: none; right: calc(14px + var(--safe-r)); top: calc(10px + var(--safe-t)); bottom: auto; gap: 10px; font-size: 12px; }
 }
 @media (pointer: coarse) and (orientation: portrait) {
@@ -151,6 +153,7 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
 .recipe span { color: var(--dim); }
 .recipe .lack { color: var(--ember); }
 .node .or { font-style: italic; }
+.hint { margin: 10px 0 0; font-size: 13px; color: var(--dim); }
 .branch { margin-top: 10px; }
 .node { position: relative; margin-left: 6px; padding: 0 0 14px 20px; border-left: 1px solid var(--line); }
 .node:last-child { border-color: transparent; }

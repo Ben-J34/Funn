@@ -25,9 +25,10 @@ export interface Quality {
   terrainSegments: number;
   boulderDetail: number;
   treeDetail: number;
-  /** Galets et touffes d'herbe par mètre carré où ils poussent, et distance où ils disparaissent. */
+  /** Galets, touffes d'herbe et buissons par mètre carré où ils poussent, et distance où ils disparaissent. */
   pebbles: number;
   grass: number;
+  shrubs: number;
   detailRange: number;
   /** Au-delà, le sol et les rochers passent à une version allégée ; le double, à la plus simple. */
   lodRange: number;
@@ -60,9 +61,10 @@ const QUALITIES: Record<QualityName, Quality> = {
     treeDetail: 1,
     pebbles: 2.6,
     grass: 13,
+    shrubs: 0.42,
     detailRange: 58,
     lodRange: 34,
-    shadowEvery: 1,
+    shadowEvery: 2,
     particles: 220,
     rain: 5200,
     skyStep: 0.012,
@@ -84,7 +86,8 @@ const QUALITIES: Record<QualityName, Quality> = {
     boulderDetail: 9,
     treeDetail: 0.45,
     pebbles: 1.3,
-    grass: 3,
+    grass: 3.4,
+    shrubs: 0.2,
     detailRange: 34,
     lodRange: 20,
     shadowEvery: 2,

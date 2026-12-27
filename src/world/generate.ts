@@ -1,5 +1,5 @@
 import { fbm, noise, ridged, smoothstep } from '../core/noise';
-import { WORLD_SIZE, heightAt } from './terrain';
+import { WORLD_SIZE, heightAt, meadow } from './terrain';
 
 /**
  * Tout ce que l'île calcule de lourd au démarrage, en fonctions pures : ni Three.js ni page web.
@@ -10,7 +10,7 @@ export type Job =
   | { kind: 'noise'; size: number }
   /** RGBA. Normale puis relief. */
   | { kind: 'rock' | 'sand'; size: number }
-  /** Altitudes au centre des texels. */
+  /** Altitude et densité d'herbe au centre des texels, deux nombres par texel. */
   | { kind: 'depth'; size: number }
   /** Altitudes aux sommets d'une grille de `size` mailles de côté. */
   | { kind: 'ground'; size: number };
@@ -81,13 +81,24 @@ function survey(points: number, at: (i: number) => number): Float32Array {
   return h;
 }
 
+function relief(size: number): Float32Array {
+  const out = new Float32Array(size * size * 2), at = (i: number) => ((i + 0.5) / size - 0.5) * WORLD_SIZE;
+  for (let j = 0, k = 0; j < size; j++) {
+    for (let i = 0; i < size; i++, k += 2) {
+      out[k] = heightAt(at(i), at(j));
+      out[k + 1] = meadow(at(i), at(j), out[k]);
+    }
+  }
+  return out;
+}
+
 export function generate(job: Job): Uint8Array | Float32Array {
   const { size } = job;
   switch (job.kind) {
     case 'noise': return noiseMap(size);
     case 'rock': return reliefMap(size, 9, rockHeight);
     case 'sand': return reliefMap(size, 7, sandHeight);
-    case 'depth': return survey(size, (i) => ((i + 0.5) / size - 0.5) * WORLD_SIZE);
+    case 'depth': return relief(size);
     case 'ground': return survey(size + 1, (i) => (i / size - 0.5) * WORLD_SIZE);
   }
 }

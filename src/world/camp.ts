@@ -1,7 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { rng } from '../core/noise';
+import { Bag, type Stack } from '../craft/bag';
 import type { BaseId, Matter } from '../craft/matter';
-import { kindOf, placeFor, shelterState, slotOf, type ShelterKind, type ShelterState } from '../craft/shelter';
+import { kindOf, placeFor, shelterState, slotOf, type Part, type ShelterKind, type ShelterState, type Slot } from '../craft/shelter';
 import { daub, lattice, type Items } from './items';
 import { heightAt } from './terrain';
 import type { Bare } from './zones';
@@ -12,7 +14,11 @@ export interface Structure {
   z: number;
   yaw: number;
   /** Pièces ajoutées sur place, dans l'ordre. */
-  parts?: Matter[];
+  parts?: Part[];
+  /** Porte ouverte. */
+  ajar?: boolean;
+  /** Contenu d'un coffre. */
+  stash?: Bag;
   /** Hauteur où un toit s'appuie au rocher. */
   high?: number;
 }
@@ -24,6 +30,11 @@ const RIDGE = 2.75;
 const SHOULDER = 0.34;
 
 const FOOT = 0.55;
+
+/** Demi-largeur du passage, dans la façade d'une cabane. */
+const GAP = 0.52;
+/** Place que prend un coffre. */
+const CHEST = 0.42;
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -39,24 +50,30 @@ export class Camp {
   readonly group = new THREE.Group();
   readonly built: Structure[] = [];
   private readonly bodies = new Map<Structure, THREE.Group>();
+  /** Battants et couvercles : ce qui pivote, son angle ouvert, et sur quel axe. */
+  private readonly hinges = new Map<Structure, { leaf: THREE.Object3D; wide: number; axis: 'x' | 'y' }>();
 
   /** `clear` reçoit le sol occupé, à chaque changement. */
   constructor(private readonly items: Items, private readonly clear: (ground: Bare[]) => void) {}
 
   place(s: Structure): void {
+    // Anciennes sauvegardes : les pièces étaient des matières nues, les murs dans l'ordre des côtés.
+    let wall = 0;
+    s.parts = (s.parts as (Part | Matter)[] | undefined)?.map((p) => ('matter' in p ? p : { matter: p, ...(slotOf(p) === 'mur' && { side: wall++ }) }));
+    if (s.matter.plan === 'coffre') s.stash = Bag.of((s.stash as unknown as Stack[] | undefined) ?? []);
     this.built.push(s);
     this.raise(s);
     this.settle();
   }
 
   private settle(): void {
-    this.clear(this.built.map((s) => ({ x: s.x, z: s.z, radius: kindOf(s.matter) ? 1.75 : 0.75 })));
+    this.clear(this.built.map((s) => ({ x: s.x, z: s.z, radius: kindOf(s.matter) ? 1.75 : 0.7 })));
   }
 
   /** (Re)construit l'image d'un ouvrage. */
   private raise(s: Structure): void {
     this.fell(s);
-    const o = kindOf(s.matter) ? this.shelter(s) : this.hearth(s.matter);
+    const o = kindOf(s.matter) ? this.shelter(s) : s.stash ? this.chest(s) : this.hearth(s.matter);
     o.position.set(s.x, heightAt(s.x, s.z), s.z);
     o.rotation.y = s.yaw;
     o.traverse((c) => (c.castShadow = c.receiveShadow = true));
@@ -71,6 +88,7 @@ export class Camp {
     // Les matériaux sont partagés avec les objets ; seules les géométries bâties ici s'effacent.
     o.traverse((c) => c.userData.own && (c as THREE.Mesh).geometry.dispose());
     this.bodies.delete(s);
+    this.hinges.delete(s);
   }
 
   hearthNear(x: number, z: number, reach: number): Structure | null {
@@ -87,8 +105,68 @@ export class Camp {
     return best;
   }
 
+  /** Coffre à portée, devant soi ; sans direction, le plus proche. */
+  chestNear(eye: THREE.Vector3, reach: number, forward?: THREE.Vector3): Structure | null {
+    return this.built.find((s) => {
+      const x = s.x - eye.x, z = s.z - eye.z, d = Math.hypot(x, z);
+      return !!s.stash && d < reach && (!forward || (x * forward.x + z * forward.z) / (d * Math.hypot(forward.x, forward.z) || 1) > 0.6);
+    }) ?? null;
+  }
+
+  /** Cabane dont on regarde la porte, de dedans ou de dehors. */
+  doorNear(eye: THREE.Vector3, forward: THREE.Vector3): Structure | null {
+    const s = this.shelterNear(eye.x, eye.z, 4);
+    if (!s?.parts?.some((p) => p.matter.plan === 'porte')) return null;
+    const [x, z] = this.local(s, eye.x - s.x, eye.z - s.z), [fx, fz] = this.local(s, forward.x, forward.z);
+    const dx = -x, dz = SIZE.cabane[1] - z, d = Math.hypot(dx, dz);
+    return d < 2.2 && (d < 0.6 || (dx * fx + dz * fz) / (d * Math.hypot(fx, fz) || 1) > 0.6) ? s : null;
+  }
+
+  /** Direction du monde dans le repère de l'ouvrage. */
+  private local(s: Structure, x: number, z: number): [number, number] {
+    const c = Math.cos(s.yaw), n = Math.sin(s.yaw);
+    return [x * c - z * n, x * n + z * c];
+  }
+
+  /** Côté vers lequel on regarde : rang d'un mur, ou -1 pour l'entrée. */
+  faced(s: Structure, eye: THREE.Vector3, forward: THREE.Vector3): number {
+    const kind = kindOf(s.matter)!, [w, d] = SIZE[kind], walls = sides(kind);
+    const [x, z] = this.local(s, eye.x - s.x, eye.z - s.z), [fx, fz] = this.local(s, forward.x, forward.z);
+    let best = -1, least = Infinity;
+    const all: [THREE.Vector2, THREE.Vector2][] = [...walls, [new THREE.Vector2(-w, d), new THREE.Vector2(w, d)]];
+    all.forEach(([a, b], i) => {
+      const ex = b.x - a.x, ez = b.y - a.y, det = fx * ez - fz * ex;
+      if (Math.abs(det) < 1e-6) return;
+      const t = ((a.x - x) * ez - (a.y - z) * ex) / det, u = ((a.x - x) * fz - (a.y - z) * fx) / det;
+      if (t > 0 && u > -0.05 && u < 1.05 && t < least) [best, least] = [i < walls.length ? i : -1, t];
+    });
+    return best;
+  }
+
+  /** Pièce que l'on regarde, à défaut la dernière posée ; -1 s'il ne reste que l'ouvrage. */
+  aimed(s: Structure, eye: THREE.Vector3, forward: THREE.Vector3): number {
+    const parts = s.parts ?? [], pitch = forward.y / Math.hypot(forward.x, forward.y, forward.z);
+    const slot = (k: Slot) => parts.findIndex((p) => slotOf(p.matter) === k);
+    const side = this.faced(s, eye, forward);
+    const hit = pitch > 0.32 ? slot('toit') : pitch < -0.62 ? slot('litiere') : side < 0 ? slot('porte') : parts.findIndex((p) => p.side === side);
+    return hit >= 0 ? hit : parts.length - 1;
+  }
+
+  /** Ouvre ou ferme une porte. */
+  swing(s: Structure): void {
+    s.ajar = !s.ajar;
+  }
+
+  /** `open` : coffre dont on regarde le contenu. */
+  update(dt: number, open: Structure | null): void {
+    for (const [s, { leaf, wide, axis }] of this.hinges) {
+      const to = (s.stash ? s === open : s.ajar) ? wide : 0, from = leaf.rotation[axis];
+      if (Math.abs(to - from) > 1e-3) leaf.rotation[axis] = to + (from - to) * Math.exp(-dt * 6);
+    }
+  }
+
   state(s: Structure): ShelterState {
-    return shelterState(s.matter, s.parts ?? []);
+    return shelterState(s.matter, s.parts ?? [], s.ajar);
   }
 
   /** Sous un toit, à (x, z) : l'état de cet abri, sinon null. */
@@ -98,22 +176,22 @@ export class Camp {
   }
 
   /** Ajoute une pièce ; rend celle qu'elle remplace. */
-  fit(s: Structure, m: Matter): Matter | null {
-    const parts = (s.parts ??= []), at = placeFor(s.matter, parts, m);
-    if (at === null) return null;
-    const old = at < 0 ? null : parts[at];
-    if (at < 0) parts.push(m);
-    else parts[at] = m;
+  fit(s: Structure, m: Matter, faced?: number): Matter | null {
+    const parts = (s.parts ??= []), at = placeFor(s.matter, parts, m, faced);
+    if (!at) return null;
+    const part: Part = { matter: m, ...(at.side !== undefined && { side: at.side }) }, old = parts[at.index];
+    if (old) parts[at.index] = part;
+    else parts.push(part);
     this.raise(s);
-    return old;
+    return old?.matter ?? null;
   }
 
-  /** Défait la dernière pièce, puis l'ouvrage lui-même ; rend ce qui a été repris. */
-  undo(s: Structure): Matter {
-    const last = s.parts?.pop();
-    if (last) {
+  /** Reprend la pièce de rang `index`, ou l'ouvrage lui-même s'il est nu ; rend ce qui a été repris. */
+  undo(s: Structure, index: number): Matter {
+    const [part] = s.parts?.splice(index, 1) ?? [];
+    if (part) {
       this.raise(s);
-      return last;
+      return part.matter;
     }
     this.fell(s);
     this.built.splice(this.built.indexOf(s), 1);
@@ -125,13 +203,25 @@ export class Camp {
   block(p: THREE.Vector3): void {
     for (const s of this.built) {
       const kind = kindOf(s.matter), dx = p.x - s.x, dz = p.z - s.z;
+      if (s.stash) {
+        const away = Math.hypot(dx, dz), room = CHEST + SHOULDER * 0.6;
+        if (away < room && away > 1e-4) [p.x, p.z] = [s.x + (dx / away) * room, s.z + (dz / away) * room];
+      }
       if (!kind || Math.abs(dx) > 3 || Math.abs(dz) > 3) continue;
-      const c = Math.cos(s.yaw), n = Math.sin(s.yaw), walls = (s.parts ?? []).filter((m) => slotOf(m) === 'mur').length;
-      const at = new THREE.Vector2(dx * c - dz * n, dx * n + dz * c);
-      for (const [a, b] of sides(kind).slice(0, walls)) {
+      const c = Math.cos(s.yaw), n = Math.sin(s.yaw), places = sides(kind), [w, d] = SIZE[kind];
+      const at = new THREE.Vector2(...this.local(s, dx, dz)), fences: [THREE.Vector2, THREE.Vector2][] = [];
+      for (const p of s.parts ?? []) {
+        if (p.side !== undefined) fences.push(places[p.side]);
+        else if (p.matter.plan === 'porte') {
+          // Porte fermée, la façade est d'un seul tenant.
+          const row = s.ajar ? [[-w, -GAP], [GAP, w]] : [[-w, w]];
+          for (const [a, b] of row) fences.push([new THREE.Vector2(a, d), new THREE.Vector2(b, d)]);
+        }
+      }
+      for (const [a, b] of fences) {
         const ab = b.clone().sub(a), t = Math.min(1, Math.max(0, at.clone().sub(a).dot(ab) / ab.lengthSq()));
-        const off = at.clone().sub(a.clone().addScaledVector(ab, t)), d = off.length();
-        if (d < SHOULDER && d > 1e-4) at.addScaledVector(off, (SHOULDER - d) / d);
+        const off = at.clone().sub(a.clone().addScaledVector(ab, t)), gap = off.length();
+        if (gap < SHOULDER && gap > 1e-4) at.addScaledVector(off, (SHOULDER - gap) / gap);
       }
       p.x = s.x + at.x * c + at.y * n;
       p.z = s.z - at.x * n + at.y * c;
@@ -156,6 +246,43 @@ export class Camp {
     return g;
   }
 
+  /** Panier rectangulaire à couvercle, doublé de sa nappe. */
+  private chest(s: Structure): THREE.Group {
+    const g = new THREE.Group(), [w, d, h] = [0.42, 0.27, 0.42], lid = new THREE.Group();
+    const faces = [0, 1, 2, 3].map((i) => lattice(i % 2 ? d * 2 : w * 2, h, i % 2 ? 6 : 8, 9, 0.012).translate(0, 0, i % 2 ? w : d).rotateY((i * Math.PI) / 2));
+    g.add(this.own(mergeGeometries(faces), 'bois'));
+    const lining = this.pick(s.matter, ['toile', 'peau', 'fougere']);
+    g.add(this.own(new THREE.BoxGeometry(w * 1.92, h * 0.94, d * 1.9).translate(0, h * 0.47, 0), lining));
+    lid.position.set(0, h + 0.015, -d);
+    lid.add(this.own(lattice(w * 2.06, d * 2.06, 8, 7, 0.012).rotateX(Math.PI / 2), 'bois'));
+    lid.add(this.own(new THREE.BoxGeometry(w * 2, 0.012, d * 2).translate(0, -0.012, d), lining));
+    g.add(lid);
+    this.hinges.set(s, { leaf: lid, wide: -1.75, axis: 'x' });
+    return g;
+  }
+
+  /** Façade d'une cabane : deux pans fixes, et un battant qui pivote vers l'extérieur. */
+  private front(s: Structure, m: Matter, w: number, d: number, h: number): THREE.Group {
+    const g = new THREE.Group(), side = w - GAP - 0.04, leaf = new THREE.Group();
+    const fixed = [-1, 1].flatMap((k) => [
+      lattice(side, h + FOOT, 5, 21, 0.018).translate(k * (GAP + 0.04 + side / 2), -FOOT, d),
+      new THREE.CylinderGeometry(0.036, 0.042, h + FOOT, 7).translate(k * (GAP + 0.03), (h - FOOT) / 2, d),
+    ]);
+    g.add(this.own(mergeGeometries(fixed), 'bois'));
+    const lining = this.pick(m, ['toile', 'peau', 'fougere']);
+    g.add(this.own(mergeGeometries([-1, 1].map((k) => new THREE.BoxGeometry(side, h + FOOT - 0.05, 0.014).translate(k * (GAP + 0.04 + side / 2), (h - FOOT) / 2, d - 0.045))), lining));
+    const tall = h - 0.12, wide = GAP * 2 - 0.04;
+    const frame = [0.03, wide - 0.03].map((x) => new THREE.CylinderGeometry(0.026, 0.03, tall, 7).translate(x, tall / 2, 0));
+    const bars = [0.12, 0.5, 0.88].map((t) => new THREE.CylinderGeometry(0.02, 0.02, wide, 6).rotateZ(Math.PI / 2).translate(wide / 2, tall * t, 0.03));
+    leaf.position.set(-GAP + 0.02, 0.06, d);
+    leaf.add(this.own(mergeGeometries([lattice(wide - 0.05, tall, 7, 24, 0.014).translate(wide / 2, 0, 0), ...frame, ...bars]), 'bois'));
+    leaf.add(this.own(new THREE.BoxGeometry(wide - 0.06, tall - 0.06, 0.014).translate(wide / 2, tall / 2, -0.04), lining));
+    leaf.rotation.y = s.ajar ? -1.9 : 0;
+    g.add(leaf);
+    this.hinges.set(s, { leaf, wide: -1.9, axis: 'y' });
+    return g;
+  }
+
   private own(geometry: THREE.BufferGeometry, look: BaseId): THREE.Mesh {
     const mesh = new THREE.Mesh(geometry, this.items.looks[look].mat);
     mesh.userData.own = true;
@@ -165,7 +292,7 @@ export class Camp {
   private shelter(s: Structure): THREE.Group {
     const g = new THREE.Group(), kind = kindOf(s.matter)!, parts = s.parts ?? [];
     const [w, d, h] = SIZE[kind], high = s.high ?? 2.05;
-    const roof = parts.find((m) => slotOf(m) === 'toit') ?? (kind === 'cabane' ? null : s.matter);
+    const roof = parts.find((p) => slotOf(p.matter) === 'toit')?.matter ?? (kind === 'cabane' ? null : s.matter);
     const poles: THREE.BufferGeometry[] = [];
     const pole = (a: THREE.Vector3, b: THREE.Vector3, r: number) => {
       const along = b.clone().sub(a);
@@ -211,17 +338,19 @@ export class Camp {
     }
     g.add(this.own(mergeGeometries(poles), 'bois'));
 
-    const walls = parts.filter((m) => slotOf(m) === 'mur'), places = sides(kind);
-    walls.forEach((m, i) => {
-      const [a, b] = places[i], long = a.distanceTo(b) - 0.1, panel = new THREE.Group();
+    const places = sides(kind);
+    for (const { matter: m, side } of parts) {
+      if (m.plan === 'porte') g.add(this.front(s, m, w, d, h));
+      if (side === undefined) continue;
+      const [a, b] = places[side], long = a.distanceTo(b) - 0.1, panel = new THREE.Group();
       // Le pied s'enfonce assez pour suivre un sol en pente.
       panel.position.set((a.x + b.x) / 2, -FOOT, (a.y + b.y) / 2);
       panel.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
       panel.add(this.own(lattice(long, h + FOOT, 8, 21, 0.02), 'bois'));
       if (m.plan === 'mur') panel.add(this.own(daub(long, h + FOOT), 'argile'));
       g.add(panel);
-    });
-    const bed = parts.find((m) => m.plan === 'litiere');
+    }
+    const bed = parts.find((p) => p.matter.plan === 'litiere')?.matter;
     if (bed || kind === 'tente') {
       const thick = bed ? 0.17 : 0.09, look = this.pick(bed ?? s.matter, ['fougere', 'peau', 'toile']);
       const pad = new THREE.SphereGeometry(1, 24, 9).scale(0.98, thick, 0.5).translate(0, 0.02, kind === 'tente' ? -0.45 : -d + 0.62);
@@ -260,6 +389,32 @@ export class Camp {
     }
     if (roof.plan === 'toitetanche') {
       for (const [t, lift, seed] of [[0.03, 0.12, 4], [0.5, 0.12, 4], [0.96, 0.08, 2]]) layer(t - 0.03, t + 0.03, lift, 1.03, seed, 'resine');
+    }
+    if (look === 'fougere') {
+      // Chaume : des brins par rangs, chacun d'une teinte, qui débordent du rang du dessous.
+      const rand = rng(Math.round(wide * 97)), ROWS = 9, ACROSS = Math.round(wide * 34), thick = roof.plan === 'toit' || roof.plan === 'abri' ? 0.03 : 0.13;
+      const pos: number[] = [], uvs: number[] = [], index: number[] = [];
+      for (let r = 0; r < ROWS; r++) {
+        for (let i = 0; i < ACROSS; i++) {
+          const t0 = (r + rand() * 0.7) / ROWS - 0.05, t1 = Math.min(1.09, t0 + (1.5 + rand() * 0.7) / ROWS), u = ((i + rand()) / ACROSS - 0.5) * wide * 1.03;
+          const slant = (rand() - 0.5) * 0.12, half = 0.012 + rand() * 0.016, base = pos.length / 3, tone = [rand() * 4, rand() * 4];
+          for (const [t, k, lift] of [[t0, 0.6, 0.015], [(t0 + t1) / 2, 1, 0.045], [t1, 0.25, 0.02 + rand() * 0.05]]) {
+            const drop = -Math.sin(Math.min(1, Math.max(0, t)) * Math.PI) * 0.09;
+            const mid = a.clone().addScaledVector(down, t).addScaledVector(across, u + slant * (t - t0) * 4).addScaledVector(up, thick + lift + drop);
+            for (const e of [-1, 1]) {
+              pos.push(...mid.clone().addScaledVector(across, e * half * k).toArray());
+              uvs.push(tone[0], tone[1]);
+            }
+          }
+          for (const q of [0, 2]) index.push(base + q, base + q + 1, base + q + 2, base + q + 1, base + q + 3, base + q + 2);
+        }
+      }
+      const straw = new THREE.BufferGeometry();
+      straw.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      straw.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      straw.setIndex(index);
+      straw.computeVertexNormals();
+      g.add(this.own(straw, 'fougere'));
     }
     // Lattes qui plaquent la couverture.
     const slats = [0.3, 0.75].map((t) => {

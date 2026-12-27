@@ -13,7 +13,7 @@ export const FAMILY_LABELS: Record<Family, string> = {
 
 /** Ce qui sert tenu en main, du plus recherché au plus simple. */
 const TOOLS: PlanId[] = ['hache', 'lance', 'couteau', 'canne', 'masse', 'torche', 'eclat'];
-const CAMP: PlanId[] = ['flotteur', 'voile', 'claie', 'torchis', 'mur', 'litiere'];
+const CAMP: PlanId[] = ['flotteur', 'voile', 'claie', 'torchis', 'mur', 'litiere', 'porte'];
 
 export const isTool = (m: Matter): boolean => !!m.plan && TOOLS.includes(m.plan);
 

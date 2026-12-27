@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, float, positionGeometry, positionLocal, sin, texture, time, uniform, uv, vec3 } from 'three/tsl';
 import type { Quality } from '../core/quality';
+import { DETAIL } from '../core/renderer';
 import { daylight } from './sky';
 import { sway, windForce } from './materials';
 import { heightAt, shoreZ } from './terrain';
@@ -88,6 +89,7 @@ export function createTrees(q: Quality, { Tree }: Awaited<ReturnType<typeof load
       m.positionNode = sway((attribute('uv', 'vec2') as N).y.mul(0.5).add(0.5), 0.45, float(spot.seed % 7)).add(bend);
       const leaves = new THREE.Mesh(tree.leavesMesh.geometry, m);
       leaves.castShadow = leaves.receiveShadow = true;
+      leaves.layers.set(DETAIL);
       holder.add(leaves);
     }
     holder.position.set(spot.x, heightAt(spot.x, spot.z) - 0.15, spot.z);

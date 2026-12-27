@@ -15,6 +15,9 @@ export interface View {
   adapt(fps: number): void;
 }
 
+/** Calque de ce que l'occlusion ambiante ignore : herbe, feuilles, menus objets. Elle les redessinerait pour rien. */
+export const DETAIL = 1;
+
 /** Sous ce débit pendant trois secondes, on réduit la résolution, jamais en dessous du minimum. */
 const COMFORT_FPS = 45;
 const MIN_PIXEL_RATIO = 0.7;
@@ -62,6 +65,9 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
         pre.transparent = false;
         pre.setResolutionScale(0.5);
         pre.setMRT(mrt({ output: normalView }));
+        // Une seule matière pour tous, sans texture ni éclairage : seules la forme et la normale comptent.
+        pre.overrideMaterial = new THREE.MeshNormalNodeMaterial({ side: THREE.DoubleSide });
+        pre.setLayers(new THREE.Layers());
         const shade: N = ao(pre.getTextureNode('depth'), pre.getTextureNode(), camera);
         shade.radius.value = 0.7;
         shade.scale.value = 1.25;

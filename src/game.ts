@@ -132,6 +132,8 @@ export class Game {
   private torchLeft = TORCH_SECONDS;
   private gainTimer = 0;
   private held: Matter | null = null;
+  /** Mains vides par choix : ramasser ne les remplit plus. */
+  private free = false;
   private readonly hand: Hand;
   private readonly belt = new Belt();
   private readonly beltBar: BeltBar;
@@ -148,7 +150,6 @@ export class Game {
   private readonly climate: Climate;
   private readonly sound: Sound;
   private sky = { night: false, clouds: false };
-  /** À l'abri de la pluie. */
   /** Abri où l'on se tient, s'il a un toit. */
   private shelter: ShelterState | null = null;
   get sheltered(): boolean {
@@ -161,7 +162,7 @@ export class Game {
     this.bag = Bag.restore(read(SAVE_KEY));
     this.restoreState();
     this.bag.onChange = () => this.syncBag();
-    this.beltBar = new BeltBar(this.bag, this.belt, world.thumbs, (i) => this.draw(i));
+    this.beltBar = new BeltBar(this.bag, this.belt, world.thumbs, (i) => this.draw(i), () => this.letGo());
     this.bench = new Bench(this.bag, this.belt, this.known, world.thumbs, {
       assemble: (parts) => this.assemble(parts),
       drop: (matter, all) => this.drop(matter, all ? this.bag.count(matter.key) : 1),
@@ -175,6 +176,12 @@ export class Game {
         this.hold(matter);
         this.toggleBench(false);
       },
+      release: () => {
+        this.letGo();
+        this.toggleBench(false);
+      },
+      holding: () => this.held?.key ?? null,
+      stow: (matter, n, into) => this.stow(matter, n, into),
       close: () => this.toggleBench(false),
     });
     this.syncBag();
@@ -201,6 +208,8 @@ export class Game {
         this.use();
       } else if (e.code === 'KeyR' && !this.bench.open) {
         this.cycle(1);
+      } else if (e.code === 'KeyX' && !this.bench.open && this.held) {
+        this.letGo();
       } else if (e.code === 'KeyG' && !this.bench.open && this.held) {
         this.drop(this.held, 1);
       } else if (/^Digit[1-5]$/.test(e.code) && !this.bench.open) {
@@ -219,9 +228,29 @@ export class Game {
     this.player.setActive(true);
   }
 
+  /** Coffre ouvert, dont le contenu s'affiche à côté du sac. */
+  private chest: Structure | null = null;
+
+  /** Fait passer des choses du sac au coffre ouvert, ou l'inverse. */
+  private stow(matter: Matter, n: number, into: boolean): void {
+    const stash = this.chest?.stash;
+    if (!stash) return;
+    const from = into ? this.bag : stash, all = Array<Matter>(Math.max(0, Math.min(n, from.count(matter.key)))).fill(matter);
+    if (!all.length || !from.take(all)) return;
+    if (into) stash.add(matter, all.length);
+    else this.receive(matter, all.length);
+    this.saveState();
+  }
+
+  private letGo(): void {
+    this.hold(null);
+    this.free = true;
+  }
+
   toggleBench(open: boolean, page?: Page): void {
     if (open === this.bench.open) return;
-    this.bench.toggle(open, page);
+    if (!open) this.chest = null;
+    this.bench.toggle(open, page, this.chest?.stash ?? null);
     this.player.setActive(!open);
     document.getElementById('belt')!.hidden = open;
     document.getElementById('bag')!.hidden = open;
@@ -240,7 +269,7 @@ export class Game {
     camera.getWorldDirection(this.forward);
     const free = this.started && !this.bench.open;
     this.target = free ? this.items.target(this.eye, this.forward) : null;
-    const reach = this.target ? `Ramasser : ${this.target.matter.name}` : free ? (this.raftStep() ?? this.searchStep()?.label ?? this.bedStep()) : null;
+    const reach = this.target ? `Ramasser : ${this.target.matter.name}` : free ? (this.raftStep() ?? this.searchStep()?.label ?? this.homeStep()?.label ?? this.bedStep()) : null;
     this.pickButton.hidden = !reach;
     if (reach) label(this.pickButton, 'E', reach);
     this.gesture = free ? this.findGesture() : null;
@@ -249,6 +278,7 @@ export class Game {
 
     for (let i = this.soon.length - 1; i >= 0; i--) if ((this.soon[i].left -= dt) <= 0) this.soon.splice(i, 1)[0].run();
     if (!this.player.aboard && !this.player.perched) this.camp.block(this.player.position);
+    this.camp.update(dt, this.chest);
     this.walk(dt);
     this.hand.update(dt, now, this.gait, this.forward);
     settleTrees(dt);
@@ -452,6 +482,23 @@ export class Game {
     this.discover('peche');
   }
 
+  /** Coffre ou porte devant soi. */
+  private homeStep(): { label: string; run: () => void } | null {
+    if (this.player.aboard || this.player.perched) return null;
+    const chest = this.camp.chestNear(this.eye, 2.1, this.forward);
+    if (chest) return { label: 'Ouvrir le coffre', run: () => {
+      this.chest = chest;
+      this.sound.play('fouiller');
+      this.toggleBench(true, 'coffre');
+    } };
+    const door = this.camp.doorNear(this.eye, this.forward);
+    return door && { label: door.ajar ? 'Fermer la porte' : 'Ouvrir la porte', run: () => {
+      this.camp.swing(door);
+      this.sound.play('batir');
+      this.saveState();
+    } };
+  }
+
   private bedStep(): string | null {
     const p = this.player.position;
     return this.camp.roofOver(p.x, p.z, 2.4) ? 'Dormir' : null;
@@ -519,13 +566,15 @@ export class Game {
       this.target = null;
       if (!this.hand.busy) this.hand.play('prendre');
       this.gain(matter);
-      if (!this.held) this.hold(matter);
+      if (!this.held && !this.free) this.hold(matter);
       return;
     }
     const step = this.raftStep();
     if (!step) {
       const found = this.searchStep();
-      return found ? this.search(found.id) : this.sleep();
+      if (found) return this.search(found.id);
+      const home = this.homeStep();
+      return home ? home.run() : this.sleep();
     }
     if (step === 'Monter à bord') {
       this.player.climb(LADDER.top, deckAt);
@@ -547,6 +596,7 @@ export class Game {
     if (this.lit) this.effects.unglow(this.lit);
     this.lit = null;
     this.held = matter;
+    if (matter) this.free = false;
     if (matter) this.belt.place(matter.key, (k) => this.isToolKey(k));
     this.beltBar.show(matter);
     const o = this.hand.hold(matter, this.items);
@@ -566,15 +616,18 @@ export class Game {
   /** Objet suivant de la ceinture, en passant par les mains vides. */
   private cycle(step: number): void {
     const key = this.belt.next(this.held?.key ?? null, step);
-    this.hold(this.bag.list().find((s) => s.matter.key === key)?.matter ?? null);
+    const next = this.bag.list().find((s) => s.matter.key === key)?.matter;
+    if (next) this.hold(next);
+    else this.letGo();
   }
 
   /** Prend l'objet d'une place de la ceinture ; s'il est déjà en main, le range. */
   private draw(slot: number): void {
     const key = this.belt.slots[slot], s = key && this.bag.list().find((x) => x.matter.key === key);
     if (!s) return this.toggleBench(true);
-    this.hold(key === this.held?.key ? null : s.matter);
-    if (this.held) this.announce(this.held.name);
+    if (key === this.held?.key) return this.letGo();
+    this.hold(s.matter);
+    this.announce(s.matter.name);
   }
 
   private use(): void {
@@ -594,7 +647,7 @@ export class Game {
     if (this.animals.within(this.eye, this.forward, 2.6)) return best((m) => bite(m) * (m.plan === 'lance' ? 2 : 1));
     if (treeAt(this.eye, this.forward) >= 0) return best((m) => bite(m) * (m.plan === 'hache' ? 2 : 1));
     const home = this.camp.shelterNear(this.eye.x, this.eye.z, 2.8);
-    const fit = home && best((m) => (placeFor(home.matter, home.parts ?? [], m) !== null ? 1 : 0));
+    const fit = home && best((m) => (placeFor(home.matter, home.parts ?? [], m) ? 1 : 0));
     if (fit) return fit;
     if (this.effects.fireNear(this.eye, 2.6)) return best((m) => (familyOf(m) === 'vivre' && cook(m) ? usesOf(m).nourrir : 0));
     return null;
@@ -602,15 +655,18 @@ export class Game {
 
   /** Le geste découle des aptitudes de l'objet et de ce qui est devant le joueur. */
   private findGesture(): Gesture | null {
-    return this.ownGesture() ?? this.undoGesture() ?? this.suggest();
+    return this.ownGesture() ?? (this.held ? null : this.undoGesture()) ?? this.suggest() ?? this.undoGesture();
   }
 
-  /** Mains vides, devant un abri : le reprendre pièce par pièce. */
+  /** Reprendre un ouvrage pièce par pièce, en commençant par celle qu'on regarde. */
   private undoGesture(): Gesture | null {
-    const s = this.held || this.player.aboard || this.player.perched ? null : this.camp.shelterNear(this.eye.x, this.eye.z, 2.6);
+    if (this.player.aboard || this.player.perched) return null;
+    const chest = this.camp.chestNear(this.eye, 1.8, this.forward);
+    if (chest) return { label: 'Démonter : Coffre', motion: 'prendre', run: () => (chest.stash!.list().length ? this.toast('Il n’est pas vide. Ouvre-le et reprends d’abord ce qu’il contient.') : this.dismantle(chest, -1)) };
+    const s = this.camp.shelterNear(this.eye.x, this.eye.z, 2.8);
     if (!s) return null;
-    const last = s.parts?.at(-1) ?? s.matter;
-    return { label: `Démonter : ${last.name}`, motion: 'prendre', run: () => this.dismantle(s) };
+    const i = this.camp.aimed(s, this.eye, this.forward), name = (s.parts?.[i]?.matter ?? s.matter).name;
+    return { label: `Démonter : ${name}`, motion: 'prendre', run: () => this.dismantle(s, i) };
   }
 
   private ownGesture(): Gesture | null {
@@ -645,7 +701,7 @@ export class Game {
     if (ashore) {
       const work = this.workGesture(m);
       if (work) return work;
-      if (m.plan === 'foyer') return { label: `Bâtir : ${m.name}`, motion: 'poser', run: () => this.build(m) };
+      if (m.plan === 'foyer' || m.plan === 'coffre') return { label: `Bâtir : ${m.name}`, motion: 'poser', run: () => this.build(m) };
       const at = this.raft.group.position;
       if (this.raft.exists) {
         const near = Math.hypot(at.x - this.eye.x, at.z - this.eye.z) < 3.4;
@@ -675,20 +731,19 @@ export class Game {
     if (!slot && !kind) return null;
     const near = this.camp.shelterNear(this.eye.x, this.eye.z, 3.4);
     if (near && slot) {
-      const at = placeFor(near.matter, near.parts ?? [], m);
-      if (at !== null) {
-        const label = slot === 'litiere' ? 'Étendre la litière' : slot === 'toit' ? (this.camp.state(near).roof ? 'Changer le toit' : 'Poser le toit') : at < 0 ? 'Fermer un côté' : 'Remplacer une claie';
-        return { label, motion: 'poser', run: () => this.improve(near, m) };
-      }
-      return { label: slot === 'litiere' ? 'Étendre la litière' : slot === 'toit' ? 'Changer le toit' : 'Fermer un côté', run: () => this.toast(slot === 'toit' ? 'Celui-ci n’apporterait rien de plus.' : 'Il n’y a plus de place pour cela ici.') };
+      const at = placeFor(near.matter, near.parts ?? [], m, this.camp.faced(near, this.eye, this.forward)), covered = this.camp.state(near).roof > 0;
+      const label = { litiere: 'Étendre la litière', porte: 'Pendre la porte', toit: covered ? 'Changer le toit' : 'Poser le toit', mur: at && at.index >= 0 ? 'Remplacer une claie' : 'Fermer un côté' }[slot];
+      if (at) return { label, motion: 'poser', run: () => this.improve(near, m) };
+      const why = slot === 'toit' ? 'Celui-ci n’apporterait rien de plus.' : slot === 'porte' && kindOf(near.matter) !== 'cabane' ? 'Rien ici ne porterait une porte. Il faudrait une cabane.' : 'Il n’y a plus de place pour cela ici.';
+      return { label, run: () => this.toast(why) };
     }
     if (kind) return { label: kind === 'roche' ? 'Adosser au rocher' : `Bâtir : ${m.name}`, motion: 'poser', run: () => this.build(m) };
-    return { label: slot === 'litiere' ? 'Étendre la litière' : 'Dresser', run: () => this.toast('Il faut d’abord un abri où la mettre : un toit contre un rocher, une tente ou une ossature.') };
+    return { label: slot === 'litiere' ? 'Étendre la litière' : 'Dresser', run: () => this.toast(slot === 'porte' ? 'Une porte se pend à une cabane.' : 'Il faut d’abord un abri où la mettre : un toit contre un rocher, une tente ou une ossature.') };
   }
 
   private improve(s: Structure, m: Matter): void {
     if (!this.spend(m)) return;
-    const old = this.camp.fit(s, m);
+    const old = this.camp.fit(s, m, this.camp.faced(s, this.eye, this.forward));
     if (old) this.receive(old);
     this.sound.play('batir');
     this.toast(advice(s.matter, s.parts ?? []));
@@ -696,9 +751,9 @@ export class Game {
     this.saveState();
   }
 
-  /** Rend les pièces une à une, la dernière posée d'abord : on ne perd rien à s'être trompé. */
-  private dismantle(s: Structure): void {
-    const back = this.camp.undo(s);
+  /** Rend les pièces une à une : on ne perd rien à s'être trompé. */
+  private dismantle(s: Structure, index: number): void {
+    const back = this.camp.undo(s, index);
     this.receive(back);
     this.sound.play('batir');
     this.announce(`+ 1 ${back.name}`);
@@ -732,11 +787,11 @@ export class Game {
   private build(m: Matter): void {
     const kind = kindOf(m), wall = kind === 'roche' ? this.wallAhead() : null;
     if (kind === 'roche' && !wall) return this.toast('Il lui faut un appui. Approche-toi d’un rocher plus haut que toi.');
-    const [x, z] = wall ? [wall.x, wall.z] : this.ahead(kind ? 2.6 : 1.7);
+    const [x, z] = wall ? [wall.x, wall.z] : this.ahead(kind ? 2.6 : m.plan === 'coffre' ? 1.3 : 1.7);
     if (heightAt(x, z) < 0.6) return this.toast('Trop près de l’eau : la marée l’emporterait.');
     if (slopeAt(x, z) > 0.45) return this.toast('Le sol est trop pentu ici.');
     if (kind && kind !== 'roche' && !this.roomAt(x, z)) return this.toast('Pas assez de place : un rocher ou un arbre gêne.');
-    if (kind ? this.camp.shelterNear(x, z, 3.4) : this.camp.hearthNear(x, z, 2.5)) return this.toast('Il y en a déjà un ici.');
+    if (kind ? this.camp.shelterNear(x, z, 3.4) : m.plan === 'coffre' ? this.camp.chestNear(new THREE.Vector3(x, 0, z), 0.95) : this.camp.hearthNear(x, z, 2.5)) return this.toast('Il y en a déjà un ici.');
     if (!this.spend(m)) return;
     this.sound.play('batir');
     // Déjà sous le futur toit : l'entrée regarde quand même vers l'extérieur.

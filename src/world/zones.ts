@@ -1,9 +1,11 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cameraPosition, cos, cross, float, floor, fract, mix, normalLocal, positionGeometry, sin, smoothstep, uniform, vec3 } from 'three/tsl';
+import { Fn, attribute, cameraPosition, cos, cross, float, floor, fract, mix, normalLocal, positionGeometry, positionWorld, sin, smoothstep, uniform, vec3 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import { fbm, rng, smoothstep as ease } from '../core/noise';
-import { windSway } from './materials';
-import { WORLD_SIZE, beachMask, heightAt } from './terrain';
+import { DETAIL } from '../core/renderer';
+import { toView, windSway } from './materials';
+import { sunColor, sunDir } from './sky';
+import { WORLD_SIZE, beachMask, heightAt, meadow } from './terrain';
 import type { N } from './tsl';
 
 /**
@@ -149,6 +151,74 @@ function unpackSpot(range: number): { at: N; size: N; turn: N; thin: N } {
   return { at: spot.xyz, size: size.mul(shown), turn: fract(spot.x.mul(12.9).add(spot.z.mul(78.2))).mul(6.283), thin: mix(float(1), float(2.4), away.min(1)) };
 }
 
+/** Lumière qui traverse une feuille quand on regarde vers le soleil. */
+function throughLight(tone: N, tip: N): N {
+  const toward: N = (cameraPosition as N).sub(positionWorld).normalize().negate().dot(sunDir).max(0);
+  return tone.mul(sunColor).mul(toward.pow(3).mul(0.9).add(0.06)).mul(tip);
+}
+
+/** Buissons bas et drus au pied des falaises et sur les replats : verts, ou bruyère aux pointes fanées. */
+function shrubCrop(q: Quality, ground: Ground): Crop {
+  const rand = rng(51), pos: number[] = [], nor: number[] = [], tint: number[] = [], index: number[] = [];
+  const STEMS = q.smallShadows ? 17 : 10, LEAVES = q.smallShadows ? 13 : 8;
+  const quad = (at: THREE.Vector3, along: THREE.Vector3, across: THREE.Vector3, long: number, wide: number, tone: number) => {
+    const base = pos.length / 3;
+    for (const [l, w] of [[0, 0.35], [0, -0.35], [0.55, 1], [0.55, -1], [1, 0.1], [1, -0.1]]) {
+      const p = at.clone().addScaledVector(along, long * l).addScaledVector(across, wide * w);
+      pos.push(p.x, p.y, p.z);
+      // Volume d'ensemble : chaque feuille est éclairée comme la boule qu'elle compose.
+      const n = p.clone().sub(new THREE.Vector3(0, 0.12, 0)).normalize();
+      nor.push(n.x, n.y, n.z);
+      tint.push(tone, l);
+    }
+    index.push(base, base + 1, base + 2, base + 1, base + 3, base + 2, base + 2, base + 3, base + 4, base + 3, base + 5, base + 4);
+  };
+  for (let s = 0; s < STEMS; s++) {
+    const a = s * 2.4 + rand(), lean = 0.25 + rand() * 0.75, len = 0.42 + rand() * 0.24;
+    const dir = new THREE.Vector3(Math.cos(a) * lean, 1.05 - lean * 0.45, Math.sin(a) * lean).normalize(), side = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
+    quad(new THREE.Vector3(), dir, side, len, 0.006, 0);
+    for (let i = 0; i < LEAVES; i++) {
+      const t = 0.25 + (0.75 * (i + rand())) / LEAVES, turn = i * 2.4 + rand();
+      const out = side.clone().multiplyScalar(Math.cos(turn)).add(new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(Math.sin(turn)));
+      const along = dir.clone().multiplyScalar(0.8).add(out).normalize();
+      quad(dir.clone().multiplyScalar(len * t), along, new THREE.Vector3().crossVectors(along, dir).normalize(), 0.075 + rand() * 0.05, 0.016 + rand() * 0.012, 0.25 + 0.75 * t);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geometry.setAttribute('leafTone', new THREE.Float32BufferAttribute(tint, 2));
+  geometry.setIndex(index);
+
+  const range = q.detailRange * 1.25, material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.9 });
+  const spot: N = attribute('spot', 'vec4'), leaf: N = attribute('leafTone', 'vec2');
+  const kind: N = smoothstep(0.52, 0.6, fract(spot.x.mul(3.7).add(spot.z.mul(1.9)))).toVertexStage();
+  const tipped: N = smoothstep(0.72, 1, leaf.x);
+  const green: N = mix(vec3(0.04, 0.05, 0.02), vec3(0.13, 0.16, 0.062), leaf.x), heath: N = mix(vec3(0.05, 0.045, 0.022), mix(vec3(0.12, 0.115, 0.055), vec3(0.24, 0.13, 0.16), tipped), leaf.x);
+  const tone: N = mix(green, heath, kind).mul(leaf.y.mul(0.35).add(0.75)).toVar();
+  material.colorNode = tone;
+  const spun = (v: N, turn: N): N => vec3(v.x.mul(cos(turn)).add(v.z.mul(sin(turn))), v.y, v.z.mul(cos(turn)).sub(v.x.mul(sin(turn))));
+  const turnOf: N = fract(spot.x.mul(12.9).add(spot.z.mul(78.2))).mul(6.283);
+  material.normalNode = toView((spun(attribute('normal', 'vec3'), turnOf).add(vec3(0, 0.35, 0)) as N).toVertexStage().normalize());
+  material.emissiveNode = throughLight(tone, leaf.x).mul(0.6);
+  material.positionNode = Fn(() => {
+    const { at, size, turn, thin } = unpackSpot(range);
+    const local: N = spun(positionGeometry, turn).mul(vec3(thin.mul(0.25).add(0.75), 1, thin.mul(0.25).add(0.75))).mul(size).toVar();
+    const lever: N = (positionGeometry as N).y.div(0.6).max(0).toVar();
+    local.addAssign(windSway(lever.mul(lever), 0.05, turn, at));
+    return at.add(local);
+  })() as N;
+  return {
+    geometry, material, tries: Math.round(q.shrubs * CELL * CELL), range, shadow: q.smallShadows, sink: 0.04,
+    sow(x, z, r) {
+      const h = ground.at(x, z);
+      if (h < 2 || h > 15 || ground.slope(x, z) > 0.75) return 0;
+      const grove = fbm(x * 0.09, z * 0.09, 63, 3);
+      return grove < 0.02 + r() * 0.2 ? 0 : 0.75 + r() * 1.05;
+    },
+  };
+}
+
 /** Le joueur couche l'herbe sur son passage. */
 export const walker: N = uniform(new THREE.Vector3(0, -99, 0));
 
@@ -171,16 +241,20 @@ function grassCrop(q: Quality, ground: Ground): Crop {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geometry.setAttribute('spine', new THREE.Float32BufferAttribute(pivot, 2));
   geometry.setIndex(index);
-  // Normales vers le ciel : l'herbe prend la lumière du sol, sans scintiller.
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
 
   const material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 1 });
-  const tip: N = (positionGeometry as N).y.div(0.7);
-  const hue: N = fract((attribute('spot', 'vec4') as N).x.mul(7.31).add((attribute('spot', 'vec4') as N).z.mul(3.77)));
-  material.colorNode = mix(vec3(0.06, 0.066, 0.024), mix(vec3(0.21, 0.225, 0.08), vec3(0.46, 0.36, 0.19), hue), tip.pow(0.8));
+  const tip: N = (positionGeometry as N).y.div(0.7).max(0);
+  const spot: N = attribute('spot', 'vec4'), spine: N = attribute('spine', 'vec2');
+  const hue: N = fract(spot.x.mul(7.31).add(spot.z.mul(3.77)).add(spine.x.mul(9))).toVertexStage();
+  // Pied brun et sombre, pointe verte ou blondie selon le brin.
+  const tone: N = mix(vec3(0.045, 0.042, 0.018), mix(vec3(0.125, 0.15, 0.05), vec3(0.34, 0.27, 0.13), hue.mul(hue)), tip.pow(0.75)).toVar();
+  material.colorNode = tone;
+  // Normale du sol, à peine tournée par brin : les deux faces prennent la même lumière, sans scintiller.
+  material.normalNode = toView(vec3(spine.x.mul(4), 1, spine.y.mul(4)).normalize());
+  material.emissiveNode = throughLight(tone, tip);
   material.positionNode = Fn(() => {
     const { at, size, turn, thin } = unpackSpot(q.detailRange);
-    const g: N = positionGeometry, spine: N = attribute('spine', 'vec2');
+    const g: N = positionGeometry;
     const flat: N = spine.add(g.xz.sub(spine).mul(thin)).toVar();
     const c: N = cos(turn), s: N = sin(turn);
     const local: N = vec3(flat.x.mul(c).add(flat.y.mul(s)), g.y, flat.y.mul(c).sub(flat.x.mul(s))).mul(size).toVar();
@@ -196,9 +270,9 @@ function grassCrop(q: Quality, ground: Ground): Crop {
   return {
     geometry, material, tries: Math.round(q.grass * CELL * CELL), range: q.detailRange, shadow: q.smallShadows, sink: 0.03,
     sow(x, z, r) {
-      if (fbm(x * 0.13, z * 0.13, 40, 3) < 0.06 + r() * 0.12) return 0;
-      const h = ground.at(x, z);
-      return h < 1.5 || h > 9 || ground.slope(x, z) > 0.55 ? 0 : 0.7 + r() * 0.9;
+      const h = ground.at(x, z), dense = meadow(x, z, h);
+      // En lisière, l'herbe est plus rare et plus courte.
+      return dense < 0.12 + r() * 0.7 || ground.slope(x, z) > 0.55 ? 0 : (0.45 + 0.65 * dense) * (0.7 + r() * 0.75);
     },
   };
 }
@@ -234,7 +308,7 @@ export class Zones {
   constructor(q: Quality, private readonly ground: Ground, full: THREE.Mesh, soil: THREE.Material, pebble: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardNodeMaterial }) {
     this.staged = tiles(full, ground.segments, soil, q.lodRange);
     for (const s of this.staged) this.group.add(s.mesh);
-    const crops = [grassCrop(q, ground), pebbleCrop(q, ground, pebble.geometry, pebble.material)];
+    const crops = [grassCrop(q, ground), shrubCrop(q, ground), pebbleCrop(q, ground, pebble.geometry, pebble.material)];
     for (let j = 0; j < CELLS; j++) {
       for (let i = 0; i < CELLS; i++) {
         const x = (i - CELLS / 2 + 0.5) * CELL, z = (j - CELLS / 2 + 0.5) * CELL;
@@ -335,6 +409,7 @@ export class Zones {
     p.total = n;
     p.mesh = new THREE.Mesh(g, p.crop.material);
     p.mesh.receiveShadow = true;
+    p.mesh.layers.set(DETAIL);
     p.mesh.matrixAutoUpdate = false;
     this.group.add(p.mesh);
     this.weed(p);

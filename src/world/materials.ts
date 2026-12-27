@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import {
   attribute, cameraPosition, cameraViewMatrix, float, max, mix, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
+import { WORLD_SIZE } from './terrain';
 import type { Textures } from './textures';
 import type { N } from './tsl';
 
@@ -16,7 +17,7 @@ function triplanar(tex: THREE.Texture, p: N, n: N, scale: number): { value: N; n
   return { value: x.mul(k.x).add(y.mul(k.y)).add(z.mul(k.z)), normal: bump };
 }
 
-const toView = (worldNormal: N): N => (cameraViewMatrix as N).mul(vec4(worldNormal, 0)).xyz.normalize();
+export const toView = (worldNormal: N): N => (cameraViewMatrix as N).mul(vec4(worldNormal, 0)).xyz.normalize();
 
 function rockLayers(tex: Textures) {
   const p: N = positionWorld, n: N = normalWorldGeometry;
@@ -77,15 +78,20 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
     .mul(mix(grain.a.mul(0.5).add(speck.mul(0.45)).add(0.52), float(1), far))
     // Laisses de mer : débris sombres déposés en lignes par les marées.
     .mul(float(1).sub(smoothstep(0.62, 0.74, texture(tex.noise, vec2(p.x.mul(0.09), p.y.mul(1.7))).g).mul(smoothstep(2.4, 1, p.y)).mul(0.13)));
+  /** Herbe et ombre portée par les rochers, relevées à l'échelle de l'île. */
+  const plan: N = (texture(tex.height, p.xz.div(WORLD_SIZE).add(0.5)) as N).level(0).toVar();
   const blade: N = texture(tex.noise, p.xz.mul(1.7)).g;
   const grass: N = mix(vec3(0.05, 0.058, 0.02), vec3(0.19, 0.175, 0.07), texture(tex.noise, p.xz.mul(0.31)).g.mul(0.6).add(blade.mul(0.4)));
 
   // Le relief fin de la roche décide où le sable s'accumule : transitions nettes, pas de fondu mou.
   const steep: N = smoothstep(0.80, 0.90, n.y.sub(relief.sub(0.5).mul(0.3)).sub(smoothstep(3, 7, p.y).mul(0.06))).toVar();
   const green: N = smoothstep(1.9, 3.4, p.y.add(blotch.sub(0.5).mul(3)).add(blade.sub(0.5).mul(1.4))).mul(steep);
+  // Sous l'herbe, un sol brun de racines et de brins morts, au bord rongé par le bruit.
+  const turf: N = smoothstep(0.25, 0.75, plan.g.add(blade.sub(0.5).mul(0.7))).mul(steep).mul(float(1).sub(green)).toVar();
+  const litter: N = mix(vec3(0.085, 0.07, 0.036), vec3(0.2, 0.17, 0.085), speck.mul(0.5).add(blade.mul(0.5)));
   const wet: N = max(wetness(p, tex, 0.75), soaked.mul(0.6).mul(blotch.mul(0.5).add(0.6)));
 
-  const dry: N = mix(albedo.mul(cavity), mix(sand, grass, green), steep);
+  const dry: N = mix(albedo.mul(cavity), mix(mix(sand, litter, turf.mul(0.85)), grass, green), steep).mul(float(1).sub(plan.b.mul(0.42)));
   // Les rides ne marquent que par endroits ; ailleurs le sable est lisse, piétiné par la mer.
   const ripples: N = smoothstep(0.38, 0.66, texture(tex.noise, p.xz.mul(0.052).add(0.2)).r).mul(0.42).add(0.1).toVar();
   const waves: N = ride.xy.sub(0.5).mul(ripples).add(grain.xy.sub(0.5).mul(float(0.5).mul(float(1).sub(far))));
@@ -93,7 +99,7 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
 
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
   m.colorNode = dry.mul(mix(float(1), float(0.4), wet));
-  m.aoNode = mix(cavity, float(1), steep);
+  m.aoNode = mix(cavity, float(1), steep).mul(float(1).sub(plan.b.mul(0.6)));
   m.roughnessNode = mix(float(0.97), float(0.17), wet.mul(mix(float(0.8), float(1), steep)));
   m.normalNode = toView(n.add(mix(bump, softBump, steep)).normalize());
   return m;

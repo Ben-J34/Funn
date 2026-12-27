@@ -20,6 +20,15 @@ export class Bag {
     return bag;
   }
 
+  static of(stacks: readonly Stack[]): Bag {
+    return Bag.restore(JSON.stringify(stacks));
+  }
+
+  /** Le sac d'un coffre part avec l'ouvrage dans la sauvegarde. */
+  toJSON(): Stack[] {
+    return this.list();
+  }
+
   serialize(): string {
     return JSON.stringify(this.list());
   }

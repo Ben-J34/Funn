@@ -22,6 +22,7 @@ it('mène des matières brutes à la lance et au radeau, étape par étape', () 
     ['canne', [hamecon, bois, liane]], ['canne', [corde, make(eclat, bois).item, os]],
     ['claie', [bois, os, liane]], ['toit', [peau, bois, corde]], ['abri', [toit, bois]], ['toitepais', [toit, fougere]], ['toitetanche', [epais, resine]],
     ['torchis', [argile, toile]], ['mur', [claie, torchis]], ['ossature', [claie, claie, corde]], ['litiere', [fougere, fougere]],
+    ['porte', [claie, peau, bois, liane]], ['coffre', [claie, claie, peau, corde]],
   ];
   for (const [id, parts] of cases) {
     const r = make(...parts);

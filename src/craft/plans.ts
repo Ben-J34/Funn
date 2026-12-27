@@ -11,7 +11,7 @@ export type Role = (typeof ROLES)[number];
 type Uses = Record<Use, number>;
 
 /** Pièces d'ouvrage : elles ne valent plus que pour ce qu'elles sont, jamais comme simple lien ou simple nappe. */
-const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri'];
+const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri', 'porte', 'coffre'];
 
 /** Comment un rôle s'appelle, et ce qu'on y cherche. */
 export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string }> = {
@@ -57,7 +57,7 @@ const isSheet = (m: Matter) => m.props.souplesse >= 0.7 && m.props.vivant < 0.3 
 
 export type PlanId =
   | 'eclat' | 'corde' | 'foyer' | 'torche' | 'couteau' | 'hache' | 'masse' | 'lance' | 'abri' | 'manteau' | 'flotteur' | 'voile' | 'hamecon' | 'canne'
-  | 'claie' | 'torchis' | 'mur' | 'toit' | 'toitepais' | 'toitetanche' | 'ossature' | 'litiere';
+  | 'claie' | 'torchis' | 'mur' | 'toit' | 'toitepais' | 'toitetanche' | 'ossature' | 'litiere' | 'porte' | 'coffre';
 
 /** Découvertes qui ne sont pas des objets, mais des gestes. */
 export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane';
@@ -80,6 +80,8 @@ export const PLANS: Plan[] = [
   { id: 'voile', name: 'Voile', roles: ['nappe', 'nappe', 'manche', 'lien'] },
   { id: 'canne', name: 'Canne à pêche', roles: ['crochet', 'manche', 'lien'] },
   { id: 'hache', name: 'Hache', roles: ['lame', 'manche', 'lien'] },
+  { id: 'porte', name: 'Porte', roles: ['claie', 'nappe', 'manche', 'lien'] },
+  { id: 'coffre', name: 'Coffre', roles: ['claie', 'claie', 'nappe', 'lien'], structure: true },
   { id: 'ossature', name: 'Ossature', roles: ['claie', 'claie', 'lien'], structure: true },
   { id: 'claie', name: 'Claie', roles: ['manche', 'manche', 'lien'] },
   { id: 'toit', name: 'Toit', roles: ['nappe', 'manche', 'lien'], structure: true },
@@ -195,6 +197,8 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'mur', name: 'Mur de torchis', after: ['torchis'], hint: 'Le panneau est plein de trous, la terre ne tient pas debout. Et ensemble ?', note: 'Une claie garnie de torchis : le froid reste dehors.' },
       { id: 'ossature', name: 'Ossature', after: ['claie', 'toit'], hint: 'Deux panneaux dressés face à face, bien attachés, porteraient bien plus qu’une toile.', note: 'Le squelette d’une cabane. Il attend un toit et trois murs.' },
       { id: 'cabane', name: 'Cabane', after: ['ossature'], hint: 'L’ossature est debout. Il reste à la couvrir et à la fermer.', note: 'Un toit et trois murs. Une vraie maison, ou presque.' },
+      { id: 'porte', name: 'Porte', after: ['cabane'], hint: 'Trois côtés tiennent, mais la nuit entre encore par-devant.', note: 'Une claie doublée, pendue à un montant. Fermée, elle garde la chaleur dans la cabane.' },
+      { id: 'coffre', name: 'Coffre', after: ['claie', 'toit'], hint: 'Le sac déborde. Des panneaux repliés et doublés garderaient le reste au sec.', note: 'Des claies doublées d’une nappe. Ouvert, le carnet y puise aussi ses pièces.' },
     ],
   },
   {

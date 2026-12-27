@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { isTouch, pickQuality } from './core/quality';
-import { createView } from './core/renderer';
+import { DETAIL, createView } from './core/renderer';
 import { Game } from './game';
 import { Ocean } from './ocean/ocean';
 import { Hand } from './player/hand';
@@ -21,10 +21,10 @@ import { Effects } from './world/effects';
 import { Items } from './world/items';
 import { Raft } from './world/raft';
 import { Tackle } from './world/tackle';
-import { createTrees, loadTrees } from './world/plants';
+import { TREES, createTrees, loadTrees } from './world/plants';
 import { createRocks, rockGeometry } from './world/rocks';
 import { createDebris, createWreck } from './world/wreck';
-import { forgeTextures } from './world/textures';
+import { forgeTextures, rootShade } from './world/textures';
 import { Ground, Zones, groundMesh } from './world/zones';
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -51,10 +51,12 @@ async function boot(): Promise<void> {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 1200);
+  camera.layers.enable(DETAIL);
   const { tex } = forge;
   await step('Le jour se lève', 0.1);
 
   const sky = createSky(tex);
+  sky.dome.layers.set(DETAIL);
   scene.add(sky.dome);
   scene.fogNode = sky.fogNode;
 
@@ -66,6 +68,8 @@ async function boot(): Promise<void> {
   sun.shadow.camera.far = 220;
   sun.shadow.normalBias = 0.05;
   sun.shadow.radius = 1.6;
+  // Ses propres calques : sinon elle prendrait ceux de la passe d'occlusion, qui ignore l'herbe.
+  sun.shadow.camera.layers.enable(DETAIL);
   sun.shadow.autoUpdate = q.shadowEvery === 1;
   scene.add(sun, sun.target);
   const cycle = new SkyCycle(renderer, scene, sky.bakeScene, sun, q.skyStep);
@@ -135,6 +139,7 @@ async function boot(): Promise<void> {
   const eye = new THREE.Vector3();
   const clock = new THREE.Timer();
   await forge.ready;
+  rootShade(tex, [...rocks.boulders.map((b): [number, number, number] => [b.mesh.position.x, b.mesh.position.z, b.size * 0.75]), ...TREES.map((t): [number, number, number] => [t.x, t.z, 0.1])]);
   cycle.update(climate, 0);
   // Les alentours sont semés avant la première image ; le reste, à mesure qu'on s'en approche.
   zones.update(spawn, 40);
@@ -174,7 +179,7 @@ async function boot(): Promise<void> {
   start.textContent = 'Commencer';
   document.getElementById('keys')!.textContent = isTouch
     ? 'Pouce gauche : marcher (pousser loin pour courir). Pouce droit : regarder.'
-    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser · 1 à 5 ou molette : changer d’objet · G : poser · Tab : sac · C : carnet · M : son · P : plein écran';
+    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser · 1 à 5 ou molette : changer d’objet · X : mains vides · G : poser · Tab : sac · C : carnet · M : son · P : plein écran';
   start.onclick = () => {
     document.getElementById('intro')!.classList.add('gone');
     document.getElementById('game')!.hidden = false;
