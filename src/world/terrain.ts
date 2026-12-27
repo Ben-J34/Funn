@@ -1,13 +1,19 @@
 import { fbm, lerp, ridged, smoothstep } from '../core/noise';
+import * as grande from './grande';
+import { isle } from './isle';
+
+export { WORLD_SIZE } from './isle';
 
 /**
- * Relief de l'île, source unique de vérité : maillage, collisions, profondeur de l'eau
+ * Relief de l'île chargée, source unique de vérité : maillage, collisions, profondeur de l'eau
  * et placement des objets appellent tous heightAt(). Mer à y = 0, plage au sud (+z).
+ * Ici, l'île à l'épave ; la grande a le sien dans `grande.ts`.
  */
-export const WORLD_SIZE = 240;
+const far = () => isle.id === 'grande';
 
 /** 1 en pleine plage, 0 sur les côtes rocheuses. */
 export function beachMask(x: number, z: number): number {
+  if (far()) return grande.beachMask(x, z);
   const angle = Math.atan2(x, z); // 0 = sud
   return 1 - smoothstep(0.75, 1.25, Math.abs(angle + 0.08));
 }
@@ -21,6 +27,7 @@ function inland(x: number, z: number): number {
 }
 
 export function heightAt(x: number, z: number): number {
+  if (far()) return grande.heightAt(x, z);
   const d = inland(x, z);
   const beach = beachMask(x, z);
 
@@ -54,12 +61,14 @@ export function slopeAt(x: number, z: number): number {
 
 /** Densité de la jungle, de 0 à 1 : elle tient l'intérieur de l'île, percée de clairières. `h` : altitude déjà connue. */
 export function jungle(x: number, z: number, h: number): number {
+  if (far()) return grande.jungle(x, z, h);
   if (h < 2.4) return 0;
   return smoothstep(-0.3, -0.08, fbm(x * 0.045, z * 0.045, 71, 3)) * smoothstep(2.4, 4, h) * smoothstep(4, 11, inland(x, z));
 }
 
 /** Densité de l'herbe en un point, de 0 à 1 : le sol se teinte là où elle pousse. L'ombre de la jungle l'étouffe. */
 export function meadow(x: number, z: number, h: number): number {
+  if (far()) return grande.meadow(x, z, h);
   return smoothstep(0, 0.2, fbm(x * 0.13, z * 0.13, 40, 3)) * smoothstep(1.3, 1.9, h) * (1 - 0.85 * jungle(x, z, h));
 }
 
@@ -68,8 +77,12 @@ const HEART = 39;
 
 /** Avance vers le sud depuis l'intérieur jusqu'au trait de côte. */
 export function shoreZ(x: number): number {
+  if (far()) return grande.shoreZ(x);
   // Hors de l'eau équivaut à être en deçà du rivage : bien moins cher que le relief complet.
   let z = Math.max(20, 20 + Math.ceil((Math.sqrt(Math.max(0, HEART * HEART - x * x)) - 20) * 4) / 4 - 0.25);
   while (z < 110 && inland(x, z) > 0) z += 0.25;
   return z;
 }
+
+/** Eau abritée, de 0 à 1 : ni rouleaux ni ressac. L'île à l'épave n'en a pas. */
+export const calm = (x: number, z: number): number => (far() ? grande.calm(x, z) : 0);

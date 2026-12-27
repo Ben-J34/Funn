@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { isle } from './isle';
 import {
   Fn, cameraPosition, clamp, exp, float, floor, fog, fract, max, mix, normalize, positionWorld, pow, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
@@ -62,6 +63,8 @@ const cloudShade: N = color(HOURS[4].shade);
 const cloudRim: N = color(HOURS[4].rim);
 const overcast: N = uniform(0);
 const stars: N = uniform(0);
+/** Taille de l'île, rapportée à la première : la montagne cache le couchant plus loin. */
+const SPAN = isle.size / 240;
 const fogDensity: N = uniform(HOURS[4].fog);
 /** Part de la lueur que reçoit la brume de l'île : pleine quand l'astre est côté mer. */
 const behind: N = uniform(1);
@@ -112,7 +115,7 @@ export function createSky(tex: Textures) {
   const density: N = fogDensity.mul(exp(height.mul(-0.05))).mul(smoothstep(0.25, 0.8, bank).mul(1.1).add(0.5));
   const factor: N = float(1).sub(exp(dist.mul(density).negate()));
   // Au couchant le soleil passe derrière la montagne : sa lueur ne doit pas baigner l'île à travers elle.
-  const open: N = max(behind, smoothstep(75, 130, positionWorld.xz.length()));
+  const open: N = max(behind, smoothstep(75 * SPAN, 130 * SPAN, positionWorld.xz.length()));
   const fogNode: N = fog(hazeBase.add(hazeColor(normalize(toFrag)).sub(hazeBase).mul(open)), factor);
 
   const material = (withStars: boolean) => {
@@ -179,7 +182,7 @@ export class SkyCycle {
     behind.value = Math.min(1, Math.max(0.2, 0.6 + 2 * sunDir.value.z));
     stars.value = Math.min(1, Math.max(0, (-0.08 - sun[1]) / 0.2)) * (1 - grey);
     daylight.value = h.daylight * (1 - 0.35 * grey);
-    fogDensity.value = h.fog * (1 + 0.5 * grey + 0.7 * rain);
+    fogDensity.value = h.fog * isle.haze * (1 + 0.5 * grey + 0.7 * rain);
 
     this.light.color.setRGB(h.tint[0], h.tint[1], h.tint[2]);
     this.light.intensity = h.power * (1 - 0.93 * grey);

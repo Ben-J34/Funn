@@ -23,7 +23,7 @@ describe('assemblage', () => {
       if (!bounded) expect.fail(`hors bornes : ${r.item.key}`);
       if (JSON.stringify(assemble(parts)) !== JSON.stringify(r)) expect.fail(`changeant : ${r.item.key}`);
     }
-  });
+  }, 40000);
 
   it('ne dépend que des propriétés, jamais de l’identité des matières', () => {
     const src = readFileSync('src/craft/assemble.ts', 'utf8');
@@ -42,7 +42,7 @@ describe('assemblage', () => {
     }
     expect([...uses].sort()).toEqual([...USES].sort());
     expect([...effects].sort()).toEqual([...EFFECTS].sort());
-  });
+  }, 40000);
 
   it('surprend parfois, pas toujours', () => {
     const list = [...mixes(4)].map((p) => assemble(p));

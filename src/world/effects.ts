@@ -25,7 +25,7 @@ function tongues(list: [x: number, z: number, wide: number, tall: number][]): TH
 }
 
 /** Bûches croisées et lit de braises. */
-function hearthGeometry(): THREE.BufferGeometry {
+export function hearthGeometry(): THREE.BufferGeometry {
   const rand = rng(77), parts: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + rand() * 0.5, len = 0.42 + rand() * 0.16, thick = 0.028 + rand() * 0.018, g = new THREE.CylinderGeometry(thick * 0.8, thick, len, 8, 5), p = g.attributes.position;
@@ -169,7 +169,7 @@ export class Effects {
 
   /** Nourrit un feu : il repart pour `seconds` de plus. */
   feed(f: Fire, seconds: number): void {
-    f.left = Math.min(600, f.left + seconds);
+    f.left = Math.max(f.left, Math.min(600, f.left + seconds));
     f.total = Math.max(f.total, f.left);
     this.glow(f.object, 0xff8a3c, 22 * f.mesh.scale.x, f.left, 0.35);
   }

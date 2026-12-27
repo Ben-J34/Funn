@@ -1,0 +1,46 @@
+import { expect, it } from 'vitest';
+import { assemble } from '../craft/assemble';
+import { BASES } from '../craft/matter';
+import { DAWN } from './climate';
+import { crossTo, pack, parse, unpack } from './save';
+
+const { bois, liane, toile } = BASES;
+const float = assemble([bois, bois, bois, liane]).item;
+const old = JSON.stringify({
+  warmth: 0.8, food: 0.4, belt: [null], held: 'bois', days: 4.3, looted: ['coffre'], raft: { x: 5, z: 60, parts: [float] }, known: ['feu', 'large'],
+  camp: [{ matter: toile, x: 3, z: 30, yaw: 1 }], wake: [3, 30], left: [[bois, 1, 2]],
+});
+
+it('relit une partie d’avant la seconde île sans rien perdre', () => {
+  const s = parse(old)!;
+  expect(s.isle).toBe('epave');
+  expect(s.lands.epave).toEqual({ camp: [{ matter: toile, x: 3, z: 30, yaw: 1 }], left: [[bois, 1, 2]], wake: [3, 30] });
+  expect([s.warmth, s.food, s.days, s.known, s.looted, s.raft.parts.length]).toEqual([0.8, 0.4, 4.3, ['feu', 'large'], ['coffre'], 1]);
+  expect(parse(JSON.stringify(s))).toEqual(s);
+});
+
+it('traverse avec le radeau, et laisse l’île quittée comme elle était', () => {
+  const s = parse(old)!, there = crossTo(s, 'grande');
+  expect([there.isle, there.from, there.raft.x, there.raft.parts.length]).toEqual(['grande', 'epave', undefined, 1]);
+  expect(there.days).toBeCloseTo(7 + DAWN);
+  expect(there.lands.epave).toEqual(s.lands.epave);
+  expect(there.lands.grande).toEqual({ camp: [], left: [] });
+  const back = crossTo(parse(JSON.stringify(there))!, 'epave');
+  expect(back.lands.epave!.camp).toEqual(s.lands.epave!.camp);
+  expect(back.days).toBeGreaterThan(there.days);
+});
+
+it('écarte ce qui est abîmé plutôt que de tout perdre', () => {
+  expect(parse('{')).toBeNull();
+  expect(parse('null')).toBeNull();
+  expect(parse('[]')).toBeNull();
+  const s = parse(JSON.stringify({ ...JSON.parse(old), days: 'x', left: [[bois, 1, 2], [null, 1, 2], 4], raft: null }))!;
+  expect([s.days, s.lands.epave!.left.length, s.raft.parts.length]).toEqual([DAWN, 1, 0]);
+});
+
+it('exporte une copie qui se relit, et refuse le reste', () => {
+  const bag = JSON.stringify([{ matter: bois, count: 3 }]), copy = unpack(pack(old, bag))!;
+  expect(copy.bag).toBe(bag);
+  expect(parse(copy.state)).toEqual(parse(old));
+  for (const bad of ['', '{}', 'null', '{"jeu":"autre"}', '{"jeu":"funn","state":null,"bag":[]}']) expect(unpack(bad)).toBeNull();
+});

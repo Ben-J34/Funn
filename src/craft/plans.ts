@@ -5,13 +5,13 @@ import type { Matter, Use } from './matter';
  * Un plan décrit des rôles (un manche, une lame, un lien…) et un rôle se lit dans les propriétés :
  * toute matière qui convient fait l'affaire, y compris un objet déjà fabriqué.
  */
-export const ROLES = ['lame', 'dur', 'manche', 'lien', 'nappe', 'poix', 'terre', 'crochet', 'claie', 'torchis', 'toit', 'toitepais'] as const;
+export const ROLES = ['lame', 'dur', 'manche', 'lien', 'nappe', 'poix', 'terre', 'crochet', 'tige', 'verre', 'perle', 'cristal', 'vivre', 'claie', 'torchis', 'toit', 'toitepais'] as const;
 export type Role = (typeof ROLES)[number];
 
 type Uses = Record<Use, number>;
 
 /** Pièces d'ouvrage : elles ne valent plus que pour ce qu'elles sont, jamais comme simple lien ou simple nappe. */
-const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri', 'porte', 'coffre', 'gouvernail'];
+const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri', 'porte', 'coffre', 'gouvernail', 'balancier', 'nasse', 'salaison', 'parure'];
 
 /** Comment un rôle s'appelle, et ce qu'on y cherche. */
 export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string }> = {
@@ -23,11 +23,18 @@ export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string
   poix: { name: 'poix', many: 'poix', sense: 'colle, bouche et brûle longtemps' },
   terre: { name: 'terre', many: 'terres', sense: 'se pétrit et ne brûle pas' },
   crochet: { name: 'hameçon', many: 'hameçons', sense: 'ce qui retient' },
+  tige: { name: 'tige creuse', many: 'tiges creuses', sense: 'raide et si légère qu’elle flotte' },
+  verre: { name: 'verre noir', many: 'verres noirs', sense: 'plus dur que tout, et fin comme un rasoir' },
+  perle: { name: 'perle', many: 'perles', sense: 'petit, dur et léger : ce qui s’enfile' },
+  cristal: { name: 'cristal', many: 'cristaux', sense: 'ce qui dessèche et conserve' },
+  vivre: { name: 'vivre', many: 'vivres', sense: 'ce qui se mange' },
   claie: { name: 'claie', many: 'claies', sense: 'un panneau tressé' },
   torchis: { name: 'torchis', many: 'torchis', sense: 'ce qui garnit un mur' },
   toit: { name: 'toit', many: 'toits', sense: 'ce qui abrite' },
   toitepais: { name: 'toit épais', many: 'toits épais', sense: 'ce qui abrite mieux' },
 };
+
+const NONE: Uses = { frapper: 0, trancher: 0, lier: 0, bruler: 0, eclairer: 0, nourrir: 0 };
 
 const FITS: Record<Role, (m: Matter, u: Uses) => boolean> = {
   lame: (m, u) => u.trancher >= 0.4 && m.props.durete >= 0.6 && m.plan !== 'hamecon',
@@ -39,6 +46,11 @@ const FITS: Record<Role, (m: Matter, u: Uses) => boolean> = {
   poix: (m) => m.props.inflammabilite >= 0.9 && m.props.durete < 0.35,
   terre: (m) => m.props.inflammabilite < 0.05 && m.props.vivant < 0.05 && m.props.souplesse >= 0.5,
   crochet: (m) => m.plan === 'hamecon',
+  tige: (m) => FITS.manche(m, NONE) && m.props.durete < 0.6 && m.mass <= 0.35,
+  verre: (m) => m.props.durete >= 0.98 && !m.plan,
+  perle: (m) => m.props.durete >= 0.6 && m.props.souplesse < 0.1 && m.mass <= 0.3 && !m.plan,
+  cristal: (m) => m.props.durete < 0.35 && m.props.souplesse < 0.2 && m.props.inflammabilite < 0.05 && m.props.vivant < 0.05,
+  vivre: (m, u) => !m.plan && m.props.instabilite < 0.5 && u.nourrir >= 0.4 && u.nourrir >= 1.3 * Math.max(u.bruler, u.lier),
   claie: (m) => m.plan === 'claie',
   torchis: (m) => m.plan === 'torchis',
   toit: (m) => m.plan === 'toit',
@@ -57,10 +69,11 @@ const isSheet = (m: Matter) => m.props.souplesse >= 0.7 && m.props.vivant < 0.3 
 
 export type PlanId =
   | 'eclat' | 'corde' | 'foyer' | 'torche' | 'couteau' | 'hache' | 'masse' | 'lance' | 'abri' | 'manteau' | 'flotteur' | 'voile' | 'hamecon' | 'canne'
-  | 'claie' | 'torchis' | 'mur' | 'toit' | 'toitepais' | 'toitetanche' | 'ossature' | 'litiere' | 'porte' | 'coffre' | 'rame' | 'gouvernail';
+  | 'claie' | 'torchis' | 'mur' | 'toit' | 'toitepais' | 'toitetanche' | 'ossature' | 'litiere' | 'porte' | 'coffre' | 'rame' | 'gouvernail'
+  | 'balancier' | 'nasse' | 'salaison' | 'coupecoupe' | 'parure';
 
 /** Découvertes qui ne sont pas des objets, mais des gestes. */
-export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large';
+export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres';
 
 export interface Plan {
   id: PlanId;
@@ -70,11 +83,15 @@ export interface Plan {
   or?: Role[];
   /** Se pose dans le monde au lieu de se tenir. */
   structure?: boolean;
+  /** Se mange, et nourrit pour tant de portions. */
+  portions?: number;
 }
 
 /** Du plus exigeant au plus simple : le premier qui convient l'emporte. */
 export const PLANS: Plan[] = [
   { id: 'lance', name: 'Lance', roles: ['lame', 'manche', 'manche', 'lien'] },
+  { id: 'coupecoupe', name: 'Coupe-coupe', roles: ['verre', 'verre', 'manche', 'lien'] },
+  { id: 'balancier', name: 'Flotteur creux', roles: ['tige', 'tige', 'tige', 'lien'] },
   { id: 'flotteur', name: 'Flotteur', roles: ['manche', 'manche', 'manche', 'lien'] },
   { id: 'abri', name: 'Tente', roles: ['nappe', 'manche', 'manche', 'lien'], or: ['toit', 'manche'], structure: true },
   { id: 'voile', name: 'Voile', roles: ['nappe', 'nappe', 'manche', 'lien'] },
@@ -84,10 +101,13 @@ export const PLANS: Plan[] = [
   { id: 'coffre', name: 'Coffre', roles: ['claie', 'claie', 'nappe', 'lien'], structure: true },
   { id: 'gouvernail', name: 'Gouvernail', roles: ['claie', 'manche', 'manche', 'lien'] },
   { id: 'ossature', name: 'Ossature', roles: ['claie', 'claie', 'lien'], structure: true },
+  { id: 'nasse', name: 'Nasse', roles: ['claie', 'claie', 'tige'], structure: true },
   { id: 'rame', name: 'Rame', roles: ['claie', 'manche', 'lien'] },
   { id: 'claie', name: 'Claie', roles: ['manche', 'manche', 'lien'] },
   { id: 'toit', name: 'Toit', roles: ['nappe', 'manche', 'lien'], structure: true },
   { id: 'masse', name: 'Masse', roles: ['dur', 'manche', 'lien'] },
+  { id: 'parure', name: 'Parure', roles: ['perle', 'perle', 'lien'] },
+  { id: 'salaison', name: 'Salaison', roles: ['vivre', 'vivre', 'cristal'], portions: 3 },
   { id: 'manteau', name: 'Manteau', roles: ['nappe', 'nappe', 'lien'] },
   { id: 'foyer', name: 'Foyer', roles: ['dur', 'dur', 'terre'], structure: true },
   { id: 'toitepais', name: 'Toit épais', roles: ['toit', 'nappe'], structure: true },
@@ -215,6 +235,20 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'bord', name: 'À bord', after: ['epave'], hint: 'Du côté où elle penche, un filet pend jusqu’à l’eau.', note: 'Le pont tient encore. Tout n’a pas été emporté.' },
       { id: 'gouvernail', name: 'Gouvernail', after: ['voile', 'rame'], hint: 'Le vent pousse, mais il choisit la route. Une rame plus longue, fixée à la poupe, déciderait à sa place.', note: 'Une claie au bout de deux perches. Fixé au radeau, il tient le cap jusque dans la barre.' },
       { id: 'large', name: 'Le large', after: ['gouvernail', 'cap'], hint: 'Le cap est connu, le radeau obéit. Reste à choisir son jour, et à remplir le sac pour la route.', note: 'La barre s’est ouverte. Tu sais maintenant que l’île se quitte.' },
+    ],
+  },
+  {
+    name: 'L’autre terre',
+    items: [
+      { id: 'terre', name: 'La grande île', after: ['large'], hint: 'Une fumée, à l’horizon. Une fumée ne s’allume pas toute seule.', note: 'Un lagon, une rivière, une montagne éteinte. L’île à l’épave est à trois jours, droit sur le levant.' },
+      { id: 'braises', name: 'Le foyer tiède', after: ['terre'], hint: 'La fumée monte de la plaine, de l’autre côté de la rivière. En amont, l’eau est basse.', note: 'Les braises vivent encore, le poisson sèche. Ils t’ont vu venir, et ils ont préféré regarder de loin.' },
+      { id: 'cratere', name: 'La montagne éteinte', after: ['terre'], hint: 'Une ancienne coulée ouvre le flanc de la montagne. On doit pouvoir la remonter.', note: 'Le feu est parti depuis longtemps. Il a laissé du verre noir, plus tranchant que tout ce que tu connais.' },
+      { id: 'pierres', name: 'Les pierres dressées', after: ['terre'], hint: 'Au nord de la plaine, sur le cap, quelque chose se dresse qui n’est pas un arbre.', note: 'Quelqu’un a taillé ces pierres, il y a longtemps. Ce qui y est gravé bat au même rythme que l’algue.' },
+      { id: 'balancier', name: 'Flotteur creux', after: ['terre'], hint: 'Au bord de l’eau poussent des tiges creuses. Le bois flotte ; elles, elles refusent de couler.', note: 'Trois tiges creuses et un lien. Il porte presque deux fois plus qu’un flotteur de bois.' },
+      { id: 'salaison', name: 'Salaison', after: ['terre'], hint: 'La mer se retire des vasières et laisse une croûte blanche. Elle dessèche les lèvres. Et la chair ?', note: 'Deux vivres et du sel : trois portions, faites pour la mer.' },
+      { id: 'nasse', name: 'Nasse', after: ['braises'], hint: 'Près du foyer, deux panneaux roulés l’un dans l’autre sur une tige creuse. L’entrée est large, la sortie introuvable.', note: 'Deux claies, une tige creuse. Posée en eau basse, elle pêche sans toi.' },
+      { id: 'parure', name: 'Parure', after: ['braises'], hint: 'Un fil est resté près du foyer, avec deux éclats clairs, percés. Ils ne servent à rien. On y tenait pourtant.', note: 'Deux perles, un lien. Belle, et bonne à rien. Sauf, peut-être, à être offerte.' },
+      { id: 'coupecoupe', name: 'Coupe-coupe', after: ['cratere'], hint: 'Un seul éclat noir se brise. Deux, sertis côte à côte le long d’un manche, feraient un long tranchant.', note: 'Deux verres noirs, un manche, un lien. Aucun arbre ne lui résiste longtemps.' },
     ],
   },
   {

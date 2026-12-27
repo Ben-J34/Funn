@@ -1,7 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng } from '../core/noise';
+import { isle } from './isle';
 import { heightAt, shoreZ } from './terrain';
+
+/** L'épave n'est échouée que devant la première île. */
+export const WRECKED = isle.id === 'epave';
 
 /** Ruban courbe suivant une liste de points, avec UV le long des fibres. */
 function strip(a: THREE.Vector3[], b: THREE.Vector3[]): THREE.BufferGeometry {
@@ -59,6 +63,7 @@ const onDeck = (x: number, z: number, up = 0) => new THREE.Vector3(x, DECK + up,
 
 /** Hauteur du pont à la verticale de (x, z), ou null hors du bord. */
 export function deckAt(x: number, z: number): number | null {
+  if (!WRECKED) return null;
   const m = PLACE.elements;
   const dx = x - m[12] - m[4] * DECK, dz = z - m[14] - m[6] * DECK;
   const det = m[0] * m[10] - m[8] * m[2];

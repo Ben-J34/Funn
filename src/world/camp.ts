@@ -19,6 +19,8 @@ export interface Structure {
   ajar?: boolean;
   /** Contenu d'un coffre. */
   stash?: Bag;
+  /** Jour où une nasse a été mise à l'eau ou relevée. */
+  since?: number;
   /** Hauteur où un toit s'appuie au rocher. */
   high?: number;
 }
@@ -50,6 +52,7 @@ export class Camp {
   readonly group = new THREE.Group();
   readonly built: Structure[] = [];
   private readonly bodies = new Map<Structure, THREE.Group>();
+  private readonly fixtures: Structure[] = [];
   /** Battants et couvercles : ce qui pivote, son angle ouvert, et sur quel axe. */
   private readonly hinges = new Map<Structure, { leaf: THREE.Object3D; wide: number; axis: 'x' | 'y' }>();
 
@@ -66,6 +69,12 @@ export class Camp {
     this.settle();
   }
 
+  /** Ouvrage du décor, que d'autres ont bâti : on s'y cogne, on n'y touche pas. */
+  scenery(s: Structure): void {
+    this.fixtures.push(s);
+    this.raise(s);
+  }
+
   private settle(): void {
     this.clear(this.built.map((s) => ({ x: s.x, z: s.z, radius: kindOf(s.matter) ? 1.75 : 0.7 })));
   }
@@ -73,7 +82,7 @@ export class Camp {
   /** (Re)construit l'image d'un ouvrage. */
   private raise(s: Structure): void {
     this.fell(s);
-    const o = kindOf(s.matter) ? this.shelter(s) : s.stash ? this.chest(s) : this.hearth(s.matter);
+    const o = kindOf(s.matter) ? this.shelter(s) : s.stash ? this.chest(s) : s.matter.plan === 'nasse' ? this.items.mesh(s.matter) : this.hearth(s.matter);
     o.position.set(s.x, heightAt(s.x, s.z), s.z);
     o.rotation.y = s.yaw;
     o.traverse((c) => (c.castShadow = c.receiveShadow = true));
@@ -111,6 +120,18 @@ export class Camp {
       const x = s.x - eye.x, z = s.z - eye.z, d = Math.hypot(x, z);
       return !!s.stash && d < reach && (!forward || (x * forward.x + z * forward.z) / (d * Math.hypot(forward.x, forward.z) || 1) > 0.6);
     }) ?? null;
+  }
+
+  trapNear(eye: THREE.Vector3, reach: number, forward?: THREE.Vector3): Structure | null {
+    return this.built.find((s) => {
+      const x = s.x - eye.x, z = s.z - eye.z, d = Math.hypot(x, z);
+      return s.matter.plan === 'nasse' && d < reach && (!forward || (x * forward.x + z * forward.z) / (d * Math.hypot(forward.x, forward.z) || 1) > 0.6);
+    }) ?? null;
+  }
+
+  /** Ce que la nasse a pris depuis qu'on l'a relevée : une prise tous les quarts de jour, trois au plus. */
+  caught(s: Structure, days: number): number {
+    return Math.max(0, Math.min(3, Math.floor((days - (s.since ?? days)) / 0.22)));
   }
 
   /** Cabane dont on regarde la porte, de dedans ou de dehors. */
@@ -201,7 +222,7 @@ export class Camp {
 
   /** Repousse un corps hors des murs. Modifie `p`. */
   block(p: THREE.Vector3): void {
-    for (const s of this.built) {
+    for (const s of [...this.built, ...this.fixtures]) {
       const kind = kindOf(s.matter), dx = p.x - s.x, dz = p.z - s.z;
       if (s.stash) {
         const away = Math.hypot(dx, dz), room = CHEST + SHOULDER * 0.6;

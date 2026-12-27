@@ -109,6 +109,15 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
 #intro h1 { margin: 0; font: 400 clamp(40px, 8vw, 84px)/1 Georgia, 'Times New Roman', serif; }
 #intro p { margin: 0; max-width: 46ch; }
 #keys { color: var(--dim); font-size: 13px; }
+@media (max-height: 460px) {
+  #intro { gap: 8px; padding-top: 48px; padding-bottom: calc(10px + var(--safe-b)); }
+  #intro h1 { font-size: 34px; }
+  #intro p { max-width: 72ch; font-size: 14px; }
+  #intro #keys { font-size: 12px; }
+  #start { padding: 8px 20px; }
+}
+#keep { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: -6px; }
+#keep button { padding: 8px 0; min-height: 32px; background: none; border: 0; color: var(--dim); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 #start { font-size: 17px; padding: 12px 24px; background: var(--ember); color: #21160c; border: 0; }
 #start:disabled { background: linear-gradient(to right, #f0a35e55 calc(var(--p, 0) * 100%), var(--panel) 0); color: var(--ink); opacity: 1; min-width: 17em; text-align: left; }
 

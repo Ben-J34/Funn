@@ -6,6 +6,8 @@ import { DETAIL } from '../core/renderer';
 import { Sculpt, foliageMaterial } from './foliage';
 import { windForce } from './materials';
 import { TREES, shakeTree } from './plants';
+import { MANGROVE, river } from './grande';
+import { isle } from './isle';
 import { hiddenByRelief } from './sight';
 import { beachMask, heightAt, jungle, shoreZ, slopeAt } from './terrain';
 import type { Textures } from './textures';
@@ -15,7 +17,7 @@ import type { N } from './tsl';
  * La jungle. Chaque arbre est trié un par un à chaque image : hors du champ, trop loin pour son niveau de finesse
  * ou caché par une colline, il n'est pas envoyé à la carte graphique. Une espèce et une finesse font un seul appel de dessin.
  */
-export type Species = 'geant' | 'arborescente' | 'palmier';
+export type Species = 'geant' | 'arborescente' | 'palmier' | 'bambou' | 'paletuvier';
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
@@ -82,10 +84,49 @@ function palm(level: number): THREE.BufferGeometry {
   return s.build();
 }
 
+/** Touffe de bambous : des cannes qui s'écartent et ploient sous leur feuillage. */
+function bamboo(level: number): THREE.BufferGeometry {
+  const s = new Sculpt(v(0, 3.4, 0)), rand = rng(23), canes = [10, 7, 4][level], steps = [6, 4, 3][level];
+  for (let i = 0; i < canes; i++) {
+    const a = i * 2.39996, r = 0.1 + 0.34 * Math.sqrt(i / canes), tall = 5.2 + rand() * 2.2, bow = 0.9 + rand() * 1.3, out = v(Math.cos(a), 0, Math.sin(a));
+    const path = (t: number) => out.clone().multiplyScalar(r + bow * t ** 2.4).setY(tall * Math.sin(t * 1.36) / 0.978);
+    s.tube(Array.from({ length: steps }, (_, k) => path(k / (steps - 1))), (t) => (level === 2 ? 0.06 : 0.043) * (1 - 0.72 * t), level ? 3 : 6, 2, (t) => t * t * 0.4, 0.85);
+    const leaves = [11, 6, 4][level];
+    for (let k = 0; k < leaves; k++) {
+      const t = 0.34 + (0.66 * (k + rand() * 0.6)) / leaves, turn = k * 2.4 + i, long = [0.95, 1.3, 1.9][level] * (1.15 - 0.4 * t);
+      s.frond({ at: path(t), dir: v(Math.cos(turn), 0.35 + rand() * 0.3, Math.sin(turn)).addScaledVector(out, 0.5), long, wide: long * 0.5, cell: 'palme', steps: level === 2 ? 1 : 2, droop: 1.5, shade: [0.45 + 0.25 * t, 0.7 + 0.3 * t], flex: [0.3 * t, 1.1], roll: (rand() - 0.5) * 1.2 });
+    }
+  }
+  return s.build();
+}
+
+/** Palétuvier : perché sur ses racines, les pieds dans la vase, une cime basse et étalée. */
+function mangrove(level: number): THREE.BufferGeometry {
+  const s = new Sculpt(v(0, 3, 0)), rand = rng(29), fork = v(0.2, 2.5, 0.1), sides = [6, 4, 3][level];
+  s.tube([v(0, 0.95, 0), v(0.05, 1.7, 0.03), fork], (t) => 0.16 - 0.04 * t, sides + 1, 0.5, () => 0, 0.75);
+  for (let i = 0; i < [11, 8, 5][level]; i++) {
+    const a = i * 2.39996 + rand() * 0.4, reach = 0.75 + rand() * 0.95, from = 0.85 + rand() * 0.75;
+    s.tube([[0, 0.25, 0.45, 0.65, 0.82, 1], [0, 0.3, 0.55, 0.78, 1], [0, 0.6, 1]][level].map((t) => v(Math.cos(a) * reach * Math.sin(t * 1.57), from * (1 - t ** 2.2) - 0.75 * t ** 3, Math.sin(a) * reach * Math.sin(t * 1.57))), (t) => 0.055 - 0.022 * t, level ? 3 : 5, 0.7, () => 0, 0.7);
+  }
+  for (let i = 0; i < [5, 4, 0][level]; i++) {
+    const a = i * 2.2 + 0.6, out = v(Math.cos(a), 0, Math.sin(a)), long = 1.1 + rand() * 0.6;
+    s.tube([0, 0.5, 1].map((t) => fork.clone().add(v(0, 0.9 * t ** 0.8, 0)).addScaledVector(out, long * t)), (t) => 0.075 - 0.05 * t, 4, 0.5, (t) => t * 0.1, 0.6);
+  }
+  const many = [44, 20, 9][level], size = [1.15, 1.65, 2.4][level];
+  for (let i = 0; i < many; i++) {
+    const t = (i + 0.5) / many, a = i * 2.39996, wide = 2 * Math.sqrt(t) * (0.85 + rand() * 0.3), deep = i % 4 === 0 ? 0.6 : 1;
+    const p = fork.clone().add(v(Math.cos(a) * wide * deep, 0.55 + (1 - t) * 1.1 * deep, Math.sin(a) * wide * deep)), dir = v(Math.cos(a) * (0.3 + t), 0.5 + rand() * 0.4, Math.sin(a) * (0.3 + t));
+    s.frond({ at: p.addScaledVector(dir.clone().normalize(), -size * 0.4), dir, long: size, wide: size, cell: 'bouquet', steps: 1, roll: (rand() - 0.5) * 1.6, shade: [0.42, 0.62 + 0.38 * deep * (1 - t * 0.4)], flex: [0.1, 0.8] });
+  }
+  return s.build();
+}
+
 const SHAPES: Record<Species, { build(level: number): THREE.BufferGeometry; tall: number; wide: number; trunk: number }> = {
   geant: { build: giant, tall: 9.2, wide: 4.6, trunk: 0.34 },
   arborescente: { build: treeFern, tall: 4.4, wide: 2.6, trunk: 0.16 },
   palmier: { build: palm, tall: 7.6, wide: 3.9, trunk: 0.17 },
+  bambou: { build: bamboo, tall: 7.4, wide: 2.9, trunk: 0.42 },
+  paletuvier: { build: mangrove, tall: 4.6, wide: 2.7, trunk: 0.34 },
 };
 
 /** Arbre debout, qu'on peut entailler : pin de la plage ou arbre de la jungle. */
@@ -104,7 +145,7 @@ interface Batch { mesh: THREE.Mesh; geometry: THREE.InstancedBufferGeometry; spo
 const struck: N = uniform(new THREE.Vector2(-1, 0));
 
 /** Où poussent les arbres : toujours les mêmes, sauf là où le joueur a bâti. */
-export function plantJungle(rocks: readonly { x: number; z: number; radius: number }[], built: readonly { x: number; z: number }[]): Trunk[] {
+export function plantJungle(rocks: readonly { x: number; z: number; radius: number }[], built: readonly { x: number; z: number }[], clear: readonly { x: number; z: number; radius: number }[] = []): Trunk[] {
   const out: Trunk[] = TREES.map((t) => ({ species: 'pin', x: t.x, y: heightAt(t.x, t.z), z: t.z, radius: 0.3, size: 1, high: 1, yaw: 0, hidden: false }));
   const fill = (species: Species, n: number, apart: number, seed: number, spot: (rand: () => number) => [number, number], fits: (x: number, z: number, h: number, r: number) => boolean) => {
     const rand = rng(seed), { trunk } = SHAPES[species];
@@ -117,7 +158,19 @@ export function plantJungle(rocks: readonly { x: number; z: number; radius: numb
       i++;
     }
   };
-  const anywhere = (rand: () => number): [number, number] => [(rand() - 0.5) * 128, (rand() - 0.5) * 128];
+  const anywhere = (rand: () => number): [number, number] => [(rand() - 0.5) * 2 * isle.reach, (rand() - 0.5) * 2 * isle.reach];
+  if (isle.id === 'grande') {
+    const mud = (rand: () => number): [number, number] => { const a = rand() * 6.283, r = Math.sqrt(rand()) * (MANGROVE.radius + 4); return [MANGROVE.x + Math.sin(a) * r, MANGROVE.z + Math.cos(a) * r]; };
+    // Les bambous suivent la rivière et ferment la mangrove ; ils passent d'abord, la jungle prend le reste.
+    fill('bambou', 46, 3.4, 421, (rand) => [rand() * 56 - 4, rand() * 86 - 10], (x, z, h) => { const [away] = river(x, z); return h > 0.7 && h < 7 && away > 5 && away < 15; });
+    fill('bambou', 18, 3.4, 422, mud, (_x, _z, h) => h > 1.3 && h < 5);
+    fill('paletuvier', 70, 3.1, 423, mud, (_x, _z, h, r) => h > -0.75 && h < 0.75 && r < 0.85);
+    fill('geant', 270, 4.9, 411, anywhere, (x, z, h, r) => jungle(x, z, h) > 0.35 + r * 0.5);
+    fill('arborescente', 330, 3, 412, anywhere, (x, z, h, r) => jungle(x, z, h) > 0.15 + r * 0.5);
+    fill('palmier', 40, 4.2, 413, (rand) => { const x = (rand() - 0.5) * 118; return [x, shoreZ(x) - 5 - rand() * 14]; }, (_x, _z, h) => h > 0.9 && h < 4.5);
+    fill('palmier', 16, 7, 424, anywhere, (x, z, h) => x > 20 && h > 2 && h < 7 && jungle(x, z, h) < 0.1);
+    return out.filter((t) => !built.some((b) => Math.hypot(b.x - t.x, b.z - t.z) < 1.5 + t.radius) && !clear.some((c) => Math.hypot(c.x - t.x, c.z - t.z) < c.radius));
+  }
   fill('geant', 125, 4.7, 411, anywhere, (x, z, h, r) => jungle(x, z, h) > 0.35 + r * 0.5);
   fill('arborescente', 160, 2.8, 412, anywhere, (x, z, h, r) => jungle(x, z, h) > 0.15 + r * 0.5);
   // Les palmiers bordent la plage et les clairières, jamais devant l'endroit du réveil.
@@ -131,7 +184,8 @@ export class Forest {
   readonly collider: THREE.Mesh[] = [];
   /** Arbres envoyés à la carte graphique, sur le total. */
   shown = 0;
-  private readonly batches: Record<Species, Batch[]>;
+  /** Seules les espèces présentes ont des appels de dessin. */
+  private readonly batches: Partial<Record<Species, Batch[]>>;
   private readonly frustum = new THREE.Frustum();
   private readonly matrix = new THREE.Matrix4();
   private readonly ball = new THREE.Sphere();
@@ -174,7 +228,7 @@ export class Forest {
       this.group.add(batch.mesh);
       return batch;
     });
-    this.batches = { geant: make('geant'), arborescente: make('arborescente'), palmier: make('palmier') };
+    this.batches = Object.fromEntries((Object.keys(SHAPES) as Species[]).filter((s) => trunks.some((t) => t.species === s)).map((s) => [s, make(s)]));
 
     for (const t of trunks) {
       if (t.species === 'pin') continue;
@@ -214,7 +268,7 @@ export class Forest {
       this.ball.radius = Math.max(tall * 0.55, shape.wide * t.size) + 0.6;
       // Hors champ, un arbre proche garde son ombre, qui peut entrer dans l'image.
       if (camera && d > q.treeShade && !this.frustum.intersectsSphere(this.ball)) continue;
-      const level = d < q.treeRange ? 0 : d < q.treeRange * 2.3 ? 1 : 2, k = all.indexOf(this.batches[t.species][level]);
+      const level = d < q.treeRange ? 0 : d < q.treeRange * 2.3 ? 1 : 2, k = all.indexOf(this.batches[t.species]![level]);
       const { spot, form } = all[k], i = all[k].n++ * 4;
       (spot.array as Float32Array).set([t.x, t.y - 0.08, t.z, t.yaw], i);
       (form.array as Float32Array).set([t.size, t.high, (id * 0.618) % 1, id], i);

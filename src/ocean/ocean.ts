@@ -6,7 +6,9 @@ import {
 import type { Quality } from '../core/quality';
 import type { Textures } from '../world/textures';
 import { daylight, hazeColor, sunColor, sunDir, zenith } from '../world/sky';
-import { WORLD_SIZE, heightAt } from '../world/terrain';
+import { LAGOON } from '../world/grande';
+import { isle } from '../world/isle';
+import { WORLD_SIZE, calm, heightAt } from '../world/terrain';
 import type { N as Node } from '../world/tsl';
 import { SHOAL_DEPTH, SHOAL_MIN, WaveProbe } from './probe';
 import { cpuSimulation, gpuSimulation } from './simulation';
@@ -19,6 +21,14 @@ const RANGE = 3;
 function seabed(tex: Textures, xz: Node): Node {
   return (texture(tex.height, xz.div(WORLD_SIZE).add(0.5)) as Node).level(0).r;
 }
+
+/** Eau abritée, de 0 à 1 : le relevé la porte en négatif à la place de l'herbe. Seule la grande île en a. */
+const SHELTERED = isle.id === 'grande';
+const shelter = (tex: Textures, xz: Node): Node =>
+  SHELTERED ? (texture(tex.height, xz.div(WORLD_SIZE).add(0.5)) as Node).level(0).g.negate().clamp(0, 1) : float(0);
+
+/** 1 dans le lagon, 0 dans la rivière et la mangrove, où l'eau est chargée de vase. */
+const clean = (xz: Node): Node => smoothstep(1.5, 1.15, xz.sub(vec2(LAGOON.x, LAGOON.z)).div(vec2(LAGOON.wide, LAGOON.deep)).length());
 
 /** La houle s'écrase sur les hauts-fonds, les longues vagues d'abord. */
 const shoaling = (depth: Node, index: number): Node =>
@@ -34,6 +44,9 @@ function breaker(depth: Node, drift: Node): { phase: Node; height: Node } {
 
 /** Va-et-vient de la nappe d'eau sur le sable. */
 const swash = (drift: Node): Node => sin(time.mul(0.15).add(drift).mul(Math.PI * 2)).mul(0.15).add(0.1);
+
+/** Ce qu'une eau abritée retire à la houle. */
+const LULL = 0.8;
 
 export class Ocean {
   readonly mesh: THREE.Mesh;
@@ -69,7 +82,7 @@ export class Ocean {
   }
 
   /** Hauteur de l'eau en un point du monde, à l'instant de la dernière image. */
-  readonly surface = (x: number, z: number): number => this.probe.height(x, z, this.now, Math.max(0, -heightAt(x, z)));
+  readonly surface = (x: number, z: number): number => this.probe.height(x, z, this.now, Math.max(0, -heightAt(x, z))) * (1 - LULL * calm(x, z));
 
   update(renderer: THREE.WebGPURenderer, camera: THREE.PerspectiveCamera, eye: THREE.Vector3, elapsed: number): void {
     this.now = elapsed;
@@ -115,8 +128,10 @@ export class Ocean {
         const lod: Node = log2(max(rest.z.mul(c.N / c.L), 1)).add(0.4);
         move.addAssign((texture(c.displacement, xz.div(c.L)) as Node).level(lod).xyz.mul(shoaling(depth, i)));
       });
-      const shore: Node = smoothstep(3, 0.2, depth);
-      const y: Node = move.y.add(breaker(depth, drift).height.mul(smoothstep(1.5, 4.5, xz.distance(this.calm)))).add(swash(drift).mul(shore));
+      const lee: Node = float(1).sub(shelter(tex, xz)).toVar(), swell: Node = mix(float(1 - LULL), float(1), lee);
+      move.mulAssign(swell);
+      const shore: Node = smoothstep(3, 0.2, depth).mul(lee.mul(0.7).add(0.3));
+      const y: Node = move.y.add(breaker(depth, drift).height.mul(lee).mul(smoothstep(1.5, 4.5, xz.distance(this.calm)))).add(swash(drift).mul(shore));
       return vec3(xz.x.add(move.x), y, xz.y.add(move.z));
     })() as Node;
 
@@ -128,13 +143,13 @@ export class Ocean {
       const dist: Node = toEye.length().toVar();
       const V: Node = toEye.div(dist).toVar();
       const depth: Node = max(seabed(tex, xz).negate(), 0).toVar();
-      const drift: Node = driftAt(xz).toVar();
+      const drift: Node = driftAt(xz).toVar(), lee: Node = float(1).sub(shelter(tex, xz)).toVar();
 
       const slope: Node = vec2(0).toVar();
       const jac: Node = vec3(0).toVar(); // dDx/dx, dDz/dz, dDx/dz
       cascades.forEach((c, i) => {
         const uv: Node = xz.div(c.L);
-        const k: Node = shoaling(depth, i).toVar();
+        const k: Node = shoaling(depth, i).mul(mix(float(0.34), float(1), lee)).toVar();
         const d: Node = texture(c.derivatives, uv).mul(k).toVar();
         slope.addAssign(d.xy);
         jac.addAssign(vec3(d.z, d.w, (texture(c.displacement, uv) as Node).w.mul(k)));
@@ -150,15 +165,15 @@ export class Ocean {
       ).div(2 * e);
       const roll = breaker(depth, drift);
       const rollSlope: Node = breaker(depth.add(0.03), drift).height.sub(breaker(max(depth.sub(0.03), 0), drift).height).div(0.06);
-      sl.addAssign(clamp(rollSlope, -4, 4).mul(grad));
+      sl.addAssign(clamp(rollSlope, -4, 4).mul(grad).mul(lee));
       const normal: Node = normalize(vec3(sl.x.negate(), 1, sl.y.negate())).toVar();
 
       // --- Écume : crêtes qui se replient (jacobien), rouleaux, lisière.
       const column: Node = p.y.sub(seabed(tex, p.xz)).toVar();
       const crest: Node = clamp(float(0.74).sub(J).mul(1.6), 0, 1).mul(smoothstep(0.5, 3, depth));
-      const front: Node = smoothstep(0.5, 0.12, roll.phase).mul(smoothstep(0.02, 0.1, roll.phase)).mul(smoothstep(3.6, 1.3, depth)).mul(smoothstep(0.05, 0.4, depth));
-      const wash: Node = smoothstep(1.3, 0.05, depth).mul(0.42);
-      const lip: Node = smoothstep(0.16, 0.03, column).mul(0.55);
+      const front: Node = smoothstep(0.5, 0.12, roll.phase).mul(smoothstep(0.02, 0.1, roll.phase)).mul(smoothstep(3.6, 1.3, depth)).mul(smoothstep(0.05, 0.4, depth)).mul(lee);
+      const wash: Node = smoothstep(1.3, 0.05, depth).mul(0.42).mul(lee);
+      const lip: Node = smoothstep(0.16, 0.03, column).mul(0.55).mul(lee.mul(0.8).add(0.2));
       const cover: Node = clamp(max(max(crest, front.mul(0.95)), max(wash, lip)), 0, 1).toVar();
       const lace: Node = texture(tex.noise, xz.mul(0.13).add(vec2(time.mul(0.004), 0))).b.mul(0.4)
         .add(texture(tex.noise, xz.yx.mul(0.47)).b.mul(0.35)).add(texture(tex.noise, xz.mul(1.3)).g.mul(0.25));
@@ -182,7 +197,7 @@ export class Ocean {
 
       // --- Corps de l'eau : vert sombre, plus clair sur le sable, crêtes traversées par la lumière.
       const shallow: Node = exp(depth.mul(-0.55));
-      const water: Node = mix(vec3(0.012, 0.04, 0.047), vec3(0.075, 0.1, 0.085), shallow);
+      const water: Node = mix(vec3(0.012, 0.04, 0.047), SHELTERED ? mix(mix(vec3(0.075, 0.078, 0.034), vec3(0.05, 0.19, 0.18), clean(xz)), vec3(0.075, 0.1, 0.085), lee) : vec3(0.075, 0.1, 0.085), shallow);
       const against: Node = pow(clamp(sunDir.dot(V.negate()), 0, 1), 3);
       const lift: Node = clamp(p.y.sub(0.2).div(1.8), 0, 1);
       const body: Node = water.mul(1.25).add(vec3(0.05, 0.13, 0.1).mul(lift.mul(against.mul(1.2).add(0.25)))).mul(daylight);
@@ -193,7 +208,7 @@ export class Ocean {
       surface.assign(mix(surface, foamLit, foam.mul(0.9)));
 
       // Longueur d'eau traversée par le regard, bien plus grande que la profondeur en vue rasante.
-      const clear: Node = exp(max(column, 0).div(max(V.y, 0.12)).mul(-0.85));
+      const clear: Node = exp(max(column, 0).div(max(V.y, 0.12)).mul(SHELTERED ? mix(mix(float(-1.5), float(-0.42), clean(xz)), float(-0.85), lee) : -0.85));
       const alpha: Node = max(max(float(1).sub(clear), fresnel), foam).mul(smoothstep(0, 0.05, column));
       return vec4(surface, alpha);
     })() as Node;

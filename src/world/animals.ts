@@ -4,6 +4,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, rng } from '../core/noise';
 import type { Items } from './items';
 import type { Forest, Trunk } from './forest';
+import { PLAIN } from './grande';
+import { isle } from './isle';
 import { beachMask, heightAt, jungle, shoreZ, slopeAt } from './terrain';
 import type { N } from './tsl';
 
@@ -267,14 +269,16 @@ export class Animals {
       }
     };
     spawn('crabe', 12, () => { const x = (this.rand() - 0.5) * 46; return [x, shoreZ(x) - 1 - this.rand() * 6]; });
+    if (isle.id === 'grande') spawn('lapin', 14, () => [PLAIN.x + (this.rand() - 0.5) * 90, PLAIN.z + (this.rand() - 0.5) * 80]);
     spawn('lapin', 9, () => { const x = (this.rand() - 0.5) * 50; return [x, shoreZ(x) - 14 - this.rand() * 18]; });
     const wild = forest.trunks.filter((t) => t.species !== 'pin');
     const under = (): [number, number] => {
       const t = wild[Math.floor(this.rand() * wild.length)] ?? { x: 0, z: 0 }, a = this.rand() * 6.28, d = 1 + this.rand() * 3;
       return [t.x + Math.cos(a) * d, t.z + Math.sin(a) * d];
     };
-    spawn('rale', 10, under);
-    spawn('lezard', many, under);
+    const crowd = isle.id === 'grande' ? 2 : 1;
+    spawn('rale', 10 * crowd, under);
+    spawn('lezard', many * crowd, under);
     const perches = forest.trunks.flatMap((t, i) => (canPerch(t) ? [i] : []));
     for (let f = 0; f < 4 && perches.length > 4; f++) {
       const tree = perches[Math.floor(((f + 0.5) / 4) * perches.length)], at = this.perch(tree);
@@ -289,7 +293,7 @@ export class Animals {
     for (let i = 0; i < 5; i++) {
       const object = posed(bird, feather);
       this.group.add(object);
-      this.gulls.push({ object, phase: i * 1.7, radius: 14 + i * 5, height: 13 + i * 2.5, x: (i - 2) * 12, z: 52 + i * 9 });
+      this.gulls.push({ object, phase: i * 1.7, radius: 14 + i * 5, height: 13 + i * 2.5, x: (i - 2) * 12, z: (isle.id === 'grande' ? 84 : 52) + i * 9 });
     }
   }
 

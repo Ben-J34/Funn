@@ -1,15 +1,16 @@
 import * as THREE from 'three/webgpu';
-import { assemble, canAssemble, cook, usesOf, type Assembly, type Effect } from './craft/assemble';
+import { assemble, canAssemble, cook, portionsOf, usesOf, type Assembly, type Effect } from './craft/assemble';
 import { Bag } from './craft/bag';
 import { Belt } from './craft/belt';
 import { BASES, type BaseId, type Matter } from './craft/matter';
 import { BRANCHES, discovery, type DiscoveryId } from './craft/plans';
-import { FLOATS_NEEDED, fitsRaft } from './craft/raft';
+import { FLOATS_NEEDED, fitsRaft, isFloat } from './craft/raft';
 import { advice, kindOf, placeFor, slotOf, type ShelterState } from './craft/shelter';
 import { familyOf, isTool } from './craft/sort';
 import type { Ground, Sound } from './audio/sound';
-import { BAR, REFUSALS, epilogue, obstacle, rations } from './survival/voyage';
-import { DAWN, type Climate } from './survival/climate';
+import { REFUSALS, eatenOnTheWay, epilogue, obstacle, passage, rations, tooHeavy, weigh } from './survival/voyage';
+import { SAVE_KEY, STATE_KEY, crossTo, leaveWith, load, read, write, type Save } from './survival/save';
+import type { Climate } from './survival/climate';
 import { Line, abundance, speciesAt } from './survival/fishing';
 import { Vitals } from './survival/vitals';
 import { Gait } from './player/gait';
@@ -17,30 +18,35 @@ import type { Hand, Motion } from './player/hand';
 import type { Player } from './player/player';
 import { BeltBar } from './ui/beltBar';
 import { Bench, type Page } from './ui/bench';
+import { keepFullscreen } from './ui/screen';
 import type { Thumbs } from './ui/thumbs';
 import { FALL, type Animal, type Animals } from './world/animals';
 import type { Camp, Structure } from './world/camp';
 import type { Effects } from './world/effects';
 import { ROD, type Items, type Pickup } from './world/items';
 import type { Forest, Trunk } from './world/forest';
+import { SIGHTS } from './world/grande';
+import { isle, type IsleId } from './world/isle';
 import { settleTrees } from './world/plants';
 import type { Raft } from './world/raft';
 import type { Tackle } from './world/tackle';
-import { heightAt, jungle, slopeAt } from './world/terrain';
-import { LADDER, SPOTS, WRECK, deckAt, type SpotId } from './world/wreck';
+import { heightAt, jungle, shoreZ, slopeAt } from './world/terrain';
+import { LADDER, SPOTS, WRECK, WRECKED, deckAt, type SpotId } from './world/wreck';
 import { walker } from './world/zones';
 
-const SAVE_KEY = 'funn.bag';
-const STATE_KEY = 'funn.state';
 /** Aptitude minimale pour qu'un geste soit proposé. */
 const ABLE = 0.25;
 /** Bois qu'un arbre peut donner avant de se reposer, et ce qui tombe avec. */
-const TREE_GIFT: Record<Trunk['species'], { wood: number; extra: BaseId }> = {
+const TREE_GIFT: Record<Trunk['species'], { wood: number; stem?: BaseId; extra: BaseId }> = {
   pin: { wood: 5, extra: 'resine' },
   geant: { wood: 6, extra: 'liane' },
   arborescente: { wood: 2, extra: 'fougere' },
   palmier: { wood: 3, extra: 'fougere' },
+  bambou: { wood: 6, stem: 'bambou', extra: 'bambou' },
+  paletuvier: { wood: 4, extra: 'liane' },
 };
+/** Ce qu'une vraie lame d'abattage ajoute au coup. */
+const EDGE: Partial<Record<string, number>> = { hache: 1.8, coupecoupe: 3 };
 /** Objets laissés au sol que l'on retrouve d'une partie à l'autre, les plus récents d'abord. */
 const MAX_LEFT = 120;
 const FIRE_REACH = 3.6;
@@ -87,26 +93,6 @@ interface Throw { matter: Matter; object: THREE.Object3D; velocity: THREE.Vector
 /** Geste possible à cet instant avec l'objet tenu. */
 interface Gesture { label: string; motion?: Motion; run: () => void }
 
-function read(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null; // stockage bloqué : la partie ne sera pas conservée
-  }
-}
-
-/** Partie effacée : plus rien ne s'écrit avant le rechargement. */
-let erased = false;
-
-function write(key: string, value: string): void {
-  if (erased) return;
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    /* idem */
-  }
-}
-
 function label(button: HTMLButtonElement, key: string, text: string): void {
   if (button.dataset.text === text) return;
   button.dataset.text = text;
@@ -115,12 +101,12 @@ function label(button: HTMLButtonElement, key: string, text: string): void {
 }
 
 /** Où se trouvent les ouvrages sauvegardés : aucun arbre n'y pousse. Lu avant même que l'île soit dressée. */
-export function builtPlaces(): { x: number; z: number }[] {
-  try {
-    return (JSON.parse(read(STATE_KEY) ?? 'null')?.camp ?? []).filter((s: { x: unknown; z: unknown }) => Number.isFinite(s?.x) && Number.isFinite(s?.z));
-  } catch {
-    return [];
-  }
+export const builtPlaces = (): { x: number; z: number }[] => load()?.lands[isle.id]?.camp ?? [];
+
+/** Où l'on reprend : là où l'on s'était arrêté, ou sur la plage d'arrivée. */
+export function savedPlace(): { x: number; z: number; from?: IsleId } | null {
+  const s = load(), at = s?.isle === isle.id ? s.lands[isle.id]?.at : undefined;
+  return s?.from ? { x: 0, z: shoreZ(0) - 4, from: s.from } : at && heightAt(...at) > 0.2 ? { x: at[0], z: at[1] } : null;
 }
 
 /** Relie le joueur, le sac, l'atelier et le monde. */
@@ -157,6 +143,11 @@ export class Game {
   private readonly thrown: Throw[] = [];
   /** Où l'on se réveille : la plage, puis le dernier abri où l'on a dormi. */
   private readonly wake: THREE.Vector2;
+  /** Dernier pas sur la terre ferme : c'est là qu'on reprend. */
+  private readonly foot: THREE.Vector2;
+  /** Les îles, telles qu'on les a laissées ; et celle d'où l'on arrive. */
+  private lands: Save['lands'] = {};
+  private from?: IsleId;
   private torchLeft = TORCH_SECONDS;
   private gainTimer = 0;
   private held: Matter | null = null;
@@ -186,7 +177,8 @@ export class Game {
 
   constructor(private readonly world: World, private readonly touch: boolean) {
     ({ player: this.player, items: this.items, effects: this.effects, raft: this.raft, animals: this.animals, camp: this.camp, tackle: this.tackle, climate: this.climate, sound: this.sound, hand: this.hand } = world);
-    this.wake = new THREE.Vector2(world.spawn.x, world.spawn.z);
+    this.foot = new THREE.Vector2(world.spawn.x, world.spawn.z);
+    this.wake = new THREE.Vector2(0, shoreZ(0) - 9);
     this.bag = Bag.restore(read(SAVE_KEY));
     this.restoreState();
     this.bag.onChange = () => this.syncBag();
@@ -194,7 +186,7 @@ export class Game {
     this.bench = new Bench(this.bag, this.belt, this.known, world.thumbs, {
       assemble: (parts) => this.assemble(parts),
       drop: (matter, all) => this.drop(matter, all ? this.bag.count(matter.key) : 1),
-      eat: (matter) => this.eat(matter, usesOf(matter).nourrir),
+      eat: (matter) => this.eat(matter, portionsOf(matter)),
       strap: (matter) => {
         if (this.belt.slots.includes(matter.key)) this.belt.remove(matter.key);
         else this.belt.place(matter.key, (k) => this.isToolKey(k));
@@ -255,6 +247,9 @@ export class Game {
   start(): void {
     this.started = true;
     this.player.setActive(true);
+    if (isle.id === 'grande' && !this.known.has('terre')) this.discover('terre');
+    else this.toast(this.from ? 'Tu tires le radeau au sec.' : this.known.size ? 'Tu reprends où tu en étais.' : 'Le froid gagne. Fouille la plage et les pins, puis ouvre l’atelier : deux choses dures, pour commencer.');
+    this.saveState();
   }
 
   /** Coffre ouvert, dont le contenu s'affiche à côté du sac. */
@@ -290,7 +285,7 @@ export class Game {
   sail(dt: number, now: number): void {
     if (this.gone) {
       const p = this.raft.group.position, r = Math.hypot(p.x, p.z);
-      return this.raft.update(dt, r < BAR * 1.8 ? this.push.set(p.x / r, p.z / r) : null, now);
+      return this.raft.update(dt, r < isle.bar * 1.8 ? this.push.set(p.x / r, p.z / r) : null, now);
     }
     const steering = this.player.aboard && this.started && !this.bench.open;
     const push = steering ? this.player.heading(this.push) : null, rowing = this.held?.plan === 'rame' && !!push && push.length() > 0.3;
@@ -309,45 +304,41 @@ export class Game {
   /** Aux abords de la barre : elle s'ouvre, ou elle renvoie en laissant deviner pourquoi. */
   private cross(): void {
     const { x, z } = this.raft.group.position, r = Math.hypot(x, z);
-    if (r < BAR - 25) this.turned = false;
-    if (r < BAR - 10) return;
-    const stop = obstacle({ raft: this.raft.state, x, z, food: rations(this.bag.list()), clouds: this.climate.clouds });
+    if (r < isle.bar - 25) this.turned = false;
+    if (r < isle.bar - 10) return;
+    const weight = weigh(this.bag.list()), { load: most } = this.raft.state;
+    const stop = obstacle({ raft: this.raft.state, x, z, way: isle.way, weight, food: rations(this.bag.list()), clouds: this.climate.clouds });
     this.raft.open = !stop;
-    if (stop && r > BAR && !this.turned) {
+    if (stop && r > isle.bar && !this.turned) {
       this.turned = true;
-      this.toast(REFUSALS[stop]);
-    } else if (!stop && r > BAR + 12) this.leave();
+      this.toast(stop === 'charge' ? tooHeavy(weight, most) : REFUSALS[stop]);
+    } else if (!stop && r > isle.bar + 12) this.leave();
   }
 
-  /** Quitter l'île : le radeau file, l'image s'éteint, et la partie se raconte. */
+  /** Quitter l'île : le radeau file, l'image s'éteint, et la traversée se raconte. */
   private leave(): void {
     this.gone = true;
     this.player.setActive(false);
     this.discover('large');
+    const to: IsleId = isle.id === 'epave' ? 'grande' : 'epave', first = to === 'grande' && !this.known.has('terre');
     const known = (ids: DiscoveryId[]) => ids.filter((id) => this.known.has(id)).length, all = BRANCHES.flatMap((b) => b.items.map((d) => d.id));
-    const { lines, sum } = epilogue({ days: this.climate.days, night: this.climate.night, raft: this.raft.state, pages: known(['page1', 'page2', 'page3']), cabin: known(['cabane']) > 0, found: known(all), total: all.length });
+    const tale = first
+      ? epilogue({ days: this.climate.days, night: this.climate.night, raft: this.raft.state, pages: known(['page1', 'page2', 'page3']), cabin: known(['cabane']) > 0, found: known(all), total: all.length })
+      : { lines: passage(to, this.climate.night), sum: '' };
     const end = document.getElementById('end')!, row = document.createElement('div');
-    const button = (text: string, run: (b: HTMLButtonElement) => void) => {
-      const b = document.createElement('button');
-      b.textContent = text;
-      b.onclick = () => run(b);
-      row.append(b);
-    };
-    button('Rester encore sur l’île', () => this.stay());
-    let sure = false;
-    button('Nouvelle partie', (b) => {
-      if (!sure) {
-        sure = true;
-        b.textContent = 'Tout effacer ? Appuie encore';
-        return;
-      }
-      erased = true;
-      for (const key of [SAVE_KEY, STATE_KEY]) localStorage.removeItem(key);
-      location.reload();
-    });
-    end.replaceChildren(...lines.map((l) => Object.assign(document.createElement('p'), { textContent: l })), Object.assign(document.createElement('p'), { textContent: sum, className: 'sum' }), row);
+    const button = (text: string, run: () => void) => row.append(Object.assign(document.createElement('button'), { textContent: text, onclick: run }));
+    button(first ? 'Suivre la fumée' : 'Poursuivre', () => this.voyage(to));
+    button('Faire demi-tour', () => this.stay());
+    end.replaceChildren(...[...tale.lines, tale.sum].filter(Boolean).map((l) => Object.assign(document.createElement('p'), { textContent: l, className: l === tale.sum ? 'sum' : '' })), row);
     [...end.children].forEach((c, i) => (c as HTMLElement).style.setProperty('--i', String(i)));
     end.hidden = false;
+  }
+
+  /** Trois jours de mer : on mange en route, puis la page recharge l'autre île. Celle-ci reste comme elle est. */
+  private voyage(to: IsleId): void {
+    this.bag.take(eatenOnTheWay(this.bag.list()));
+    keepFullscreen();
+    leaveWith(JSON.stringify(crossTo(this.snapshot(), to)), this.bag.serialize());
   }
 
   /** Demi-tour : rien n'est perdu, ni le radeau, ni le sac. */
@@ -414,7 +405,9 @@ export class Game {
     this.player.nod(gait.bob * calm, gait.sway * 0.009 * calm, roll * calm + this.effects.shake);
     if (!this.started || !standing) return;
 
-    const h = heightAt(p.x, p.z), wet = !perched && h < -0.05;
+    const h = heightAt(p.x, p.z);
+    if (!perched && h > 0.3 && floor < h + 0.1) this.foot.set(p.x, p.z);
+    const wet = !perched && h < -0.05;
     const ground: Ground = perched ? 'bois' : wet ? 'eau' : floor > h + 0.1 || slopeAt(p.x, p.z) > 0.7 ? 'roche' : h > 2.6 ? 'herbe' : 'sable';
     const landed = gait.dip < -0.03 && falling >= -0.03;
     if (!step && !landed) return;
@@ -491,7 +484,8 @@ export class Game {
       this.player.land(this.wake.x, this.wake.y);
       this.toast('Le froid t’a pris. Tu reprends conscience, transi.');
     }
-    if (this.player.aboard && Math.hypot(p.x - WRECK.x, p.z - WRECK.z) < 27) this.discover('epave');
+    if (WRECKED && this.player.aboard && Math.hypot(p.x - WRECK.x, p.z - WRECK.z) < 27) this.discover('epave');
+    if (isle.id === 'grande') for (const s of SIGHTS) if (Math.hypot(p.x - s.x, p.z - s.z) < s.radius) this.discover(s.id);
     if ((this.saveIn -= dt) <= 0) this.saveState();
   }
 
@@ -499,7 +493,7 @@ export class Game {
   private raftStep(): string | null {
     const r = this.raft, at = r.group.position, { foot, top } = LADDER;
     if (this.player.perched) return Math.hypot(top.x - this.eye.x, top.z - this.eye.z) < 1.9 ? 'Regagner le radeau' : null;
-    if (this.player.aboard && Math.hypot(foot.x - at.x, foot.z - at.z) < 6.5) return 'Monter à bord';
+    if (WRECKED && this.player.aboard && Math.hypot(foot.x - at.x, foot.z - at.z) < 6.5) return 'Monter à bord';
     if (this.player.aboard) return r.depth < 1 ? 'Débarquer' : null;
     return r.state.ready && Math.hypot(at.x - this.eye.x, at.z - this.eye.z) < 3 ? 'Embarquer' : null;
   }
@@ -593,12 +587,38 @@ export class Game {
       this.sound.play('fouiller');
       this.toggleBench(true, 'coffre');
     } };
+    const trap = this.camp.trapNear(this.eye, 2.4, this.forward), caught = trap ? this.camp.caught(trap, this.climate.days) : 0;
+    if (trap && caught) return { label: `Relever la nasse (${caught})`, run: () => this.lift(trap, caught) };
     const door = this.camp.doorNear(this.eye, this.forward);
     return door && { label: door.ajar ? 'Fermer la porte' : 'Ouvrir la porte', run: () => {
       this.camp.swing(door);
       this.sound.play('batir');
       this.saveState();
     } };
+  }
+
+  /** Vide la nasse, et la remet à l'eau. */
+  private lift(trap: Structure, n: number): void {
+    trap.since = this.climate.days;
+    this.sound.play('eau');
+    this.effects.particles.burst('embrun', new THREE.Vector3(trap.x, 0.1, trap.z), 14);
+    if (!this.hand.busy) this.hand.play('prendre');
+    const fish = BASES[this.climate.night ? 'lanterne' : 'poisson'];
+    this.receive(fish, n);
+    this.announce(`+ ${n} ${fish.name}`);
+    this.saveState();
+  }
+
+  private setTrap(m: Matter): void {
+    const [x, z] = this.ahead(1.7), h = heightAt(x, z);
+    if (h > -0.3) return this.toast('Il lui faut assez d’eau pour la couvrir à moitié.');
+    if (h < -1.15) return this.toast('Trop profond : tu ne pourrais plus la relever.');
+    if (this.camp.trapNear(new THREE.Vector3(x, 0, z), 5)) return this.toast('Trop près de l’autre : elles se voleraient la prise.');
+    if (!this.spend(m)) return;
+    this.sound.play('eau');
+    this.camp.place({ matter: m, x, z, yaw: Math.atan2(this.forward.x, this.forward.z), since: this.climate.days });
+    this.toast('Elle s’enfonce, et l’eau se referme. Reviens plus tard.');
+    this.saveState();
   }
 
   private bedStep(): string | null {
@@ -748,7 +768,7 @@ export class Game {
     if (this.player.aboard) return this.held?.plan === 'rame' ? null : best((m) => (m.plan === 'rame' ? 1 : 0));
     const bite = (m: Matter) => Math.max(usesOf(m).trancher, usesOf(m).frapper * 0.6);
     if (this.animals.within(this.eye, this.forward, 2.6)) return best((m) => bite(m) * (m.plan === 'lance' ? 2 : 1));
-    if (this.world.forest.at(this.eye, this.forward) >= 0) return best((m) => bite(m) * (m.plan === 'hache' ? 2 : 1));
+    if (this.world.forest.at(this.eye, this.forward) >= 0) return best((m) => bite(m) * (EDGE[m.plan ?? ''] ?? 1));
     const home = this.camp.shelterNear(this.eye.x, this.eye.z, 2.8);
     const fit = home && best((m) => (placeFor(home.matter, home.parts ?? [], m) ? 1 : 0));
     if (fit) return fit;
@@ -766,6 +786,12 @@ export class Game {
     if (this.player.aboard || this.player.perched) return null;
     const chest = this.camp.chestNear(this.eye, 1.8, this.forward);
     if (chest) return { label: 'Démonter : Coffre', motion: 'prendre', run: () => (chest.stash!.list().length ? this.toast('Il n’est pas vide. Ouvre-le et reprends d’abord ce qu’il contient.') : this.dismantle(chest, -1)) };
+    const trap = this.camp.trapNear(this.eye, 2, this.forward);
+    if (trap) return { label: 'Reprendre la nasse', motion: 'prendre', run: () => {
+      const n = this.camp.caught(trap, this.climate.days);
+      if (n) this.lift(trap, n);
+      this.dismantle(trap, -1);
+    } };
     const s = this.camp.shelterNear(this.eye.x, this.eye.z, 2.8);
     if (!s) return null;
     const i = this.camp.aimed(s, this.eye, this.forward), name = (s.parts?.[i]?.matter ?? s.matter).name;
@@ -799,23 +825,24 @@ export class Game {
       }
     }
     const tree = this.world.forest.at(this.eye, this.forward);
-    if (tree >= 0 && bite > ABLE) return { label: 'Entailler l’arbre', motion: 'frapper', run: () => this.chop(tree, m.plan === 'hache' ? bite * 1.8 : bite) };
+    if (tree >= 0 && bite > ABLE) return { label: 'Entailler l’arbre', motion: 'frapper', run: () => this.chop(tree, bite * (EDGE[m.plan ?? ''] ?? 1)) };
 
     if (ashore) {
       const work = this.workGesture(m);
       if (work) return work;
+      if (m.plan === 'nasse') return { label: 'Poser la nasse', motion: 'poser', run: () => this.setTrap(m) };
       if (m.plan === 'foyer' || m.plan === 'coffre') return { label: `Bâtir : ${m.name}`, motion: 'poser', run: () => this.build(m) };
       const at = this.raft.group.position;
       if (this.raft.exists) {
         const near = Math.hypot(at.x - this.eye.x, at.z - this.eye.z) < 3.4;
         if (near && !this.raft.full && fitsRaft(m)) return { label: 'Fixer au radeau', motion: 'poser', run: () => this.extendRaft(m) };
-      } else if (m.plan === 'flotteur') {
+      } else if (isFloat(m)) {
         return heightAt(x, z) < 0.4
           ? { label: 'Mettre à l’eau', motion: 'poser', run: () => this.extendRaft(m) }
           : { label: 'Mettre à l’eau', run: () => this.toast('Il faut l’apporter au bord de la plage.') };
       }
     }
-    if (uses.nourrir > ABLE && uses.nourrir >= uses.bruler && !m.plan) return { label: 'Manger', motion: 'manger', run: () => this.eat(m, uses.nourrir) };
+    if (m.plan ? portionsOf(m) > 0 : uses.nourrir > ABLE && uses.nourrir >= uses.bruler) return { label: 'Manger', motion: 'manger', run: () => this.eat(m, portionsOf(m)) };
     if (ashore && m.plan === 'torche') return { label: 'Allumer un feu', motion: 'poser', run: () => this.light(this.bag.list().map((s) => s.matter).find((k) => !k.plan && usesOf(k).bruler > 0.35) ?? null, true) };
     if (ashore && uses.bruler > 0.35 && !m.plan) return { label: 'Allumer un feu', motion: 'poser', run: () => this.light(m, false) };
     if (m.plan === 'lance') return { label: 'Lancer', motion: 'lancer', run: () => this.hurl(m, 1.1, 14) };
@@ -997,7 +1024,7 @@ export class Game {
     w.left--;
     const [x, z] = this.ahead(1.1, (w.left % 2 ? 1 : -1) * 0.9);
     // La branche tombe du houppier.
-    this.items.drop(BASES.bois, x, z, false, false, new THREE.Vector3(t.x, t.y + 3.4, t.z));
+    this.items.drop(BASES[gift.stem ?? 'bois'], x, z, false, false, new THREE.Vector3(t.x, t.y + 3.4, t.z));
     if (w.left % 2) this.items.drop(BASES[gift.extra], x + 0.4, z + 0.3, false, false, cut);
   }
 
@@ -1048,32 +1075,52 @@ export class Game {
 
   private saveState(): void {
     this.saveIn = 5;
+    write(STATE_KEY, JSON.stringify(this.snapshot()));
+  }
+
+  /** La partie telle qu'elle est : ce que l'on porte d'un côté, ce qui reste sur cette île de l'autre. */
+  private snapshot(): Save {
     const { warmth, food } = this.vitals, { home, parts } = this.raft;
-    write(STATE_KEY, JSON.stringify({
-      warmth, food, belt: this.belt.slots, held: this.held?.key ?? null, days: this.climate.days, looted: [...this.looted], raft: { x: home.x, z: home.y, parts }, known: [...this.known], camp: this.camp.built, wake: this.wake.toArray(),
-      left: this.items.pickups.filter((p) => !p.natural).slice(-MAX_LEFT).map(({ matter, home }) => [matter, +home.x.toFixed(2), +home.z.toFixed(2)]),
-    }));
+    return {
+      isle: isle.id, ...(!this.started && this.from && { from: this.from }),
+      warmth, food, belt: this.belt.slots, held: this.held?.key ?? null, days: this.climate.days, looted: [...this.looted], known: [...this.known],
+      raft: { x: home.x, z: home.y, parts },
+      lands: {
+        ...this.lands,
+        [isle.id]: {
+          camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
+          left: this.items.pickups.filter((p) => !p.natural).slice(-MAX_LEFT).map(({ matter, home }) => [matter, +home.x.toFixed(2), +home.z.toFixed(2)] as [Matter, number, number]),
+        },
+      },
+    };
   }
 
   private restoreState(): void {
-    try {
-      const s = JSON.parse(read(STATE_KEY) ?? 'null');
-      if (!s) return;
-      if (s.warmth > 0 && s.warmth <= 1) this.vitals.warmth = Math.max(0.3, s.warmth);
-      this.belt.restore(s.belt);
-      this.recall = typeof s.held === 'string' ? s.held : null;
-      if (s.food >= 0 && s.food <= 1) this.vitals.food = s.food;
-      if (s.days >= DAWN && s.days < 1e6) this.climate.days = s.days;
-      for (const { id } of SPOTS) if (s.looted?.includes(id)) this.looted.add(id);
-      const ids = new Set(BRANCHES.flatMap((b) => b.items.map((d) => d.id)));
-      for (const id of s.known) if (ids.has(id)) this.known.add(id);
-      for (const b of s.camp) this.camp.place(b);
-      this.wake.fromArray(s.wake);
-      if (s.raft.parts.length && this.raft.launch(s.raft.x, s.raft.z)) s.raft.parts.forEach((m: Matter) => this.raft.add(m));
-      for (const [m, x, z] of s.left ?? []) this.items.drop(m, x, z);
-    } catch {
-      /* sauvegarde illisible : on repart de zéro */
-    }
+    const s = load(), land = s?.lands[isle.id];
+    if (!s) return;
+    this.vitals.warmth = s.warmth;
+    this.vitals.food = s.food;
+    this.belt.restore(s.belt);
+    this.recall = s.held ?? null;
+    this.climate.days = s.days;
+    this.from = s.from;
+    this.lands = s.lands;
+    for (const { id } of SPOTS) if (s.looted.includes(id)) this.looted.add(id);
+    const ids = new Set(BRANCHES.flatMap((b) => b.items.map((d) => d.id)));
+    for (const id of s.known) if (ids.has(id)) this.known.add(id);
+    // Un ouvrage illisible ne doit pas emporter les autres.
+    const each = <T>(list: readonly T[], run: (o: T) => void) => list.forEach((o) => {
+      try {
+        run(o);
+      } catch (e) {
+        console.warn('Sauvegarde : élément illisible', e);
+      }
+    });
+    each(land?.camp ?? [], (b) => this.camp.place(b as Structure));
+    if (land?.wake) this.wake.fromArray(land.wake);
+    each(land?.left ?? [], ([m, x, z]) => this.items.drop(m, x, z));
+    const { x, z, parts } = s.raft, beach = [4, -6, 9, -11, 14].map((bx): [number, number] => [bx, shoreZ(bx) + 1]);
+    if (parts.length && [...(x !== undefined && z !== undefined && isle.id === s.isle ? [[x, z] as [number, number]] : []), ...beach].some((p) => this.raft.launch(...p))) each(parts, (m) => this.raft.add(m));
   }
 
   private syncBag(): void {

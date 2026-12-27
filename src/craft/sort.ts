@@ -12,13 +12,14 @@ export const FAMILY_LABELS: Record<Family, string> = {
 };
 
 /** Ce qui sert tenu en main, du plus recherché au plus simple. */
-const TOOLS: PlanId[] = ['hache', 'lance', 'couteau', 'canne', 'masse', 'torche', 'rame', 'eclat'];
-const CAMP: PlanId[] = ['flotteur', 'voile', 'gouvernail', 'claie', 'torchis', 'mur', 'litiere', 'porte'];
+const TOOLS: PlanId[] = ['coupecoupe', 'hache', 'lance', 'couteau', 'canne', 'masse', 'torche', 'rame', 'eclat'];
+const CAMP: PlanId[] = ['flotteur', 'balancier', 'voile', 'gouvernail', 'claie', 'torchis', 'mur', 'litiere', 'porte'];
 
 export const isTool = (m: Matter): boolean => !!m.plan && TOOLS.includes(m.plan);
 
 export function familyOf(m: Matter): Family {
   if (isTool(m)) return 'outil';
+  if (m.plan && PLANS.some((p) => p.id === m.plan && p.portions)) return 'vivre';
   if (m.plan && (CAMP.includes(m.plan) || PLANS.some((p) => p.id === m.plan && p.structure))) return 'camp';
   const u = usesOf(m);
   // Une tige se mâche au besoin, mais on la cherche d'abord pour nouer.

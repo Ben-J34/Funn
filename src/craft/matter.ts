@@ -14,7 +14,8 @@ export const PROPERTY_LABELS: Record<Property, string> = {
 };
 
 export type BaseId = 'pierre' | 'bois' | 'liane' | 'algue' | 'silex' | 'fougere' | 'resine' | 'argile' | 'baies'
-  | 'chair' | 'peau' | 'os' | 'toile' | 'cuivre' | 'fer' | 'poisson' | 'lanterne';
+  | 'chair' | 'peau' | 'os' | 'toile' | 'cuivre' | 'fer' | 'poisson' | 'lanterne'
+  | 'bambou' | 'sel' | 'nacre' | 'obsidienne' | 'igname';
 
 export interface Matter {
   /** Identité d'empilement : deux matières de même clé sont interchangeables. */
@@ -95,6 +96,22 @@ export const BASES: Record<BaseId, Matter> = {
   }),
   fer: base('fer', 'Clous de forge', 0.4, {
     durete: 0.95, inflammabilite: 0, souplesse: 0.12, vivant: 0, instabilite: 0.05,
+  }),
+  // La grande île.
+  bambou: base('bambou', 'Bambou', 0.3, {
+    durete: 0.5, inflammabilite: 0.68, souplesse: 0.3, vivant: 0.3, instabilite: 0.03,
+  }),
+  sel: base('sel', 'Sel', 0.2, {
+    durete: 0.2, inflammabilite: 0, souplesse: 0.04, vivant: 0, instabilite: 0.02,
+  }),
+  nacre: base('nacre', 'Nacre', 0.15, {
+    durete: 0.68, inflammabilite: 0, souplesse: 0.04, vivant: 0.04, instabilite: 0.03,
+  }),
+  obsidienne: base('obsidienne', 'Obsidienne', 0.45, {
+    durete: 0.99, inflammabilite: 0, souplesse: 0, vivant: 0, instabilite: 0.12,
+  }),
+  igname: base('igname', 'Igname', 0.5, {
+    durete: 0.3, inflammabilite: 0.05, souplesse: 0.2, vivant: 0.55, instabilite: 0.08,
   }),
 };
 

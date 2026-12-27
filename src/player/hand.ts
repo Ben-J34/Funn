@@ -49,6 +49,7 @@ interface Grip { at: number; along: Vec; edge: Vec; elbow: Vec; scale: number }
 const TOOL: Grip = { at: -0.23, along: [-0.3, 0.84, -0.44], edge: [-0.8, 0.05, -0.6], elbow: [0.19, -0.33, 1], scale: 0.62 };
 const GRIPS: Partial<Record<NonNullable<Matter['plan']>, Grip>> = {
   hache: TOOL,
+  coupecoupe: { ...TOOL, at: -0.32 },
   masse: TOOL,
   torche: { ...TOOL, at: -0.2, along: [-0.12, 0.95, -0.28] },
   couteau: { ...TOOL, at: -0.03, along: [-0.42, 0.82, -0.38], edge: [-0.55, -0.55, -0.63], scale: 0.72 },

@@ -4,15 +4,16 @@ import type { Quality } from '../core/quality';
 import { DETAIL } from '../core/renderer';
 import { daylight } from './sky';
 import { gain, sway, throughLight, toView, windForce } from './materials';
+import { isle } from './isle';
 import { heightAt, shoreZ } from './terrain';
 import type { Textures } from './textures';
 import type { N } from './tsl';
 
 export interface TreeSpot { x: number; z: number; preset: string; seed: number; scale: number; bare?: boolean }
 
-/** Quelques arbres seulement, couchés par le vent du large ; le premier est mort. */
+/** Quelques pins, sur l'île à l'épave seulement, couchés par le vent du large ; le premier est mort. */
 const at = (x: number, back: number) => ({ x, z: shoreZ(x) - back });
-export const TREES: TreeSpot[] = [
+export const TREES: TreeSpot[] = isle.id !== 'epave' ? [] : [
   { ...at(-13, 17), preset: 'Ash Small', seed: 4021, scale: 0.17, bare: true },
   { ...at(-4, 24), preset: 'Pine Medium', seed: 917, scale: 0.155 },
   { ...at(2.5, 27), preset: 'Pine Small', seed: 218, scale: 0.17 },

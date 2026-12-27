@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { float, mix, normalMap, positionGeometry, positionWorld, sin, smoothstep, texture, time, uv, vec2, vec3 } from 'three/tsl';
+import { float, mix, normalMap, normalView, positionGeometry, positionWorld, sin, smoothstep, texture, time, uv, vec2, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { BASES, type BaseId, type Matter } from '../craft/matter';
@@ -7,10 +7,11 @@ import { rng } from '../core/noise';
 import { DETAIL } from '../core/renderer';
 import { drape, gain, rockMaterial, sway, woodMaterial } from './materials';
 import { rockGeometry } from './rocks';
-import { heightAt, shoreZ } from './terrain';
+import { heightAt, shoreZ, slopeAt } from './terrain';
 import type { Trunk } from './forest';
 import { TREES } from './plants';
-import { WRECK, deckAt } from './wreck';
+import { HEARTH, LAGOON, MANGROVE, PLAIN, RUINS, VOLCANO, river } from './grande';
+import { WRECK, WRECKED, deckAt } from './wreck';
 import { scanMaterial, type Model, type Models } from './models';
 import type { Photo, Textures } from './textures';
 import type { N } from './tsl';
@@ -194,7 +195,34 @@ function buildLooks(tex: Textures, models: Models): Record<BaseId, Look> {
   const iron = plain([0.05, 0.042, 0.038], [0.2, 0.1, 0.055], 0.7, 6);
   iron.metalness = 0.55;
 
+  // Bambou : une canne coupée, ses nœuds, un départ de feuilles.
+  const reed = plain([0.17, 0.2, 0.06], [0.4, 0.38, 0.17], 0.42, 1.2);
+  // Sel : des cubes serrés, comme la mer les laisse en séchant.
+  const grains = mergeGeometries(Array.from({ length: 46 }, () => {
+    const a = rand() * 6.28, d = Math.sqrt(rand()) * 0.12, s = 0.016 + rand() * 0.026;
+    return new THREE.BoxGeometry(s, s, s).rotateX(rand() * 0.8).rotateY(rand() * 6).translate(Math.cos(a) * d, 0.012 + (0.12 - d) * 0.5 * rand(), Math.sin(a) * d);
+  }));
+  const salt = new THREE.MeshPhysicalNodeMaterial({ color: 0xd8d6cf, roughness: 0.28, clearcoat: 0.4 });
+  // Nacre : une grande coquille creuse, dont les reflets tournent avec le regard.
+  const shell = new THREE.SphereGeometry(0.11, 22, 9, 0, Math.PI * 2, 0, 1.15), sp = shell.attributes.position;
+  for (let i = 0; i < sp.count; i++) {
+    const a = Math.atan2(sp.getZ(i), sp.getX(i)), rib = 1 + 0.05 * Math.sin(a * 9) + 0.12 * Math.cos(a);
+    sp.setXYZ(i, sp.getX(i) * rib * 1.25, 0.075 - sp.getY(i) * 0.62, sp.getZ(i) * rib);
+  }
+  shell.computeVertexNormals();
+  const pearl = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.16, side: THREE.DoubleSide, clearcoat: 0.5 });
+  const sheen: N = (normalView as N).z.abs().mul(9).add((texture(tex.noise, uv()) as N).r.mul(5));
+  pearl.colorNode = vec3(0.52, 0.5, 0.49).add(vec3(sin(sheen), sin(sheen.add(2.1)), sin(sheen.add(4.2))).mul(0.11));
+  // Obsidienne : le même rognon que le silex, cassé plus net, noir et brillant.
+  const glass = new THREE.MeshPhysicalNodeMaterial({ color: 0x07070a, roughness: 0.07, clearcoat: 1, clearcoatRoughness: 0.05 });
+  glass.flatShading = true;
+
   return {
+    bambou: { geo: mergeGeometries([CANE.clone().scale(0.95, 1, 1), ...[0.3, 0.62, 0.9].map((k) => CANE.clone().scale(0.16, 0.22, 0.22).rotateY(k * 3).translate(0.2 + k * 0.2, 0.035, 0.05 * Math.sin(k * 9)))]), mat: reed },
+    sel: { geo: grains, mat: salt },
+    nacre: { geo: shell, mat: pearl },
+    obsidienne: { geo: uvs(flint.clone().scale(1.15, 1.25, 1.2)), mat: glass },
+    igname: { geo: uvs(mergeGeometries([lumpy(41, 0.15, 0.055, 0.06), lumpy(42, 0.075, 0.04, 0.045).rotateY(0.9).translate(0.1, 0, 0.05)]), 6), mat: drawn(tex.photo.torchis, 0.6, [0.13, 0.085, 0.05], [0.27, 0.18, 0.11], 0.95, 1.8) },
     poisson: { geo: fish(0.15, 0.042), mat: scales },
     lanterne: { geo: fish(0.11, 0.055), mat: abyss },
     fer: { geo: nails, mat: iron },
@@ -214,6 +242,27 @@ function buildLooks(tex: Textures, models: Models): Record<BaseId, Look> {
     cuivre: { geo: sheets, mat: copper },
   };
 }
+
+/** Canne d'un mètre, couchée sur x, avec ses nœuds. */
+const CANE = new THREE.LatheGeometry(
+  Array.from({ length: 31 }, (_, i) => {
+    const y = i / 30, from = Math.abs(((y * 4 + 0.35) % 1) - 0.5);
+    return new THREE.Vector2(0.026 - 0.004 * y + (from < 0.06 ? 0.005 : 0), y - 0.5);
+  }), 9,
+).rotateZ(-Math.PI / 2).translate(0, 0.03, 0);
+
+/** Nasse : une corbeille allongée, ouverte en entonnoir d'un côté. Couchée sur x. */
+const BASKET = (() => {
+  const wide = (t: number) => 0.24 * Math.sin(0.55 + 2.1 * t) + 0.02, parts: THREE.BufferGeometry[] = [];
+  const hoop = (t: number, r: number) => parts.push(new THREE.TorusGeometry(r, 0.009, 5, 18).rotateY(Math.PI / 2).translate(t * 1.1 - 0.55, 0.24, 0));
+  for (let i = 0; i <= 11; i++) hoop(i / 11, wide(i / 11));
+  for (let i = 1; i < 5; i++) hoop(i * 0.07, wide(0) * (1 - i * 0.19));
+  for (let k = 0; k < 14; k++) {
+    const a = (k / 14) * Math.PI * 2, at = (t: number, r: number): [number, number, number] => [t * 1.1 - 0.55, 0.24 + Math.sin(a) * r, Math.cos(a) * r];
+    parts.push(tube([0, 0.25, 0.5, 0.75, 1].map((t) => at(t, wide(t))), 0.008, 10, 4), tube([at(0, wide(0)), at(0.28, wide(0) * 0.24)], 0.007, 3, 4));
+  }
+  return mergeGeometries(parts);
+})();
 
 /** Perche droite, écorcée à la main : à peine irrégulière. */
 const POLE = new THREE.CylinderGeometry(0.02, 0.025, 1, 9, 14).rotateZ(-Math.PI / 2).translate(0, 0.03, 0);
@@ -271,6 +320,9 @@ const BLADE = lattice(0.32, 0.5, 6, 14, 0.012).rotateZ(-Math.PI / 2).rotateX(Mat
 const SMALL_LATTICE = lattice(0.9, 0.7, 6, 8, 0.018).rotateX(-Math.PI / 2).translate(0, 0.03, 0.35);
 const SMALL_DAUB = daub(0.9, 0.7).rotateX(-Math.PI / 2).translate(0, 0.03, 0.35);
 
+/** Lien noué en collier, à plat. */
+const LOOP = new THREE.TorusGeometry(0.14, 0.006, 5, 40).rotateX(Math.PI / 2).translate(0, 0.012, 0);
+
 /** Là où vont les objets ramassés : à hauteur de ceinture. */
 const POCKET = new THREE.Vector3();
 
@@ -281,11 +333,13 @@ export class Items {
   private readonly rocks: MeshBVH;
   private readonly fetched: { object: THREE.Object3D; from: THREE.Vector3; t: number }[] = [];
 
-  constructor(tex: Textures, models: Models, rockCollider: THREE.Mesh, private readonly trunks: readonly Trunk[]) {
+  constructor(readonly tex: Textures, models: Models, rockCollider: THREE.Mesh, private readonly trunks: readonly Trunk[]) {
     this.looks = buildLooks(tex, models);
     this.rocks = new MeshBVH(rockCollider.geometry.clone());
-    this.scatter();
-    this.flotsam();
+    if (WRECKED) {
+      this.scatter();
+      this.flotsam();
+    } else this.spread();
   }
 
   /** Aspect d'un objet, déduit de ce qu'il contient : manche, têtes, liens, algues. */
@@ -306,7 +360,7 @@ export class Items {
       return group;
     }
     if (matter.plan && this.shape(matter, add)) return group;
-    for (const id of ['silex', 'os', 'argile', 'resine', 'fougere', 'peau', 'chair', 'poisson', 'lanterne', 'fer', 'baies'] as BaseId[]) {
+    for (const id of ['silex', 'os', 'argile', 'resine', 'fougere', 'peau', 'chair', 'poisson', 'lanterne', 'fer', 'baies', 'igname', 'obsidienne', 'nacre', 'sel'] as BaseId[]) {
       for (let i = 0; i < count(id); i++) {
         const m = add(id);
         m.position.set((rand() - 0.5) * 0.4, 0.02 + rand() * 0.06, (rand() - 0.5) * 0.2);
@@ -317,6 +371,11 @@ export class Items {
       const m = add('bois');
       m.rotation.set((rand() - 0.5) * 0.3, (i % 2 ? 1 : 0) * 0.45 + rand() * 0.3, (rand() - 0.5) * 0.2);
       m.position.y = i * 0.055;
+    }
+    for (let i = 0; i < count('bambou'); i++) {
+      const m = add('bambou');
+      m.rotation.set(0, i * 0.4 + rand() * 0.3, (rand() - 0.5) * 0.2);
+      m.position.y = i * 0.05;
     }
     const tip = matter.content.bois ? 0.36 : 0;
     for (let i = 0; i < count('pierre'); i++) {
@@ -355,10 +414,10 @@ export class Items {
   private shape(m: Matter, add: (id: BaseId) => THREE.Mesh): boolean {
     const pick = (...ids: BaseId[]) => ids.find((id) => m.content[id]) ?? ids[0];
     const shaft = (length: number, x = 0, z = 0) => {
-      const s = add(pick('bois', 'os'));
-      if (m.content.bois) s.geometry = POLE;
-      const thick = m.content.bois ? 1 : 1.5;
-      s.scale.set(length / (m.content.bois ? 1 : 0.37), thick, thick);
+      const s = add(pick('bois', 'bambou', 'os')), pole = m.content.bois || m.content.bambou;
+      if (pole) s.geometry = m.content.bois ? POLE : CANE;
+      const thick = pole ? 1 : 1.5;
+      s.scale.set(length / (pole ? 1 : 0.37), thick, thick);
       s.position.set(x, 0, z);
       return s;
     };
@@ -370,7 +429,7 @@ export class Items {
       return w;
     };
     const head = (x: number, sx: number, sy: number, sz: number) => {
-      const h = add(pick('silex', 'cuivre', 'pierre', 'fer'));
+      const h = add(pick('silex', 'obsidienne', 'cuivre', 'pierre', 'fer', 'nacre'));
       h.scale.set(sx, sy, sz);
       h.position.set(x, 0.01, 0);
       return h;
@@ -430,6 +489,7 @@ export class Items {
         r.position.set(0.32, 0.012, 0);
         return true;
       }
+      case 'balancier':
       case 'flotteur':
         for (let i = 0; i < 3; i++) shaft(1.9, 0, (i - 1) * 0.2).scale.set(1.9, 4, 4);
         for (const x of [-0.6, 0.6]) {
@@ -449,7 +509,7 @@ export class Items {
       }
       case 'claie':
       case 'mur': {
-        add('bois').geometry = SMALL_LATTICE;
+        add(pick('bois', 'bambou', 'os')).geometry = SMALL_LATTICE;
         if (m.plan === 'mur') add('argile').geometry = SMALL_DAUB;
         return true;
       }
@@ -458,7 +518,7 @@ export class Items {
         // Un panneau serré au bout du manche.
         const long = m.plan === 'rame' ? 1.35 : 1.9;
         shaft(long);
-        const blade = add('bois');
+        const blade = add(pick('bois', 'bambou'));
         blade.geometry = BLADE;
         blade.position.set(long / 2 - 0.1, 0.03, 0);
         for (const x of [-0.06, 0.16]) wrap(long / 2 + x, 0.2);
@@ -502,6 +562,30 @@ export class Items {
           c.rotation.y = i * 2.1;
         }
         return true;
+      case 'nasse':
+        add(pick('bambou', 'bois')).geometry = BASKET;
+        return true;
+      case 'coupecoupe': {
+        shaft(0.52, -0.2);
+        // Deux lames bout à bout, le tranchant vers l'avant.
+        for (const [x, long] of [[0.14, 1.15], [0.35, 1.3]]) {
+          const blade = head(x, long, 0.34, 1);
+          blade.rotation.x = 0.16;
+        }
+        for (const x of [0, 0.05]) wrap(x, 0.13);
+        return true;
+      }
+      case 'parure': {
+        const cord = add(pick('liane', 'peau', 'toile'));
+        cord.geometry = LOOP;
+        for (let i = 0; i < 5; i++) {
+          const a = (i - 2) * 0.42 + Math.PI / 2, bead = add(pick('nacre', 'os', 'silex', 'pierre'));
+          bead.scale.setScalar(m.content.nacre ? 0.3 - Math.abs(i - 2) * 0.05 : 0.2);
+          bead.position.set(Math.cos(a) * 0.15, 0.012, Math.sin(a) * 0.15);
+          bead.rotation.y = -a;
+        }
+        return true;
+      }
       default:
         return false;
     }
@@ -578,6 +662,55 @@ export class Items {
     fill('bois', 12, deep(0.7, 3));
     fill('fougere', 12, deep(0.6, 3));
     fill('baies', 12, deep(1, 3.5));
+  }
+
+  /** La grande île : à chaque milieu ses matières. Pas de résine ni d'épave ici, il faut retourner les chercher. */
+  private spread(): void {
+    const rand = rng(3030);
+    const fill = (id: BaseId, n: number, spot: () => [number, number], fits: (h: number, x: number, z: number) => boolean = () => true, low = 0.12, apart = 1.6) => {
+      for (let i = 0, tries = 0; i < n && tries < n * 70; tries++) {
+        const [x, z] = spot(), h = heightAt(x, z);
+        if (h < low || !fits(h, x, z) || slopeAt(x, z) > 0.75 || this.groundAt(x, z) > h + 0.05) continue;
+        if (this.trunks.some((t) => Math.hypot(t.x - x, t.z - z) < t.radius + 0.15) || this.pickups.some((p) => Math.hypot(p.home.x - x, p.home.z - z) < apart)) continue;
+        this.drop(BASES[id], x, z, true);
+        i++;
+      }
+    };
+    const round = (at: { x: number; z: number }, near: number, far: number) => (): [number, number] => {
+      const a = rand() * 6.283, r = Math.sqrt(near * near + rand() * (far * far - near * near));
+      return [at.x + Math.sin(a) * r, at.z + Math.cos(a) * r];
+    };
+    const beach = (near: number, far: number) => (): [number, number] => {
+      const x = LAGOON.x + (rand() - 0.5) * 84;
+      return [x, shoreZ(x) - near - rand() * (far - near)];
+    };
+    const bank = (): [number, number] => [rand() * 60 - 6, rand() * 88 - 8];
+    const foot = (kinds: readonly string[], near: number, far: number) => {
+      const some = this.trunks.filter((t) => kinds.includes(t.species));
+      return (): [number, number] => {
+        const t = some[Math.floor(rand() * some.length)] ?? LAGOON, a = rand() * 6.283, d = near + rand() * (far - near);
+        return [t.x + Math.cos(a) * d, t.z + Math.sin(a) * d];
+      };
+    };
+    const jungle = foot(['geant', 'arborescente'], 0.7, 3);
+    // Au bord de la vase, là où la mer sèche ; dans le lagon, sous un mètre d'eau.
+    fill('sel', 13, round(MANGROVE, 4, MANGROVE.radius + 5), (h) => h < 0.75, 0.1);
+    fill('nacre', 14, round(LAGOON, 8, LAGOON.wide), (h, x, z) => h < -0.3 && Math.abs(z - LAGOON.z) < LAGOON.deep && Math.abs(x) < LAGOON.wide, -1.25, 3);
+    fill('obsidienne', 9, round(VOLCANO, 1, VOLCANO.rim), undefined, 12, 2.5);
+    fill('obsidienne', 7, round(VOLCANO, VOLCANO.rim, 44), (h) => h > 5, 5, 4);
+    fill('igname', 20, round(PLAIN, 6, PLAIN.radius), (h, x, z) => h > 1.6 && h < 9 && Math.hypot(x - HEARTH.x, z - HEARTH.z) > 7, 1.6, 3);
+    fill('bambou', 14, foot(['bambou'], 0.7, 2.2));
+    fill('argile', 14, bank, (h, x, z) => h < 1.1 && river(x, z)[0] < 11);
+    fill('algue', 9, round(RUINS, 1, RUINS.radius), undefined, 1);
+    fill('bois', 14, beach(3, 14));
+    fill('bois', 26, jungle);
+    fill('pierre', 12, beach(5, 20));
+    fill('pierre', 18, round(VOLCANO, 24, 60), (h) => h < 16);
+    fill('silex', 10, bank, (h, x, z) => h < 2 && river(x, z)[0] < 14);
+    fill('liane', 26, jungle);
+    fill('liane', 6, foot(['paletuvier', 'palmier'], 0.6, 2));
+    fill('fougere', 24, jungle);
+    fill('baies', 20, jungle);
   }
 
   /** Ce que l'épave a lâché, retenu contre la coque par le ressac. */

@@ -1,16 +1,24 @@
 import * as THREE from 'three/webgpu';
+import { assemble } from './craft/assemble';
+import { BASES } from './craft/matter';
 import { isTouch, pickQuality } from './core/quality';
 import { DETAIL, createView } from './core/renderer';
-import { Game, builtPlaces } from './game';
+import { Game, builtPlaces, savedPlace } from './game';
 import { Ocean } from './ocean/ocean';
 import { Hand } from './player/hand';
 import { Player } from './player/player';
 import { bindTouch } from './player/touch';
 import { Hud } from './ui/hud';
-import { bindFullscreen, onResize } from './ui/screen';
+import { offerCopies } from './ui/keep';
+import { bindFullscreen, onResize, resumeFullscreen } from './ui/screen';
 import { Thumbs } from './ui/thumbs';
 import { Sound } from './audio/sound';
 import { Climate } from './survival/climate';
+import { load } from './survival/save';
+import { LANDFALL } from './survival/voyage';
+import { HEARTH } from './world/grande';
+import { isle } from './world/isle';
+import { CLEARED, createTraces } from './world/traces';
 import { Rain } from './world/rain';
 import { SkyCycle, createSky, daylight, sunDir } from './world/sky';
 import { heightAt, shoreZ } from './world/terrain';
@@ -42,12 +50,14 @@ async function step(name: string, done: number): Promise<void> {
 }
 
 async function boot(): Promise<void> {
-  const q = pickQuality();
+  const q = pickQuality(), first = isle.id === 'epave';
+  // Une île plus grande garde des mailles de même taille.
+  const segments = (q.terrainSegments * isle.size) / 240;
   // Le plus long part en premier, en parallèle : calculs dans des fils séparés, arbres par le réseau.
-  const forge = forgeTextures(q.textureSize, q.terrainSegments, q.photoSize, q.post);
-  const wood = loadTrees();
+  const forge = forgeTextures(q.textureSize, segments, q.photoSize, q.post);
+  const wood = first ? loadTrees() : null;
   const scans = loadModels();
-  wood.catch(() => {}); // l'échec est traité là où l'on s'en sert
+  wood?.catch(() => {}); // l'échec est traité là où l'on s'en sert
   const view = await createView(canvas, q);
   const { renderer } = view;
   const sound = new Sound();
@@ -86,42 +96,56 @@ async function boot(): Promise<void> {
   await step('La mer se retire', 0.2);
   const rocks = createRocks(q, rockMaterial(tex));
   await step('Les vagues rejettent des débris', 0.35);
-  const debris = createDebris(woodMaterial(tex, 0x5b4c3e, 0.4));
+  const debris = first ? createDebris(woodMaterial(tex, 0x5b4c3e, 0.4)) : null;
   const models = await scans, strand = createStrand(q, models);
-  const wreck = createWreck(woodMaterial(tex, 0x2c2622, 0.6));
-  scene.add(debris, wreck.group, strand.group);
+  const wreck = first ? createWreck(woodMaterial(tex, 0x2c2622, 0.6)) : null;
+  scene.add(strand.group, ...(debris && wreck ? [debris, wreck.group] : []));
   await step('Le sol se dessine', 0.45);
-  const ground = new Ground(await forge.ground, q.terrainSegments);
+  const ground = new Ground(await forge.ground, segments);
   const soil = groundMesh(ground);
   const zones = new Zones(q, ground, soil, terrainMaterial(tex), { geometry: rockGeometry(5, 1), material: rockMaterial(tex) }, tex);
   for (const b of rocks.boulders) zones.addStaged(b.mesh, b.levels, b.size, q.lodRange * Math.min(1.4, 0.35 + b.size / 3));
   scene.add(zones.group);
-  await step('Les pins poussent', 0.55);
-  const trees = createTrees(q, tex, await wood);
-  const trunks = plantJungle(rocks.boulders.map((b) => ({ x: b.mesh.position.x, z: b.mesh.position.z, radius: b.size * 0.75 })), builtPlaces());
+  await step(first ? 'Les pins poussent' : 'La jungle se referme', 0.55);
+  const trees = wood ? createTrees(q, tex, await wood) : null;
+  const trunks = plantJungle(rocks.boulders.map((b) => ({ x: b.mesh.position.x, z: b.mesh.position.z, radius: b.size * 0.75 })), builtPlaces(), first ? [] : CLEARED);
   const forest = new Forest(q, tex, trunks, (x, z) => ground.at(x, z));
-  scene.add(trees.group, forest.group);
+  scene.add(forest.group);
+  if (trees) scene.add(trees.group);
+  const items = new Items(tex, models, rocks.collider, trunks), traces = first ? null : createTraces(items, tex);
+  if (traces) scene.add(traces.group);
 
   await step('La houle se lève', 0.7);
   const ocean = new Ocean(q, view.backend === 'WebGPU', tex, sky.skyColor);
   scene.add(ocean.mesh);
 
-  const spawnZ = shoreZ(0) - 9;
-  const spawn = new THREE.Vector3(0, heightAt(0, spawnZ) + 1.7, spawnZ);
+  const place = savedPlace() ?? { x: 0, z: shoreZ(0) - 9 };
+  const spawn = new THREE.Vector3(place.x, heightAt(place.x, place.z) + 1.7, place.z);
   const player = new Player(camera, isTouch);
-  await player.init(scene, canvas, [soil, rocks.collider, debris, wreck.collider, ...strand.collider, ...trees.collider, ...forest.collider], spawn, -0.25);
+  await player.init(scene, canvas, [soil, rocks.collider, ...(debris && wreck ? [debris, wreck.collider] : []), ...strand.collider, ...(trees?.collider ?? []), ...forest.collider, ...(traces?.collider ?? [])], spawn, !('from' in place) ? -0.25 : first ? Math.PI - 0.35 : Math.atan2(HEARTH.x - place.x, HEARTH.z - place.z));
   if (isTouch) bindTouch(player.body);
 
   await step('Tu ouvres les yeux', 0.8);
-  const items = new Items(tex, models, rocks.collider, trunks);
   const effects = new Effects(q, tex);
   scene.add(items.group, effects.group);
   const raft = new Raft(items, ocean.surface);
   // La caméra porte l'objet tenu : elle doit appartenir à la scène.
   const animals = new Animals(items, forest, q.smallShadows ? 16 : 9);
   const swarms = new Swarms(q, tex);
-  const camp = new Camp(items, (ground) => zones.setBare(ground));
+  // Le foyer des autres a, lui aussi, son sol battu.
+  const beaten = first ? [] : [{ ...HEARTH, radius: 3.4 }], camp = new Camp(items, (ground) => zones.setBare([...ground, ...beaten]));
+  zones.setBare(beaten);
+  if (!first) {
+    const roof = assemble([BASES.fougere, BASES.bois, BASES.liane]).item, tent = assemble([roof, BASES.bois]).item;
+    camp.scenery({ matter: tent, x: HEARTH.x - 3.7, z: HEARTH.z - 2.4, yaw: 1, parts: [{ matter: assemble([roof, BASES.fougere]).item }, { matter: assemble([BASES.fougere, BASES.fougere]).item }] });
+  }
   const tackle = new Tackle(items);
+  if (!first) {
+    // Les braises de ceux qui vivent ici : on s'y chauffe, on y cuit.
+    const embers = new THREE.Group();
+    embers.position.set(HEARTH.x, heightAt(HEARTH.x, HEARTH.z), HEARTH.z);
+    effects.ignite(embers, 1e7, 0.4);
+  }
   scene.add(raft.group, animals.group, swarms.group, camp.group, tackle.group);
   const thumbs = new Thumbs(renderer, items, view.backend === 'WebGL2');
   const hand = new Hand(tex, models.main, isTouch);
@@ -189,7 +213,13 @@ async function boot(): Promise<void> {
 
   start.disabled = false;
   start.style.removeProperty('--p');
-  start.textContent = 'Commencer';
+  const landed = place && 'from' in place && place.from ? LANDFALL[isle.id] : null;
+  start.textContent = landed?.button ?? (load() ? 'Reprendre' : 'Commencer');
+  if (landed) {
+    document.querySelector('#intro h1')!.textContent = landed.title;
+    document.getElementById('intro-text')!.textContent = landed.text;
+  }
+  offerCopies();
   document.getElementById('keys')!.textContent = isTouch
     ? 'Pouce gauche : marcher (pousser loin pour courir). Pouce droit : regarder.'
     : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser · 1 à 5 ou molette : changer d’objet · X : mains vides · G : poser · Tab : sac · C : carnet · M : son · P : plein écran';
@@ -197,8 +227,8 @@ async function boot(): Promise<void> {
     document.getElementById('intro')!.classList.add('gone');
     document.getElementById('game')!.hidden = false;
     sound.start();
+    resumeFullscreen();
     game.start();
-    game.toast('Le froid gagne. Fouille la plage et les pins, puis ouvre l’atelier : deux choses dures, pour commencer.');
     if (!isTouch) canvas.requestPointerLock()?.catch?.(() => {});
   };
 }

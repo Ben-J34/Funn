@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
 import type { Matter } from '../craft/matter';
-import { FLOATS_NEEDED, MAX_RAFT_PARTS, raftState, type RaftState } from '../craft/raft';
-import { BAR } from '../survival/voyage';
+import { FLOATS_NEEDED, MAX_RAFT_PARTS, isFloat, raftState, type RaftState } from '../craft/raft';
+import { isle } from './isle';
 import type { Items } from './items';
 import { beachMask, heightAt } from './terrain';
-import { WRECK } from './wreck';
+import { WRECK, WRECKED } from './wreck';
 
 /** Tirant d'eau minimal, et ce qu'une rame ajoute, en mètres par seconde. */
 const MIN_DEPTH = 0.35;
@@ -59,9 +59,9 @@ export class Raft {
   }
 
   add(m: Matter): void {
-    const same = this.parts.filter((p) => p.plan === m.plan).length;
+    const same = this.parts.filter((p) => (isFloat(m) ? isFloat(p) : p.plan === m.plan)).length;
     const o = this.items.mesh(m);
-    if (m.plan === 'flotteur') {
+    if (isFloat(m)) {
       o.rotation.y = Math.PI / 2;
       o.position.set([0, -0.62, 0.62, -1.24, 1.24, 0][same % 6], -0.12, 0);
     } else if (m.plan === 'voile') {
@@ -111,9 +111,9 @@ export class Raft {
     v.x += ((push?.x ?? 0) * speed - v.x) * k;
     v.y += ((push?.y ?? 0) * speed - v.y) * k;
     const r = Math.hypot(p.x, p.z);
-    if (r > BAR && !this.open) {
+    if (r > isle.bar && !this.open) {
       // De plus en plus fort : aucune vitesse ne suffit à passer outre.
-      const back = dt * (3 + (r - BAR) * 0.5);
+      const back = dt * (3 + (r - isle.bar) * 0.5);
       v.x -= (p.x / r) * back;
       v.y -= (p.z / r) * back;
     }
@@ -145,6 +145,7 @@ export class Raft {
 
   private blocked(x: number, z: number): boolean {
     if (this.items.groundAt(x, z, 5) > -MIN_DEPTH) return true;
+    if (!WRECKED) return false;
     const dx = x - WRECK.x, dz = z - WRECK.z, c = Math.cos(WRECK.yaw), s = Math.sin(WRECK.yaw);
     return ((dx * c - dz * s - HULL.lean) / HULL.side) ** 2 + ((dx * s + dz * c) / HULL.length) ** 2 < 1;
   }

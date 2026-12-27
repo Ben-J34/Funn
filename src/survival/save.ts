@@ -1,0 +1,135 @@
+import type { Stack } from '../craft/bag';
+import type { Matter } from '../craft/matter';
+import type { DiscoveryId } from '../craft/plans';
+import { DAWN } from './climate';
+
+/**
+ * La partie sauvegardée. Ce que porte le naufragé le suit partout ; ce qu'il a bâti ou posé reste sur son île.
+ * Fonctions pures : ni Three.js ni page web, sauf la lecture et l'écriture du stockage, tout en bas.
+ */
+export type Place = 'epave' | 'grande';
+
+export interface Ground {
+  /** Ouvrages, tels que `Camp` les rend. */
+  camp: { x: number; z: number }[];
+  /** Objets laissés au sol. */
+  left: [Matter, number, number][];
+  /** Où l'on se réveille, et où l'on se tenait. */
+  wake?: [number, number];
+  at?: [number, number];
+}
+
+export interface Save {
+  isle: Place;
+  /** Vient d'accoster : d'où. Effacé dès qu'on a touché terre. */
+  from?: Place;
+  warmth: number;
+  food: number;
+  belt?: unknown;
+  held?: string | null;
+  days: number;
+  looted: string[];
+  known: DiscoveryId[];
+  /** Le radeau suit le joueur ; sans place, il attend sur la plage d'arrivée. */
+  raft: { x?: number; z?: number; parts: Matter[] };
+  lands: Partial<Record<Place, Ground>>;
+}
+
+const num = (v: unknown, low: number, high: number): v is number => typeof v === 'number' && v >= low && v <= high;
+const spot = (v: unknown): [number, number] | undefined => (Array.isArray(v) && num(v[0], -1e3, 1e3) && num(v[1], -1e3, 1e3) ? [v[0], v[1]] : undefined);
+const list = <T>(v: unknown, ok: (o: T) => boolean): T[] => (Array.isArray(v) ? (v as T[]).filter((o) => o && ok(o)) : []);
+const isMatter = (m: Matter) => !!m?.key && !!m.props && !!m.content;
+
+function ground(g: Partial<Ground> | undefined): Ground {
+  return {
+    camp: list(g?.camp, (s) => num(s.x, -1e3, 1e3) && num(s.z, -1e3, 1e3)),
+    left: list(g?.left, (o: Ground['left'][number]) => Array.isArray(o) && isMatter(o[0]) && num(o[1], -1e3, 1e3) && num(o[2], -1e3, 1e3)),
+    ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }),
+  };
+}
+
+/** Relit une partie, y compris d'avant la seconde île : tout était alors au premier niveau. Null si elle est illisible. */
+export function parse(text: string | null): Save | null {
+  try {
+    const s = JSON.parse(text ?? 'null') as (Partial<Save> & Partial<Ground>) | null;
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+    const lands = s.lands ?? { epave: { camp: s.camp, left: s.left, wake: s.wake } as Ground };
+    return {
+      isle: s.isle === 'grande' ? 'grande' : 'epave',
+      ...((s.from === 'grande' || s.from === 'epave') && { from: s.from }),
+      warmth: num(s.warmth, 0.001, 1) ? Math.max(0.3, s.warmth) : 0.7,
+      food: num(s.food, 0, 1) ? s.food : 0.65,
+      belt: s.belt,
+      held: typeof s.held === 'string' ? s.held : null,
+      days: num(s.days, DAWN, 1e6) ? s.days : DAWN,
+      looted: list(s.looted, (id) => typeof id === 'string'),
+      known: list(s.known, (id) => typeof id === 'string'),
+      raft: { ...(num(s.raft?.x, -1e3, 1e3) && num(s.raft?.z, -1e3, 1e3) && { x: s.raft!.x, z: s.raft!.z }), parts: list(s.raft?.parts, isMatter) },
+      lands: { ...(lands.epave && { epave: ground(lands.epave) }), ...(lands.grande && { grande: ground(lands.grande) }) },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Jours de mer entre les deux îles. */
+export const PASSAGE = 3;
+
+/** La même partie, trois jours plus tard, à l'aube, sur l'autre rive. L'île quittée reste comme on l'a laissée. */
+export function crossTo(s: Save, to: Place): Save {
+  const { at: _, ...land } = ground(s.lands[to]);
+  return {
+    ...s, isle: to, from: s.isle, days: Math.floor(s.days - DAWN) + PASSAGE + DAWN,
+    warmth: Math.min(s.warmth, 0.6), food: Math.max(s.food, 0.5), raft: { parts: s.raft.parts }, lands: { ...s.lands, [to]: land },
+  };
+}
+
+/** Copie à garder ailleurs, sac compris, et sa relecture. */
+export const pack = (state: string, bag: string): string => JSON.stringify({ jeu: 'funn', state: JSON.parse(state), bag: JSON.parse(bag) });
+export function unpack(text: string): { state: string; bag: string } | null {
+  try {
+    const c = JSON.parse(text);
+    if (c?.jeu !== 'funn' || !parse(JSON.stringify(c.state)) || !Array.isArray(c.bag)) return null;
+    return { state: JSON.stringify(c.state), bag: JSON.stringify(c.bag.filter((s: Stack) => s?.count > 0 && isMatter(s.matter))) };
+  } catch {
+    return null;
+  }
+}
+
+export const SAVE_KEY = 'funn.bag';
+export const STATE_KEY = 'funn.state';
+
+export function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null; // stockage bloqué : la partie ne sera pas conservée
+  }
+}
+
+/** Partie effacée ou remplacée : plus rien ne s'écrit avant le rechargement. */
+let sealed = false;
+
+/** Faux si le stockage a refusé. */
+export function write(key: string, value: string): boolean {
+  if (sealed) return true;
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Dernière écriture avant de recharger la page. */
+export function leaveWith(state: string | null, bag: string | null): void {
+  sealed = false;
+  for (const [key, value] of [[STATE_KEY, state], [SAVE_KEY, bag]] as const) {
+    if (value !== null) write(key, value);
+    else localStorage.removeItem(key);
+  }
+  sealed = true;
+  location.reload();
+}
+
+export const load = (): Save | null => parse(read(STATE_KEY));

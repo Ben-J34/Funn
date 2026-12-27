@@ -3,6 +3,8 @@ import { Fn, attribute, cameraPosition, cos, float, floor, fract, mix, positionG
 import type { Quality } from '../core/quality';
 import { rng } from '../core/noise';
 import { DETAIL } from '../core/renderer';
+import { LAGOON } from './grande';
+import { isle } from './isle';
 import { WORLD_SIZE, heightAt, shoreZ } from './terrain';
 import type { Textures } from './textures';
 import type { N } from './tsl';
@@ -83,7 +85,9 @@ export class Swarms {
 
     // Poissons : chaque banc tourne au-dessus d'un fond assez profond, et s'ouvre devant le marcheur.
     const homes: [number, number, number][] = [];
-    for (let x = -20; x <= 21 && homes.length < 4; x += 13) {
+    // Le lagon en est plein.
+    if (isle.id === 'grande') for (const [x, z] of [[-26, 84], [-9, 80], [9, 84], [27, 86], [-14, 96], [16, 98]]) if (heightAt(x, z) < -0.7) homes.push([x, z, heightAt(x, z)]);
+    if (isle.id === 'epave') for (let x = -20; x <= 21 && homes.length < 4; x += 13) {
       let z = shoreZ(x);
       while (z < 95 && heightAt(x, z) > -0.85) z += 0.5;
       homes.push([x, z + 1, heightAt(x, z)]);
@@ -133,6 +137,6 @@ export class Swarms {
     this.out.value.set(ease((day - 0.45) * 3) * dry, ease((0.42 - day) * 5) * dry);
     this.butterflies.visible = this.out.value.x > 0.01;
     this.fireflies.visible = this.out.value.y > 0.01;
-    this.fish.visible = eye.z > 20;
+    this.fish.visible = eye.z > (isle.id === 'grande' ? LAGOON.z - 48 : 20);
   }
 }

@@ -2,7 +2,9 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Quality } from '../core/quality';
 import { fbm, rng } from '../core/noise';
-import { beachMask, heightAt, shoreZ, slopeAt } from './terrain';
+import { VOLCANO } from './grande';
+import { isle } from './isle';
+import { beachMask, calm, heightAt, shoreZ, slopeAt } from './terrain';
 
 /** Rocher : une boule taillée par des plans (cassures franches), puis érodée. */
 export function rockGeometry(seed: number, detail: number): THREE.BufferGeometry {
@@ -55,20 +57,29 @@ export function createRocks(q: Quality, material: THREE.Material): Rocks {
   };
 
   // Éboulis sur les côtes rocheuses et au pied des falaises.
-  for (let tries = 0, n = 0; tries < 4000 && n < 62; tries++) {
-    const a = rand() * Math.PI * 2, r = 12 + rand() * 62;
+  const wide = isle.id === 'grande', many = wide ? 150 : 62, reach = wide ? isle.reach + 14 : 62;
+  for (let tries = 0, n = 0; tries < 4000 && n < many; tries++) {
+    const a = rand() * Math.PI * 2, r = 12 + rand() * reach;
     const x = Math.sin(a) * r, z = Math.cos(a) * r, h = heightAt(x, z);
-    if (h < -3.2 || h > 9 || beachMask(x, z) > 0.6) continue;
+    if (h < -3.2 || h > 9 || beachMask(x, z) > 0.6 || calm(x, z) > 0.05) continue;
     if (h > 2.5 && slopeAt(x, z) < 0.35) continue;
     place(x, z, 0.7 + rand() ** 2 * 3.2, 0.55);
     n++;
   }
-  // Bornes de la plage : deux amas qui cadrent la vue sur le large, et des blocs isolés dans l'eau.
-  for (const [x, dz, s] of [[-24, -1, 2.7], [-27, -5, 3.4], [-21, 4, 1.4], [-29, 3, 2.2], [23, 0, 2.3], [27, -4, 3.6], [20, 5, 1.1], [30, 3, 2.9], [-9, 13, 1.3], [12, 17, 1.9], [15, 14, 0.9]]) {
-    place(x, shoreZ(x) + dz, s, 0.5);
+  if (wide) {
+    // Bombes de lave semées sur les flancs du volcan et autour de la coulée.
+    for (let i = 0; i < 26; i++) {
+      const a = rand() * 6.283, r = 18 + rand() * 40, x = VOLCANO.x + Math.sin(a) * r, z = VOLCANO.z + Math.cos(a) * r;
+      if (heightAt(x, z) > 2) place(x, z, 0.5 + rand() ** 2 * 1.7, 0.5);
+    }
+  } else {
+    // Bornes de la plage : deux amas qui cadrent la vue sur le large, et des blocs isolés dans l'eau.
+    for (const [x, dz, s] of [[-24, -1, 2.7], [-27, -5, 3.4], [-21, 4, 1.4], [-29, 3, 2.2], [23, 0, 2.3], [27, -4, 3.6], [20, 5, 1.1], [30, 3, 2.9], [-9, 13, 1.3], [12, 17, 1.9], [15, 14, 0.9]]) {
+      place(x, shoreZ(x) + dz, s, 0.5);
+    }
+    // Blocs éboulés dans le haut de la plage.
+    for (const [x, dz, s] of [[-7, -19, 1.2], [-10, -21, 2.1], [9, -20, 1.7], [4, -25, 1.0], [16, -17, 0.8]]) place(x, shoreZ(x) + dz, s, 0.45);
   }
-  // Blocs éboulés dans le haut de la plage.
-  for (const [x, dz, s] of [[-7, -19, 1.2], [-10, -21, 2.1], [9, -20, 1.7], [4, -25, 1.0], [16, -17, 0.8]]) place(x, shoreZ(x) + dz, s, 0.45);
 
   const solid: THREE.BufferGeometry[] = [], boulders: Boulder[] = [];
   spots.forEach((list, shape) => {

@@ -9,7 +9,8 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 - **Découvrir de proche en proche.** Le carnet est un arbre : une trouvaille fait naître le pressentiment des suivantes. Il donne un indice, jamais une liste de pièces avant la découverte.
 - **L'imprévu est juste.** Un mélange peut s'embraser, détoner, bourgeonner, résonner ou léviter. Toujours déterministe (même mélange, même effet), toujours annoncé par un présage, jamais expliqué d'avance.
 - **Tout se fabrique.** Rien d'important n'est donné : le radeau demande des flotteurs, qui demandent des perches et des liens.
-- **L'île se quitte.** Un but, jamais annoncé : l'épave donne le cap, la barre ne laisse passer qu'un radeau prêt. Partir raconte la partie, sans rien effacer.
+- **L'île se quitte.** Un but, jamais annoncé : l'épave donne le cap, la barre ne laisse passer qu'un radeau prêt.
+- **La première île apprend, la seconde ouvre.** Trois jours de mer mènent à une île plus vaste (lagon, mangrove, rivière, plaine, volcan éteint, pierres gravées) où d'autres vivent. On n'emporte que ce que le radeau porte ; le reste attend, et l'on peut toujours revenir.
 - **Survie douce.** Froid et faim poussent à agir ; s'effondrer fait perdre du temps, jamais le sac ni les découvertes.
 - **Tout se réutilise.** Un objet assemblé est une matière comme une autre.
 - **Interface discrète.** Le monde d'abord, peu de texte.
@@ -18,12 +19,12 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, sac, démarche, prise de la main, jungle, élagage, départ
+npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, sac, démarche, prise de la main, jungle, élagage, départ, sauvegarde, grande île
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
 
-Paramètres d'URL : `?q=pc|mobile` force la qualité, `?gl=1` force WebGL2.
+Paramètres d'URL : `?q=pc|mobile` force la qualité, `?gl=1` force WebGL2. En développement seulement, `?ile=grande|epave` force l'île.
 En développement, `window.funn` expose joueur, scène, objets et moteur de rendu.
 
 ## Règles à respecter
@@ -37,6 +38,8 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 7. Avant de toucher au rendu, lire `.claude/skills/webgpu-threejs-tsl/`.
 8. Donner un `instanceCount` à toute `InstancedBufferGeometry` dès sa création : il vaut l'infini par défaut, ce que WebGPU refuse et que WebGL2 tolère sans rien dire.
 9. `sort.ts` et `belt.ts` ne nomment pas non plus de matière (testé). Tout ce qui entre au sac en jeu passe par `Game.receive()`.
+10. Une seule île est chargée à la fois. Changer d'île, c'est sauvegarder puis recharger la page (`leaveWith()`), jamais reconstruire le monde en place. `isle` (`src/world/isle.ts`) dit où l'on est ; ce qui n'existe que sur une île se décide à la construction.
+11. Tout changement du format de sauvegarde passe par `parse()` (`src/survival/save.ts`), qui doit encore relire les parties plus anciennes (testé).
 
 ## Choix techniques
 
@@ -44,9 +47,12 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Lumière** : soleil fort et ambiance retenue, sinon les ombres longues disparaissent. Le sable et la roche ont chacun une carte normale + relief calculée au démarrage (`textures.ts`).
 - **Calques** : `DETAIL` (`renderer.ts`) porte l'herbe, les buissons, les feuillages et le ciel ; la passe d'occlusion ne voit que le calque 0, avec une matière unique. La caméra d'ombre a ses propres calques, à garder. `tex.height` porte aussi l'herbe (V) et l'ombre au pied des rochers et troncs (B, `rootShade()`).
 - **Démarrage** : relevé du relief et textures calculés dans des fils séparés (`generate.ts`, repli sur place), arbres chargés en parallèle, étapes annoncées sur le bouton. `warmUp()` dessine une image sans élagage, avec toutes les matières : les compilations ont lieu avant l'entrée en jeu.
-- **Zones** (`src/world/zones.ts`) : sol en 64 tuiles à 3 finesses (jupes contre les fentes), rochers à finesse variable, herbe, buissons et galets semés par cellules de 10 m à l'approche, sous un budget de temps par image. Tuiles, rochers et cellules hors champ ne sont pas dessinés, ni ce que cache une colline (`sight.ts`, réexaminé tous les mètres, jamais pour ce qui est assez proche pour porter une ombre visible). `meadow()` donne la densité d'herbe, lue aussi par le sol. Distances dans `quality.ts` ; objets et ombres lointains coupés dans `items.ts`. Le maillage de `groundMesh` ne sert qu'aux collisions.
+- **Deux îles** : `isle.ts` tient l'île en cours (taille, brume, barre, sens du départ), lue dans la sauvegarde au chargement et transmise aux fils de calcul (`setIsle()`). `terrain.ts` porte la première ; `grande.ts` le relief de la seconde, sans Three.js, avec ses lieux (`LAGOON`, `MANGROVE`, `VOLCANO`, `RUINS`, `HEARTH`, `SIGHTS`). Des tests vérifient que la passe laisse sortir le radeau et que tout s'atteint à pied, rivière par le gué. Densités et maillages suivent `WORLD_SIZE`.
+  - `calm()` : eau abritée, écrite en négatif dans le canal V de `tex.height` ; `ocean.ts` y couche la houle et éclaircit l'eau, `Ocean.surface()` suit la même règle.
+  - `traces.ts` : ce que d'autres ont laissé. Pierres levées dont la gravure luit la nuit, foyer tiède et sa fumée, séchoir. L'appentis est un ouvrage ordinaire posé par `Camp.scenery()` : on s'y cogne, on ne le démonte pas. `CLEARED` tient les arbres à distance.
+- **Zones** (`src/world/zones.ts`) : sol en 64 tuiles (196 sur la grande île) à 3 finesses (jupes contre les fentes), rochers à finesse variable, herbe, buissons et galets semés par cellules de 10 m à l'approche, sous un budget de temps par image. Tuiles, rochers et cellules hors champ ne sont pas dessinés, ni ce que cache une colline (`sight.ts`, réexaminé tous les mètres, jamais pour ce qui est assez proche pour porter une ombre visible). `meadow()` donne la densité d'herbe, lue aussi par le sol. Distances dans `quality.ts` ; objets et ombres lointains coupés dans `items.ts`. Le maillage de `groundMesh` ne sert qu'aux collisions.
 - **Jungle** : `jungle()` (`terrain.ts`) donne sa densité, lue par les arbres, le sous-bois, le sol (`tex.height`, canal A), les animaux et le son. Les pins et la plage restent, des clairières permettent de bâtir (testé).
-  - `forest.ts` : trois espèces modelées à trois finesses, un seul matériau, un appel de dessin par espèce et par finesse. Chaque arbre est trié un par un à chaque image (champ, distance, relief), du plus proche au plus lointain. `plantJungle()` place les troncs, pins compris (les premiers) : c'est elle qui sert aux collisions, au bûcheronnage et à `roomAt()`. Aucun arbre ne pousse sur un ouvrage sauvegardé.
+  - `forest.ts` : trois espèces (cinq avec le bambou et le palétuvier) modelées à trois finesses, un seul matériau, un appel de dessin par espèce et par finesse. Chaque arbre est trié un par un à chaque image (champ, distance, relief), du plus proche au plus lointain. `plantJungle()` place les troncs, pins compris (les premiers) : c'est elle qui sert aux collisions, au bûcheronnage et à `roomAt()`. Aucun arbre ne pousse sur un ouvrage sauvegardé.
   - `foliage.ts` : `Sculpt` assemble tubes et lames ; atlas `feuillage` de quatre cases (`LEAF`), préparé par `tools/feuillage.py`. Attribut `limb` : souplesse, ombre propre, feuille ou écorce, teinte sèche. Le sous-bois (`undergrowth` dans `zones.ts`) partage cette matière.
   - `filtered` (`materials.ts`) : lumière verte sous les feuilles, sans quoi l'ombre y est noire.
 - **Océan** (`src/ocean/`) : adapté de [web-ocean](https://github.com/Noniv/web-ocean) (MIT, licence jointe). Repris : spectre JONSWAP + Donelan-Banner, FFT radix-2 en mémoire de groupe, quadtree CDLOD, reflet du soleil par distribution des pentes. Ajouté : hauts-fonds, rouleaux, va-et-vient sur le sable, transparence au bord. Laissé de côté : ciel atmosphérique complet, carte d'écume persistante, moments de pente (LEAN).
@@ -83,7 +89,9 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Sac et ceinture** : `sort.ts` range par famille d'après les propriétés, `belt.ts` tient 5 emplacements (les outils y vont d'eux-mêmes), `gather()` réunit les pièces d'une création déjà trouvée. Un mélange qui ne suit aucun plan demande confirmation avant de consommer les pièces, sans dire ce qu'il donnera. Affichage dans `ui/bench.ts` et `ui/beltBar.ts` ; `ui/thumbs.ts` photographie chaque objet avec le moteur du jeu, une image à la fois.
 - **Radeau** : règles dans `src/craft/raft.ts`, mouvement dans `src/world/raft.ts`. `src/ocean/probe.ts` calcule la hauteur des vagues sur le processeur, à partir du même spectre que la surface dessinée ; les coefficients de hauts-fonds sont partagés avec le shader.
   - La proue (z local) tourne dans le sens de la marche ; l'assiette se lit donc dans le repère du radeau (`YXZ`). Tenir une rame à bord suffit : le bras rame tant qu'on avance.
-  - **Départ** : règles et récit dans `src/survival/voyage.ts`. À `BAR` mètres du centre, `obstacle()` donne la première raison du refus (gouvernail, voile, passage au couchant, vivres, temps), dite une fois par tentative ; sinon `Game.leave()`. L'écran de fin est en CSS seul (`#end`), son texte vient de `epilogue()`. « Rester encore » ramène le radeau sans rien perdre ; « Nouvelle partie » demande deux appuis.
+  - **Charge** : `load` (`raft.ts`) dit ce que le radeau porte, selon ses flotteurs ; un flotteur creux (bambou) porte bien plus.
+  - **Traversée** : règles et récit dans `src/survival/voyage.ts`. À `isle.bar` mètres du centre, `obstacle()` donne la première raison du refus (gouvernail, voile, passage, vivres, charge, temps), dite une fois par tentative ; sinon `Game.leave()`. On sort par le couchant à l'aller, par le levant au retour. L'écran de traversée est en CSS seul (`#end`), son texte vient de `voyage.ts` ; « Faire demi-tour » ramène le radeau sans rien perdre. `crossTo()` avance de trois jours et rend l'aube.
+- **Nasse** : posée en eau peu profonde, elle prend seule (`Camp.caught()`, au plus trois prises), calculé d'après `days` : rien ne tourne entre-temps.
 - **Pêche** : règles dans `src/survival/fishing.ts` (attente, frémissement, plongée du bouchon), image dans `src/world/tackle.ts`. Le bouton change de texte et un son prévient : jouable sans voir le bouchon.
 - **Épave** (`src/world/wreck.ts`) : `deckAt()` donne la hauteur du pont incliné, relayée par `Items.groundAt()`. Le joueur y tient par `Player.climb()` ; un maillage simplifié, jamais dessiné, sert aux collisions. Les fouilles (`LOOT` dans `game.ts`) ne se font qu'une fois. Les pages du journal donnent des indices vrais, vérifiés par un test.
 - **Animaux** (`src/world/animals.ts`) : géométrie et mouvements générés ; `lives()` borne leur milieu. Un maillage par bête, articulé dans le vertex shader : attribut `joint` (pivot, membre) et `userData.pose`. Crabes, lapins et râles se chassent ; les lézards (`tiny`) non. Les volées (`Flock`) changent d'arbre quand on approche. Le butin tombe après la chute (`FALL`).
@@ -92,7 +100,8 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Ciel** (`src/world/sky.ts`) : table `HOURS` de teintes par hauteur de soleil, interpolée dans des uniforms. Une seule lumière directionnelle, soleil puis lune ; elle change de direction à `HANDOVER`, où son éclat est nul. L'ambiance est recalculée dans la même texture quand le soleil a bougé de `skyStep`. Three ne rafraîchit un matériau sans nœud que si `environmentIntensity` change : `SkyCycle` la fait varier d'un écart infime, ne pas l'enlever.
 - **Pluie** (`src/world/rain.ts`) : traits calculés dans le vertex shader. `soaked` et `windForce` (`materials.ts`) mouillent le sol et forcent le vent.
 - **Son** (`src/audio/sound.ts`) : tout est synthétisé (Web Audio). `update` règle les nappes, `play` et `step` les sons brefs ; volume réglé pour que les pas passent au-dessus du ressac. Touche M ou bouton « Son », choix gardé dans `funn.sound`.
-- **Sauvegarde** : `localStorage`, clés `funn.bag` (sac) et `funn.state` (jauges, heure, découvertes, constructions, radeau, lieu de réveil, fouilles de l'épave, ceinture et objet tenu). Les objets laissés au sol aussi (`left`, les 120 derniers) ; les feux, non.
+- **Sauvegarde** (`src/survival/save.ts`, testé) : `localStorage`, clés `funn.bag` (sac) et `funn.state`. Ce qui suit le joueur est au premier niveau (jauges, heure, découvertes, radeau, ceinture, objet tenu, fouilles) ; ce qui reste sur place est rangé par île dans `lands` (ouvrages, 120 derniers objets au sol, lieu de réveil, position). Les feux ne sont pas gardés. Un élément illisible est ignoré sans emporter les autres.
+  - L'accueil (`src/ui/keep.ts`) permet de garder une copie dans un fichier, d'en reprendre une, ou de tout recommencer (second appui).
 
 ## Publication
 
@@ -102,4 +111,4 @@ WebGPU exige HTTPS ou `localhost` : par l'adresse IP du réseau local, un télé
 
 ## Suite envisagée
 
-Usure des outils ; écume persistante ; d'autres façons de quitter l'île.
+La grande île, par étapes : la rencontre (trois habitants, langage par gestes, troc) ; le feu et la terre (four, poterie, métal, cultures) ; le village ; le mystère des pierres et une vraie fin. Aussi : usure des outils, écume persistante.

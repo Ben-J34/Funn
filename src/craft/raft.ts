@@ -17,17 +17,28 @@ export interface RaftState {
   sails: number;
   /** Un gouvernail tient le cap. */
   helm: boolean;
+  /** Kilos de bagages portés au large sans que l'eau passe par-dessus. */
+  load: number;
 }
+
+/** Ce que porte un flotteur de perches pleines, et un flotteur creux. */
+const SOLID = 14, HOLLOW = 24;
+
+export const isFloat = (m: Matter): boolean => m.plan === 'flotteur' || m.plan === 'balancier';
 
 /** Une pièce qui a sa place sur un radeau : flotteur, voile, lien, ou matière instable. */
 export function fitsRaft(m: Matter): boolean {
-  return m.plan === 'flotteur' || m.plan === 'voile' || m.plan === 'gouvernail' || (!m.plan || m.plan === 'corde') && (usesOf(m).lier >= 0.5 || m.props.instabilite > 0.5);
+  return isFloat(m) || m.plan === 'voile' || m.plan === 'gouvernail' || (!m.plan || m.plan === 'corde') && (usesOf(m).lier >= 0.5 || m.props.instabilite > 0.5);
 }
 
 export function raftState(parts: readonly Matter[]): RaftState {
-  let floats = 0, sails = 0, hold = 0, strange = 0, helm = false;
+  let floats = 0, sails = 0, hold = 0, strange = 0, load = 0, light = 0, helm = false;
   for (const p of parts) {
-    if (p.plan === 'flotteur') floats++;
+    if (isFloat(p)) {
+      floats++;
+      load += p.plan === 'balancier' ? HOLLOW : SOLID;
+      if (p.plan === 'balancier') light++;
+    }
     else if (p.plan === 'voile') sails++;
     else if (p.plan === 'gouvernail') helm = true;
     else hold += usesOf(p).lier;
@@ -35,9 +46,9 @@ export function raftState(parts: readonly Matter[]): RaftState {
   }
   strange /= parts.length || 1;
   return {
-    floats, hold, sails, helm,
+    floats, hold, sails, helm, load,
     ready: floats >= FLOATS_NEEDED && hold >= HOLD_NEEDED,
-    speed: 1.7 + Math.min(2, sails) * 1.3 + strange * 3,
+    speed: 1.7 + Math.min(2, sails) * 1.3 + Math.min(4, light) * 0.15 + strange * 3,
     hover: Math.max(0, strange - 0.2) * 1.2,
   };
 }

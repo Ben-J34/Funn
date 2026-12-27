@@ -1,5 +1,6 @@
 import { fbm, noise, ridged, smoothstep } from '../core/noise';
-import { WORLD_SIZE, heightAt, jungle, meadow } from './terrain';
+import { isle, setIsle, type IsleId } from './isle';
+import { WORLD_SIZE, calm, heightAt, jungle, meadow } from './terrain';
 
 /**
  * Tout ce que l'île calcule de lourd au démarrage, en fonctions pures : ni Three.js ni page web.
@@ -10,7 +11,7 @@ export type Job =
   | { kind: 'noise'; size: number }
   /** RGBA. Normale puis relief. */
   | { kind: 'rock' | 'sand'; size: number }
-  /** Altitude, densité d'herbe et de jungle au centre des texels, trois nombres par texel. */
+  /** Altitude, densité d'herbe (sous l'eau : calme, en négatif) et de jungle au centre des texels, trois nombres par texel. */
   | { kind: 'depth'; size: number }
   /** Altitudes aux sommets d'une grille de `size` mailles de côté. */
   | { kind: 'ground'; size: number };
@@ -86,11 +87,18 @@ function relief(size: number): Float32Array {
   for (let j = 0, k = 0; j < size; j++) {
     for (let i = 0; i < size; i++, k += 3) {
       out[k] = heightAt(at(i), at(j));
-      out[k + 1] = meadow(at(i), at(j), out[k]);
+      out[k + 1] = out[k] < 0 ? -calm(at(i), at(j)) : meadow(at(i), at(j), out[k]);
       out[k + 2] = jungle(at(i), at(j), out[k]);
     }
   }
   return out;
+}
+
+/** Un fil séparé ne sait pas quelle île est chargée : on le lui dit. */
+export interface Order { job: Job; isle: IsleId }
+export function obey({ job, isle: id }: Order): Uint8Array | Float32Array {
+  setIsle(id);
+  return generate(job);
 }
 
 export function generate(job: Job): Uint8Array | Float32Array {
@@ -117,7 +125,7 @@ export function forge(jobs: readonly Job[]): Promise<Uint8Array | Float32Array>[
     const feed = () => {
       if (next >= jobs.length) return worker.terminate();
       current = next++;
-      worker.postMessage(jobs[current]);
+      worker.postMessage({ job: jobs[current], isle: isle.id });
     };
     worker.onmessage = (e: MessageEvent<Uint8Array | Float32Array>) => {
       results[current].done(e.data);

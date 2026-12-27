@@ -31,6 +31,16 @@ export function bindFullscreen(touch: boolean, hint: (text: string) => void): vo
   addEventListener('keydown', (e) => e.key.toLowerCase() === 'p' && !e.repeat && !e.ctrlKey && !e.metaKey && run());
 }
 
+/** Recharger la page fait sortir du plein écran : on le note, pour le rendre au premier geste. */
+export const keepFullscreen = (): void => {
+  if (document.fullscreenElement) sessionStorage.setItem('funn.full', '1');
+};
+export function resumeFullscreen(): void {
+  if (!sessionStorage.getItem('funn.full')) return;
+  sessionStorage.removeItem('funn.full');
+  document.getElementById('fullscreen')!.click();
+}
+
 /** Prévient de tout changement de taille. Après une rotation, iOS donne d'abord les anciennes mesures. */
 export function onResize(fit: () => void): void {
   const settle = () => {

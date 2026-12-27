@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, mix, texture, uv, vec3, vec4 } from 'three/tsl';
+import { attribute, float, mix, step, texture, uv, vec3, vec4 } from 'three/tsl';
 import { filtered, gain, throughLight, toView } from './materials';
 import type { Textures } from './textures';
 import type { N } from './tsl';
@@ -47,7 +47,7 @@ export class Sculpt {
     return this.pos.length / 3 - 1;
   }
 
-  /** Tronc, branche ou liane : `radius(t)` et `flex(t)` le long du chemin. */
+  /** Tronc, branche ou liane ; `dry` à 2 donne une canne verte. `radius(t)` et `flex(t)` le long du chemin. */
   tube(path: THREE.Vector3[], radius: (t: number) => number, sides: number, dry: number, flex: (t: number) => number = () => 0, shade = 1): this {
     const first = this.pos.length / 3, n = path.length - 1, side = v(), up = v(), dir = v();
     let along = 0;
@@ -115,7 +115,7 @@ export function foliageMaterial(tex: Textures, tint: N, normal: N): THREE.MeshSt
   const rind: N = gain((texture(tex.photo.ecorce.c, uv()) as N).rgb);
   const green: N = blade.rgb.mul(mix(vec3(0.95, 1.2, 0.8), vec3(1.55, 1.6, 0.9), tint));
   const rust: N = vec3(blade.g).mul(vec3(0.95, 0.62, 0.34));
-  const tone: N = mix(mix(vec3(0.12, 0.1, 0.075), vec3(0.23, 0.21, 0.18), limb.w).mul(rind), mix(green, rust, limb.w), leaf).mul(limb.y).toVar();
+  const tone: N = mix(mix(mix(vec3(0.12, 0.1, 0.075), vec3(0.23, 0.21, 0.18), limb.w), vec3(0.2, 0.23, 0.07), step(1.5, limb.w)).mul(rind), mix(green, rust, limb.w), leaf).mul(limb.y).toVar();
   m.colorNode = vec4(tone, mix(float(1), blade.a, leaf));
   m.normalNode = toView((normal as N).toVertexStage().normalize());
   // Mat : un reflet rasant blanchirait des bouquets entiers.

@@ -5,6 +5,7 @@ import { fbm, rng, smoothstep as ease } from '../core/noise';
 import { DETAIL } from '../core/renderer';
 import { Sculpt, foliageMaterial } from './foliage';
 import { throughLight, toView, windSway } from './materials';
+import { isle } from './isle';
 import { hiddenByRelief } from './sight';
 import { WORLD_SIZE, beachMask, heightAt, jungle, meadow } from './terrain';
 import type { Textures } from './textures';
@@ -15,7 +16,7 @@ import type { N } from './tsl';
  * n'est semée qu'à l'approche du joueur. Même zone, même graine : on retrouve chaque touffe à sa place.
  */
 
-const TILES = 8;
+const TILES = Math.round(WORLD_SIZE / 30);
 /** Plus bas, l'eau cache entièrement le fond : inutile de le dessiner. */
 const ABYSS = -7.5;
 /** Jupe sous les bords d'une tuile : cache les jours entre deux finesses voisines. */
@@ -23,7 +24,7 @@ const SKIRT = 1.2;
 const STRIDES = [1, 2, 4];
 
 const CELL = 10;
-const CELLS = 14;
+const CELLS = isle.id === 'epave' ? 14 : 28;
 /** Demi-largeur de pas dans les bandes de finesse, pour ne pas hésiter entre deux. */
 const HYSTERESIS = 2;
 
@@ -348,6 +349,8 @@ export class Zones {
     for (let j = 0; j < CELLS; j++) {
       for (let i = 0; i < CELLS; i++) {
         const x = (i - CELLS / 2 + 0.5) * CELL, z = (j - CELLS / 2 + 0.5) * CELL;
+        // Zone entièrement noyée : rien à y semer.
+        if (![[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]].some(([a, b]) => heightAt(x + a * CELL * 0.5, z + b * CELL * 0.5) > -1)) continue;
         crops.forEach((crop, k) => this.patches.push({ crop, x, z, mesh: null, total: 0, top: 0, sown: false, seed: 7919 * (j * CELLS + i) + k * 104729 + 3 }));
       }
     }
@@ -429,8 +432,6 @@ export class Zones {
 
   private sow(p: Patch): void {
     p.sown = true;
-    // Zone entièrement noyée ou hors de l'île : on s'épargne les essais.
-    if (![[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]].some(([a, b]) => heightAt(p.x + a * CELL * 0.5, p.z + b * CELL * 0.5) > -1)) return;
     const rand = rng(p.seed), spots: number[] = [];
     let low = Infinity, high = -Infinity;
     for (let i = 0; i < p.crop.tries; i++) {

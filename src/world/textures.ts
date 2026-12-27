@@ -45,7 +45,8 @@ export interface Forge {
   ready: Promise<void>;
 }
 
-const NOISE = 256, DEPTH = 256;
+/** Le relevé du relief garde la même finesse, quelle que soit la taille de l'île. */
+const NOISE = 256, DEPTH = Math.round((256 * WORLD_SIZE) / 240);
 
 function tiling(size: number): THREE.DataTexture {
   const t = new THREE.DataTexture(new Uint8Array(size * size * 4), size, size, THREE.RGBAFormat);
