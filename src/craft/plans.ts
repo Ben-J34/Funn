@@ -11,7 +11,7 @@ export type Role = (typeof ROLES)[number];
 type Uses = Record<Use, number>;
 
 /** Pièces d'ouvrage : elles ne valent plus que pour ce qu'elles sont, jamais comme simple lien ou simple nappe. */
-const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri', 'porte', 'coffre'];
+const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri', 'porte', 'coffre', 'gouvernail'];
 
 /** Comment un rôle s'appelle, et ce qu'on y cherche. */
 export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string }> = {
@@ -57,10 +57,10 @@ const isSheet = (m: Matter) => m.props.souplesse >= 0.7 && m.props.vivant < 0.3 
 
 export type PlanId =
   | 'eclat' | 'corde' | 'foyer' | 'torche' | 'couteau' | 'hache' | 'masse' | 'lance' | 'abri' | 'manteau' | 'flotteur' | 'voile' | 'hamecon' | 'canne'
-  | 'claie' | 'torchis' | 'mur' | 'toit' | 'toitepais' | 'toitetanche' | 'ossature' | 'litiere' | 'porte' | 'coffre';
+  | 'claie' | 'torchis' | 'mur' | 'toit' | 'toitepais' | 'toitetanche' | 'ossature' | 'litiere' | 'porte' | 'coffre' | 'rame' | 'gouvernail';
 
 /** Découvertes qui ne sont pas des objets, mais des gestes. */
-export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane';
+export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large';
 
 export interface Plan {
   id: PlanId;
@@ -82,7 +82,9 @@ export const PLANS: Plan[] = [
   { id: 'hache', name: 'Hache', roles: ['lame', 'manche', 'lien'] },
   { id: 'porte', name: 'Porte', roles: ['claie', 'nappe', 'manche', 'lien'] },
   { id: 'coffre', name: 'Coffre', roles: ['claie', 'claie', 'nappe', 'lien'], structure: true },
+  { id: 'gouvernail', name: 'Gouvernail', roles: ['claie', 'manche', 'manche', 'lien'] },
   { id: 'ossature', name: 'Ossature', roles: ['claie', 'claie', 'lien'], structure: true },
+  { id: 'rame', name: 'Rame', roles: ['claie', 'manche', 'lien'] },
   { id: 'claie', name: 'Claie', roles: ['manche', 'manche', 'lien'] },
   { id: 'toit', name: 'Toit', roles: ['nappe', 'manche', 'lien'], structure: true },
   { id: 'masse', name: 'Masse', roles: ['dur', 'manche', 'lien'] },
@@ -208,8 +210,11 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'flotteur', name: 'Flotteur', after: ['corde'], hint: 'Un tronc roule sous le pied. Trois, serrés ensemble, non.', note: 'Trois perches et un lien. Trois flotteurs portent un homme.' },
       { id: 'radeau', name: 'Radeau', after: ['flotteur'], hint: 'Au bord de l’eau : des flotteurs, et de quoi les tenir entre eux.', note: 'Trois flotteurs reliés par deux liens.' },
       { id: 'voile', name: 'Voile', after: ['flotteur'], hint: 'Le vent du large pousse tout ce qui lui résiste.', note: 'Deux nappes, une vergue, un lien. Ajoutée au radeau, elle le lance.' },
+      { id: 'rame', name: 'Rame', after: ['radeau', 'claie'], hint: 'Les mains brassent peu d’eau. Un panneau au bout d’un bras de levier en prendrait davantage.', note: 'Une claie au bout d’une perche. Tenue à bord, elle ajoute ta force à celle du vent.' },
       { id: 'epave', name: 'L’épave', after: ['radeau'], hint: 'Elle attend au large.', note: 'De la toile et du cuivre flottent contre sa coque.' },
       { id: 'bord', name: 'À bord', after: ['epave'], hint: 'Du côté où elle penche, un filet pend jusqu’à l’eau.', note: 'Le pont tient encore. Tout n’a pas été emporté.' },
+      { id: 'gouvernail', name: 'Gouvernail', after: ['voile', 'rame'], hint: 'Le vent pousse, mais il choisit la route. Une rame plus longue, fixée à la poupe, déciderait à sa place.', note: 'Une claie au bout de deux perches. Fixé au radeau, il tient le cap jusque dans la barre.' },
+      { id: 'large', name: 'Le large', after: ['gouvernail', 'cap'], hint: 'Le cap est connu, le radeau obéit. Reste à choisir son jour, et à remplir le sac pour la route.', note: 'La barre s’est ouverte. Tu sais maintenant que l’île se quitte.' },
     ],
   },
   {
@@ -218,6 +223,7 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'page1', name: 'Page de l’habitacle', after: ['bord'], hint: 'Quelqu’un tenait un journal, près de la barre.', note: '« Six jours de brume. Le compas tourne sans s’arrêter. Le maître d’équipage dit que cela vient d’en dessous, de l’eau qui luit. »' },
       { id: 'page2', name: 'Page du charpentier', after: ['bord'], hint: 'Le charpentier rangeait tout dans son coffre.', note: '« Le filet a remonté des algues qui battent comme un pouls. Liées au cuivre du doublage, elles ont chanté, et la coque entière a répondu. »' },
       { id: 'page3', name: 'Page sans signature', after: ['bord'], hint: 'Une barrique, vers la proue, sonne creux.', note: '« Ceux qui en ont mangé marchent plus légers. Hier, Yann a quitté le pont. Vers le haut. »' },
+      { id: 'cap', name: 'Carte clouée au mât', after: ['bord'], hint: 'Quelque chose de clair est cloué à un mât, à mi-pont.', note: '« Terre à trois jours, droit sur le couchant. Partout ailleurs, le courant ramène à l’île. J’avais le cap. Il me manquait un radeau qui le tienne. »' },
     ],
   },
 ];

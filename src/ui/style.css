@@ -43,6 +43,13 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
 #vitals .meter { grid-template-columns: 5em 1fr; font-size: 12px; }
 #vitals .low { color: var(--ember); }
 #vitals .low span::before { background: var(--ember); }
+#end { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; justify-content: safe center; gap: 18px; padding: calc(24px + var(--safe-b)) max(24px, 12vw); overflow-y: auto; background: #0b0f12; animation: rise 7s ease-in; }
+#end[hidden] { display: none; }
+#end p { margin: 0; max-width: 46ch; font: 400 clamp(17px, 2.3vw, 23px)/1.5 Georgia, 'Times New Roman', serif; }
+#end .sum { font: inherit; color: var(--dim); }
+#end div { display: flex; flex-wrap: wrap; gap: 10px; }
+#end > * { animation: rise 1.6s ease-out calc(6s + var(--i) * 1.9s) both; }
+@keyframes rise { from { opacity: 0; } }
 #cold { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1s; background: radial-gradient(ellipse at center, transparent 45%, #b9cfe0cc 115%); }
 #faint { position: fixed; inset: 0; z-index: 4; background: #0b0f12; opacity: 0; pointer-events: none; }
 #faint.on { animation: flash 4s ease-in; }

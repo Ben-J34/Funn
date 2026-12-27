@@ -75,12 +75,13 @@ export const LADDER = {
 };
 
 /** Ce qui se fouille à bord. */
-export type SpotId = 'habitacle' | 'coffre' | 'ecoutille' | 'barrique';
-export const SPOTS: { id: SpotId; name: string; at: THREE.Vector3 }[] = [
+export type SpotId = 'habitacle' | 'coffre' | 'ecoutille' | 'barrique' | 'mat';
+export const SPOTS: { id: SpotId; name: string; verb?: string; at: THREE.Vector3 }[] = [
   { id: 'habitacle', name: 'l’habitacle', at: onDeck(-0.5, -9.3, 0.9) },
   { id: 'coffre', name: 'le coffre', at: onDeck(-1.7, -6.9, 0.4) },
   { id: 'ecoutille', name: 'l’écoutille', at: onDeck(0, 0.4, 0.2) },
   { id: 'barrique', name: 'la barrique', at: onDeck(-1.1, 7.2, 0.5) },
+  { id: 'mat', name: 'la carte clouée au mât', verb: 'Lire', at: onDeck(-0.1, 4.2, 1.35) },
 ];
 
 /** Volumes simples pour marcher à bord : pont, pavois, mâts, mobilier. Jamais dessinés. */
@@ -160,6 +161,14 @@ export function createWreck(material: THREE.Material): { group: THREE.Group; col
   board(new THREE.BoxGeometry(0.16, 0.95, 0.3).translate(0.35, DECK + 0.45, -10.58));
   // Barrique.
   board(new THREE.LatheGeometry([[0, 0], [0.27, 0], [0.33, 0.25], [0.35, 0.45], [0.33, 0.65], [0.27, 0.9], [0.24, 0.9], [0.24, 0.82], [0, 0.82]].map(([r, y]) => new THREE.Vector2(r, y)), 14).translate(-1.1, DECK, 7.2));
+  // Planchette clouée au mât de misaine, tournée vers le milieu du pont.
+  board(new THREE.BoxGeometry(0.46, 0.36, 0.03).translate(-0.06, DECK + 1.4, 4.17));
+  // Ce qu'elle porte : une île, un trait qui s'en éloigne, une croix.
+  const ink = (x0: number, y0: number, x1: number, y1: number) => parts.push(spar(new THREE.Vector3(-0.06 + x0, DECK + 1.4 + y0, 4.128), new THREE.Vector3(-0.06 + x1, DECK + 1.4 + y1, 4.128), 0.0035, 0.0035));
+  const isle = Array.from({ length: 10 }, (_, i): [number, number] => [-0.08 + (0.035 + 0.008 * Math.sin(i * 2.4)) * Math.cos(i * 0.628), -0.04 + 0.032 * Math.sin(i * 0.628)]);
+  isle.forEach((p, i) => ink(...p, ...isle[(i + 1) % 10]));
+  for (let i = 0; i < 5; i++) ink(-0.03 + i * 0.027, -0.03 + i * 0.018, -0.014 + i * 0.027, -0.019 + i * 0.018);
+  ink(0.108, 0.058, 0.138, 0.088), ink(0.108, 0.088, 0.138, 0.058);
   // Filet pendu du côté où elle penche.
   const net = (z: number) => [1.04, 0.9, 0.75, 0.6, 0.45, 0.3].map((v) => hull(z / 15, v, -1).add(new THREE.Vector3(-0.14, 0, 0)));
   const ropes = [-0.75, -0.25, 0.25, 0.75].map((d) => net(LADDER_Z + d));
@@ -188,6 +197,9 @@ export function createWreck(material: THREE.Material): { group: THREE.Group; col
     const x = -4 + i * 0.6, len = 1.2 + rand() ** 2 * 5.2, w = 0.62, y = 13.4 + x * 0.15;
     cloth.push(x, y, -5.4, x + w, y + 0.09, -5.4, x + w * 0.6, y - len, -5.1 + rand() * 0.9);
   }
+  // La carte, un coin relevé.
+  const y = DECK + 1.4;
+  cloth.push(-0.24, y - 0.13, 4.145, 0.12, y - 0.13, 4.145, 0.12, y + 0.13, 4.14, -0.24, y - 0.13, 4.145, 0.12, y + 0.13, 4.14, -0.24, y + 0.12, 4.1);
   const sail = new THREE.BufferGeometry();
   sail.setAttribute('position', new THREE.Float32BufferAttribute(cloth, 3));
   sail.computeVertexNormals();

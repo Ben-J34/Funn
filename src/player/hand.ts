@@ -9,7 +9,7 @@ import type { Gait } from './gait';
 import { HandRig, type Pose } from './handRig';
 import { skinMaterial } from './skin';
 
-export type Motion = 'frapper' | 'piquer' | 'lancer' | 'ligne' | 'ferrer' | 'manger' | 'prendre' | 'poser';
+export type Motion = 'frapper' | 'piquer' | 'lancer' | 'ligne' | 'ferrer' | 'manger' | 'prendre' | 'poser' | 'ramer';
 
 /** Étape d'un geste : instant (0 à 1), rotation de l'épaule (haut-bas, côté), avancée (x, y, z), cassure du poignet. */
 type Key = [t: number, lift: number, turn: number, x: number, y: number, z: number, wrist: number];
@@ -24,6 +24,7 @@ const MOVES: Record<Motion, Move> = {
   ferrer: { seconds: 0.7, hit: 0, keys: [[0, 0, 0, 0, 0, 0, 0], [0.2, 0.42, -0.1, 0.02, 0.06, 0.1, 0.5], [0.45, 0.34, -0.08, 0.02, 0.05, 0.08, 0.4], [1, 0, 0, 0, 0, 0, 0]] },
   manger: { seconds: 0.95, hit: 0.55, keys: [[0, 0, 0, 0, 0, 0, 0], [0.45, 0.1, 0.1, -0.2, 0.12, 0.2, 0.7], [0.55, 0.1, 0.1, -0.2, 0.1, 0.22, 0.85], [0.66, 0.1, 0.1, -0.2, 0.12, 0.2, 0.7], [1, 0, 0, 0, 0, 0, 0]] },
   prendre: { seconds: 0.48, hit: 0, keys: [[0, 0, 0, 0, 0, 0, 0], [0.38, -0.22, 0.2, -0.12, -0.05, -0.2, -0.4], [1, 0, 0, 0, 0, 0, 0]] },
+  ramer: { seconds: 1.5, hit: 0.42, keys: [[0, 0, 0, 0, 0, 0, 0], [0.28, 0.1, 0.16, -0.03, 0.04, -0.12, 0.12], [0.42, -0.02, 0.12, -0.02, -0.03, -0.12, -0.12], [0.76, -0.03, -0.2, 0.03, -0.03, 0, -0.14], [0.87, 0.07, -0.16, 0.03, 0.03, 0, 0.06], [1, 0, 0, 0, 0, 0, 0]] },
   poser: { seconds: 0.75, hit: 0.45, keys: [[0, 0, 0, 0, 0, 0, 0], [0.45, -0.32, 0.18, -0.14, -0.06, -0.24, -0.3], [0.58, -0.3, 0.18, -0.14, -0.05, -0.22, -0.3], [1, 0, 0, 0, 0, 0, 0]] },
 };
 
@@ -52,6 +53,7 @@ const GRIPS: Partial<Record<NonNullable<Matter['plan']>, Grip>> = {
   torche: { ...TOOL, at: -0.2, along: [-0.12, 0.95, -0.28] },
   couteau: { ...TOOL, at: -0.03, along: [-0.42, 0.82, -0.38], edge: [-0.55, -0.55, -0.63], scale: 0.72 },
   lance: { at: -0.2, along: [-0.22, 0.24, -0.95], edge: [0, 1, 0], elbow: [0.32, -0.9, 0.42], scale: 0.62 },
+  rame: { at: -0.36, along: [-0.44, -0.3, -0.85], edge: [0.3, 0.85, -0.42], elbow: [0.32, -0.9, 0.42], scale: 0.62 },
   canne: { at: -ROD / 2 + 0.2, along: [-0.16, 0.6, -0.78], edge: [0, 0.79, 0.61], elbow: [0.8, -0.55, 0.35], scale: 0.62 },
 };
 

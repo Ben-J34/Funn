@@ -8,6 +8,7 @@ import { FLOATS_NEEDED, fitsRaft } from './craft/raft';
 import { advice, kindOf, placeFor, slotOf, type ShelterState } from './craft/shelter';
 import { familyOf, isTool } from './craft/sort';
 import type { Ground, Sound } from './audio/sound';
+import { BAR, REFUSALS, epilogue, obstacle, rations } from './survival/voyage';
 import { DAWN, type Climate } from './survival/climate';
 import { Line, abundance, speciesAt } from './survival/fishing';
 import { Vitals } from './survival/vitals';
@@ -40,6 +41,8 @@ const TREE_GIFT: Record<Trunk['species'], { wood: number; extra: BaseId }> = {
   arborescente: { wood: 2, extra: 'fougere' },
   palmier: { wood: 3, extra: 'fougere' },
 };
+/** Objets laissés au sol que l'on retrouve d'une partie à l'autre, les plus récents d'abord. */
+const MAX_LEFT = 120;
 const FIRE_REACH = 3.6;
 const HEARTH = 3;
 const TORCH_SECONDS = 240;
@@ -52,6 +55,7 @@ const LOOT: Record<SpotId, { items: [BaseId, number][]; page?: DiscoveryId }> = 
   coffre: { items: [['fer', 4], ['bois', 2]], page: 'page2' },
   ecoutille: { items: [['toile', 3], ['cuivre', 2]] },
   barrique: { items: [['os', 2], ['algue', 1]], page: 'page3' },
+  mat: { items: [['toile', 1]], page: 'cap' },
 };
 /** Distances de lancer essayées, de la plus belle à la plus courte, et profondeur qu'il faut au bouchon. */
 const CASTS = [10, 7.5, 5.5, 4];
@@ -91,7 +95,11 @@ function read(key: string): string | null {
   }
 }
 
+/** Partie effacée : plus rien ne s'écrit avant le rechargement. */
+let erased = false;
+
 function write(key: string, value: string): void {
+  if (erased) return;
   try {
     localStorage.setItem(key, value);
   } catch {
@@ -142,6 +150,10 @@ export class Game {
   private readonly pool = { x: 0, z: 0, tired: 0 };
   private readonly looted = new Set<SpotId>();
   private readonly known = new Set<DiscoveryId>();
+  /** En route vers le large : plus rien à faire sur l'île. */
+  private gone = false;
+  /** La barre vient de renvoyer le radeau : elle ne le redit pas avant qu'il s'éloigne. */
+  private turned = false;
   private readonly thrown: Throw[] = [];
   /** Où l'on se réveille : la plage, puis le dernier abri où l'on a dormi. */
   private readonly wake: THREE.Vector2;
@@ -212,7 +224,7 @@ export class Game {
     this.pickButton.addEventListener('click', () => this.pick());
     document.getElementById('open-bench')!.addEventListener('click', () => this.toggleBench(true));
     addEventListener('keydown', (e) => {
-      if (!this.started || e.repeat) return;
+      if (!this.started || this.gone || e.repeat) return;
       if (e.code === 'Tab') {
         e.preventDefault();
         this.toggleBench(!this.bench.open);
@@ -276,15 +288,84 @@ export class Game {
 
   /** Avant le joueur : le radeau bouge, puis porte celui qui est dessus. */
   sail(dt: number, now: number): void {
+    if (this.gone) {
+      const p = this.raft.group.position, r = Math.hypot(p.x, p.z);
+      return this.raft.update(dt, r < BAR * 1.8 ? this.push.set(p.x / r, p.z / r) : null, now);
+    }
     const steering = this.player.aboard && this.started && !this.bench.open;
-    this.raft.update(dt, steering ? this.player.heading(this.push) : null, now);
+    const push = steering ? this.player.heading(this.push) : null, rowing = this.held?.plan === 'rame' && !!push && push.length() > 0.3;
+    if (rowing && !this.hand.busy) this.hand.play('ramer', () => this.stroke());
+    this.raft.update(dt, push, now, rowing);
+    if (steering) this.cross();
+  }
+
+  /** La pelle entre dans l'eau, à droite du radeau. */
+  private stroke(): void {
+    const [x, z] = this.ahead(1.5, -0.75);
+    this.sound.play('rame');
+    this.effects.particles.burst('embrun', new THREE.Vector3(x, this.world.sea(x, z) + 0.05, z), 7);
+  }
+
+  /** Aux abords de la barre : elle s'ouvre, ou elle renvoie en laissant deviner pourquoi. */
+  private cross(): void {
+    const { x, z } = this.raft.group.position, r = Math.hypot(x, z);
+    if (r < BAR - 25) this.turned = false;
+    if (r < BAR - 10) return;
+    const stop = obstacle({ raft: this.raft.state, x, z, food: rations(this.bag.list()), clouds: this.climate.clouds });
+    this.raft.open = !stop;
+    if (stop && r > BAR && !this.turned) {
+      this.turned = true;
+      this.toast(REFUSALS[stop]);
+    } else if (!stop && r > BAR + 12) this.leave();
+  }
+
+  /** Quitter l'île : le radeau file, l'image s'éteint, et la partie se raconte. */
+  private leave(): void {
+    this.gone = true;
+    this.player.setActive(false);
+    this.discover('large');
+    const known = (ids: DiscoveryId[]) => ids.filter((id) => this.known.has(id)).length, all = BRANCHES.flatMap((b) => b.items.map((d) => d.id));
+    const { lines, sum } = epilogue({ days: this.climate.days, night: this.climate.night, raft: this.raft.state, pages: known(['page1', 'page2', 'page3']), cabin: known(['cabane']) > 0, found: known(all), total: all.length });
+    const end = document.getElementById('end')!, row = document.createElement('div');
+    const button = (text: string, run: (b: HTMLButtonElement) => void) => {
+      const b = document.createElement('button');
+      b.textContent = text;
+      b.onclick = () => run(b);
+      row.append(b);
+    };
+    button('Rester encore sur l’île', () => this.stay());
+    let sure = false;
+    button('Nouvelle partie', (b) => {
+      if (!sure) {
+        sure = true;
+        b.textContent = 'Tout effacer ? Appuie encore';
+        return;
+      }
+      erased = true;
+      for (const key of [SAVE_KEY, STATE_KEY]) localStorage.removeItem(key);
+      location.reload();
+    });
+    end.replaceChildren(...lines.map((l) => Object.assign(document.createElement('p'), { textContent: l })), Object.assign(document.createElement('p'), { textContent: sum, className: 'sum' }), row);
+    [...end.children].forEach((c, i) => (c as HTMLElement).style.setProperty('--i', String(i)));
+    end.hidden = false;
+  }
+
+  /** Demi-tour : rien n'est perdu, ni le radeau, ni le sac. */
+  private stay(): void {
+    document.getElementById('end')!.hidden = true;
+    this.gone = this.raft.open = false;
+    this.raft.goHome();
+    this.player.land(this.raft.home.x, this.raft.home.y);
+    this.player.setActive(true);
+    this.toast('Tu as fait demi-tour. L’île n’avait pas fini avec toi.');
+    if (!this.touch) document.getElementById('view')!.requestPointerLock()?.catch?.(() => {});
   }
 
   update(dt: number, now: number): void {
     const { camera, sea } = this.world;
     camera.getWorldPosition(this.eye);
     camera.getWorldDirection(this.forward);
-    const free = this.started && !this.bench.open;
+    const free = this.started && !this.bench.open && !this.gone;
     this.target = free ? this.items.target(this.eye, this.forward) : null;
     const reach = this.target ? `Ramasser : ${this.target.matter.name}` : free ? (this.raftStep() ?? this.searchStep()?.label ?? this.homeStep()?.label ?? this.bedStep()) : null;
     this.pickButton.hidden = !reach;
@@ -300,7 +381,7 @@ export class Game {
     this.hand.update(dt, now, this.gait, this.forward);
     settleTrees(dt);
 
-    if (this.started) {
+    if (this.started && !this.gone) {
       this.live(dt);
       this.weather(dt);
       this.listen();
@@ -326,7 +407,8 @@ export class Game {
     if (aboard) {
       // Le radeau penche, l'horizon avec lui.
       const tilt = this.raft.group.rotation, flat = Math.hypot(this.forward.x, this.forward.z) || 1;
-      roll = (-(tilt.z * this.forward.z + tilt.x * this.forward.x) / flat) * 0.7;
+      const c = Math.cos(tilt.y), s = Math.sin(tilt.y), { x, z } = this.forward;
+      roll = (-(tilt.z * (z * c + x * s) + tilt.x * (x * c - z * s)) / flat) * 0.7;
     }
     const calm = STEADY ? 0 : 1;
     this.player.nod(gait.bob * calm, gait.sway * 0.009 * calm, roll * calm + this.effects.shake);
@@ -429,7 +511,7 @@ export class Game {
     for (const s of SPOTS) {
       const x = s.at.x - this.eye.x, z = s.at.z - this.eye.z, d = Math.hypot(x, z);
       if (this.looted.has(s.id) || d > 2.2 || (x * this.forward.x + z * this.forward.z) / (d * flat) < 0.55) continue;
-      return { id: s.id, label: `Fouiller ${s.name}` };
+      return { id: s.id, label: `${s.verb ?? 'Fouiller'} ${s.name}` };
     }
     return null;
   }
@@ -663,6 +745,7 @@ export class Game {
       const top = this.bag.list().map((s) => s.matter).reduce<[Matter | null, number]>((a, m) => (score(m) > a[1] ? [m, score(m)] : a), [null, ABLE]);
       return top[0] && { label: `Prendre : ${top[0].name}`, run: () => this.hold(top[0]) };
     };
+    if (this.player.aboard) return this.held?.plan === 'rame' ? null : best((m) => (m.plan === 'rame' ? 1 : 0));
     const bite = (m: Matter) => Math.max(usesOf(m).trancher, usesOf(m).frapper * 0.6);
     if (this.animals.within(this.eye, this.forward, 2.6)) return best((m) => bite(m) * (m.plan === 'lance' ? 2 : 1));
     if (this.world.forest.at(this.eye, this.forward) >= 0) return best((m) => bite(m) * (m.plan === 'hache' ? 2 : 1));
@@ -968,6 +1051,7 @@ export class Game {
     const { warmth, food } = this.vitals, { home, parts } = this.raft;
     write(STATE_KEY, JSON.stringify({
       warmth, food, belt: this.belt.slots, held: this.held?.key ?? null, days: this.climate.days, looted: [...this.looted], raft: { x: home.x, z: home.y, parts }, known: [...this.known], camp: this.camp.built, wake: this.wake.toArray(),
+      left: this.items.pickups.filter((p) => !p.natural).slice(-MAX_LEFT).map(({ matter, home }) => [matter, +home.x.toFixed(2), +home.z.toFixed(2)]),
     }));
   }
 
@@ -986,6 +1070,7 @@ export class Game {
       for (const b of s.camp) this.camp.place(b);
       this.wake.fromArray(s.wake);
       if (s.raft.parts.length && this.raft.launch(s.raft.x, s.raft.z)) s.raft.parts.forEach((m: Matter) => this.raft.add(m));
+      for (const [m, x, z] of s.left ?? []) this.items.drop(m, x, z);
     } catch {
       /* sauvegarde illisible : on repart de zéro */
     }

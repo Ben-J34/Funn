@@ -266,6 +266,8 @@ export function daub(w: number, h: number): THREE.BufferGeometry {
   return g;
 }
 
+/** Pelle d'une rame : un panneau court et serré, le long du manche. */
+const BLADE = lattice(0.32, 0.5, 6, 14, 0.012).rotateZ(-Math.PI / 2).rotateX(Math.PI / 2);
 const SMALL_LATTICE = lattice(0.9, 0.7, 6, 8, 0.018).rotateX(-Math.PI / 2).translate(0, 0.03, 0.35);
 const SMALL_DAUB = daub(0.9, 0.7).rotateX(-Math.PI / 2).translate(0, 0.03, 0.35);
 
@@ -449,6 +451,17 @@ export class Items {
       case 'mur': {
         add('bois').geometry = SMALL_LATTICE;
         if (m.plan === 'mur') add('argile').geometry = SMALL_DAUB;
+        return true;
+      }
+      case 'rame':
+      case 'gouvernail': {
+        // Un panneau serré au bout du manche.
+        const long = m.plan === 'rame' ? 1.35 : 1.9;
+        shaft(long);
+        const blade = add('bois');
+        blade.geometry = BLADE;
+        blade.position.set(long / 2 - 0.1, 0.03, 0);
+        for (const x of [-0.06, 0.16]) wrap(long / 2 + x, 0.2);
         return true;
       }
       case 'ossature':

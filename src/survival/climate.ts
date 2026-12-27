@@ -13,6 +13,9 @@ export const DAWN = (DAWN_ANGLE / Math.PI) * DAYLIGHT;
 const EAST = 1.92;
 const TILT_UP = 0.78, TILT_SIDE = Math.sqrt(1 - TILT_UP * TILT_UP);
 
+/** Côté du couchant, à plat (x, z). */
+export const WEST: [number, number] = [-Math.cos(EAST), -Math.sin(EAST)];
+
 export type Vec = [number, number, number];
 
 export function sunAt(days: number): Vec {

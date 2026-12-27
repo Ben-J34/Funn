@@ -5,7 +5,7 @@
 export type Ground = 'sable' | 'roche' | 'herbe' | 'eau' | 'bois';
 export type Cue =
   | 'prendre' | 'assembler' | 'entailler' | 'frapper' | 'lancer' | 'manger' | 'batir' | 'allumer' | 'cuire'
-  | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'fouiller';
+  | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'rame' | 'fouiller';
 
 export interface Ambience {
   /** Proximité de la mer, 0 à 1, et côté où elle se trouve (-1 gauche, 1 droite). */
@@ -232,6 +232,10 @@ export class Sound {
       case 'plouf':
         b({ type: 'bandpass', freq: 500, to: 1300, q: 1, dur: 0.22, gain: 0.35, attack: 0.02 });
         n({ freq: 260, to: 520, dur: 0.09, gain: 0.12, at: 0.03 });
+        break;
+      case 'rame':
+        b({ type: 'lowpass', freq: 500, to: 1100, dur: 0.5, gain: 0.3, attack: 0.12 });
+        n({ wave: 'triangle', freq: 150, to: 120, dur: 0.12, gain: 0.05 });
         break;
       case 'fremit':
         n({ freq: 420, to: 640, dur: 0.06, gain: 0.07 });

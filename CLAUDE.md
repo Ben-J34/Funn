@@ -9,6 +9,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 - **Découvrir de proche en proche.** Le carnet est un arbre : une trouvaille fait naître le pressentiment des suivantes. Il donne un indice, jamais une liste de pièces avant la découverte.
 - **L'imprévu est juste.** Un mélange peut s'embraser, détoner, bourgeonner, résonner ou léviter. Toujours déterministe (même mélange, même effet), toujours annoncé par un présage, jamais expliqué d'avance.
 - **Tout se fabrique.** Rien d'important n'est donné : le radeau demande des flotteurs, qui demandent des perches et des liens.
+- **L'île se quitte.** Un but, jamais annoncé : l'épave donne le cap, la barre ne laisse passer qu'un radeau prêt. Partir raconte la partie, sans rien effacer.
 - **Survie douce.** Froid et faim poussent à agir ; s'effondrer fait perdre du temps, jamais le sac ni les découvertes.
 - **Tout se réutilise.** Un objet assemblé est une matière comme une autre.
 - **Interface discrète.** Le monde d'abord, peu de texte.
@@ -17,7 +18,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, sac, démarche, prise de la main, jungle, élagage
+npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, sac, démarche, prise de la main, jungle, élagage, départ
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
@@ -81,6 +82,8 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Particules** (`src/world/particles.ts`) : copeaux, étincelles, embruns, sable, fumée, escarbilles ; une réserve, un appel de dessin.
 - **Sac et ceinture** : `sort.ts` range par famille d'après les propriétés, `belt.ts` tient 5 emplacements (les outils y vont d'eux-mêmes), `gather()` réunit les pièces d'une création déjà trouvée. Un mélange qui ne suit aucun plan demande confirmation avant de consommer les pièces, sans dire ce qu'il donnera. Affichage dans `ui/bench.ts` et `ui/beltBar.ts` ; `ui/thumbs.ts` photographie chaque objet avec le moteur du jeu, une image à la fois.
 - **Radeau** : règles dans `src/craft/raft.ts`, mouvement dans `src/world/raft.ts`. `src/ocean/probe.ts` calcule la hauteur des vagues sur le processeur, à partir du même spectre que la surface dessinée ; les coefficients de hauts-fonds sont partagés avec le shader.
+  - La proue (z local) tourne dans le sens de la marche ; l'assiette se lit donc dans le repère du radeau (`YXZ`). Tenir une rame à bord suffit : le bras rame tant qu'on avance.
+  - **Départ** : règles et récit dans `src/survival/voyage.ts`. À `BAR` mètres du centre, `obstacle()` donne la première raison du refus (gouvernail, voile, passage au couchant, vivres, temps), dite une fois par tentative ; sinon `Game.leave()`. L'écran de fin est en CSS seul (`#end`), son texte vient de `epilogue()`. « Rester encore » ramène le radeau sans rien perdre ; « Nouvelle partie » demande deux appuis.
 - **Pêche** : règles dans `src/survival/fishing.ts` (attente, frémissement, plongée du bouchon), image dans `src/world/tackle.ts`. Le bouton change de texte et un son prévient : jouable sans voir le bouchon.
 - **Épave** (`src/world/wreck.ts`) : `deckAt()` donne la hauteur du pont incliné, relayée par `Items.groundAt()`. Le joueur y tient par `Player.climb()` ; un maillage simplifié, jamais dessiné, sert aux collisions. Les fouilles (`LOOT` dans `game.ts`) ne se font qu'une fois. Les pages du journal donnent des indices vrais, vérifiés par un test.
 - **Animaux** (`src/world/animals.ts`) : géométrie et mouvements générés ; `lives()` borne leur milieu. Un maillage par bête, articulé dans le vertex shader : attribut `joint` (pivot, membre) et `userData.pose`. Crabes, lapins et râles se chassent ; les lézards (`tiny`) non. Les volées (`Flock`) changent d'arbre quand on approche. Le butin tombe après la chute (`FALL`).
@@ -89,7 +92,7 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Ciel** (`src/world/sky.ts`) : table `HOURS` de teintes par hauteur de soleil, interpolée dans des uniforms. Une seule lumière directionnelle, soleil puis lune ; elle change de direction à `HANDOVER`, où son éclat est nul. L'ambiance est recalculée dans la même texture quand le soleil a bougé de `skyStep`. Three ne rafraîchit un matériau sans nœud que si `environmentIntensity` change : `SkyCycle` la fait varier d'un écart infime, ne pas l'enlever.
 - **Pluie** (`src/world/rain.ts`) : traits calculés dans le vertex shader. `soaked` et `windForce` (`materials.ts`) mouillent le sol et forcent le vent.
 - **Son** (`src/audio/sound.ts`) : tout est synthétisé (Web Audio). `update` règle les nappes, `play` et `step` les sons brefs ; volume réglé pour que les pas passent au-dessus du ressac. Touche M ou bouton « Son », choix gardé dans `funn.sound`.
-- **Sauvegarde** : `localStorage`, clés `funn.bag` (sac) et `funn.state` (jauges, heure, découvertes, constructions, radeau, lieu de réveil, fouilles de l'épave, ceinture et objet tenu). Les objets posés au sol et les feux ne sont pas conservés.
+- **Sauvegarde** : `localStorage`, clés `funn.bag` (sac) et `funn.state` (jauges, heure, découvertes, constructions, radeau, lieu de réveil, fouilles de l'épave, ceinture et objet tenu). Les objets laissés au sol aussi (`left`, les 120 derniers) ; les feux, non.
 
 ## Publication
 
@@ -99,4 +102,4 @@ WebGPU exige HTTPS ou `localhost` : par l'adresse IP du réseau local, un télé
 
 ## Suite envisagée
 
-Radeau : rame, gouvernail ; usure des outils ; une raison de quitter l'île ; objets posés sauvegardés ; écume persistante.
+Usure des outils ; écume persistante ; d'autres façons de quitter l'île.
