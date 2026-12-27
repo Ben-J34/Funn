@@ -1,18 +1,14 @@
-import { switchQuality, type Quality } from '../core/quality';
 import type { Backend } from '../core/renderer';
 import type { Sound } from '../audio/sound';
 
-/** Compteur de FPS (moyenne sur une demi-seconde), API graphique active et bascule de qualité. */
+/** Compteur de FPS (moyenne sur une demi-seconde), API graphique active et bouton du son. */
 export class Hud {
   private frames = 0;
   private since = performance.now();
   private readonly fps = document.getElementById('fps')!;
 
-  constructor(q: Quality, backend: Backend, sound: Sound, private readonly onMeasure: (fps: number) => void) {
+  constructor(backend: Backend, sound: Sound, private readonly onMeasure: (fps: number) => void) {
     document.getElementById('backend')!.textContent = backend;
-    const btn = document.getElementById('quality') as HTMLButtonElement;
-    btn.textContent = `Qualité ${q.name === 'pc' ? 'PC' : 'mobile'}`;
-    btn.addEventListener('click', () => switchQuality(q.name === 'pc' ? 'mobile' : 'pc'));
 
     const mute = document.getElementById('sound') as HTMLButtonElement;
     const show = () => {

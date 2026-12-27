@@ -30,6 +30,8 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 3px 6px; border: 1px so
   position: fixed; top: calc(10px + var(--safe-t)); left: calc(12px + var(--safe-l)); display: flex; gap: 10px; align-items: center;
   font: 12px/1 ui-monospace, monospace; font-variant-numeric: tabular-nums; z-index: 5; text-shadow: 0 1px 2px #0008;
 }
+/* Utilisable dès l'écran d'accueil. */
+body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
 #stats button { font: inherit; min-height: 30px; padding: 4px 10px; }
 
 #reticle { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #fffb; box-shadow: 0 0 3px #0008; }

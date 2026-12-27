@@ -5,7 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#5d6872" />
     <title>Funn — Naufragé</title>
-    <link rel="icon" href="data:," />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Naufragé" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
     <link rel="stylesheet" href="/src/ui/style.css" />
   </head>
   <body>
@@ -21,7 +27,6 @@
         <div class="meter" id="warmth">Chaleur<span></span></div>
         <div class="meter" id="food">Satiété<span></span></div>
       </div>
-      <div id="toast" role="status"></div>
       <div id="bag"></div>
       <div id="belt"><button id="open-bench"><kbd>Tab</kbd> Sac</button></div>
       <button id="jump" class="touch">Saut</button>
@@ -33,9 +38,10 @@
       <span id="fps">– FPS</span>
       <span id="backend"></span>
       <button id="sound" title="Couper ou remettre le son (M)"></button>
-      <button id="quality" title="Changer de qualité (recharge la page)"></button>
+      <button id="fullscreen" title="Entrer ou sortir du plein écran (P)">Plein écran</button>
     </div>
 
+    <div id="toast" role="status"></div>
     <div id="cold"></div>
     <div id="faint"></div>
     <div id="flash"></div>

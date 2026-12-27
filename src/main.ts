@@ -7,6 +7,7 @@ import { Hand } from './player/hand';
 import { Player } from './player/player';
 import { bindTouch } from './player/touch';
 import { Hud } from './ui/hud';
+import { bindFullscreen, onResize } from './ui/screen';
 import { Thumbs } from './ui/thumbs';
 import { Sound } from './audio/sound';
 import { Climate } from './survival/climate';
@@ -46,7 +47,7 @@ async function boot(): Promise<void> {
   const { renderer } = view;
   const sound = new Sound();
   const climate = new Climate();
-  const hud = new Hud(q, view.backend, sound, view.adapt);
+  const hud = new Hud(view.backend, sound, view.adapt);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 1200);
@@ -113,7 +114,8 @@ async function boot(): Promise<void> {
   hand.aspect = camera.aspect;
   const game = new Game({ thumbs, hand, player, items, effects, raft, animals, camp, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
 
-  addEventListener('resize', () => {
+  bindFullscreen(isTouch, (text) => game.toast(text));
+  onResize(() => {
     hand.aspect = camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight, false);
@@ -172,7 +174,7 @@ async function boot(): Promise<void> {
   start.textContent = 'Commencer';
   document.getElementById('keys')!.textContent = isTouch
     ? 'Pouce gauche : marcher (pousser loin pour courir). Pouce droit : regarder.'
-    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser · 1 à 5 ou molette : changer d’objet · G : poser · Tab : sac · C : carnet · M : son';
+    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser · 1 à 5 ou molette : changer d’objet · G : poser · Tab : sac · C : carnet · M : son · P : plein écran';
   start.onclick = () => {
     document.getElementById('intro')!.classList.add('gone');
     document.getElementById('game')!.hidden = false;

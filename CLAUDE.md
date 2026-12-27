@@ -47,9 +47,10 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
   - WebGPU : FFT en compute, 3 cascades de 256² (PC) ou 2 de 128² (mobile).
   - WebGL2 : même simulation sur le processeur, 2 cascades de 64².
 - **Joueur** : `three-player-controller` en vue subjective. Il raisonne en centimètres (échelle 0,01) et ses `setPlayerSpeed`/`setGravity` attendent aussi des centimètres. Ses commandes tactiles sont remplacées par `src/player/touch.ts`, car sa détection rate l'iPad.
+- **Écran** (`src/ui/screen.ts`) : bouton « Plein écran » (touche P), qui verrouille le paysage sur Android. iOS ignore ce verrou et Safari sur iPhone refuse le plein écran : là, le jeu s'installe sur l'écran d'accueil (`public/manifest.webmanifest`). Toute mise à la taille passe par `onResize()`.
 - **Collisions** : maillages fusionnés confiés au contrôleur (`three-mesh-bvh`). Les rochers ont une version allégée.
 - **Arbres** : `@dgreenheck/ez-tree`, chargé à part (4 Mo, textures incluses). Ses matériaux sont refaits en nœuds.
-- **Aucun asset externe** : textures, rochers et épave sont générés au démarrage, avec des graines fixes.
+- **Aucun asset externe** (hors icônes de `public/`) : textures, rochers et épave sont générés au démarrage, avec des graines fixes.
 - **Assemblage** : moyennes pondérées (la première pièce, le cœur, pèse plus), puis grandeurs émergentes par paire (cohésion, choc, contraste, levier), puis usages et effets.
 - **Arbre des créations** (`src/craft/plans.ts`) : un plan est une liste de rôles, un rôle un test sur les propriétés. Un plan reconnu fixe nom et silhouette, et annule l'effet imprévu sauf si une pièce est instable. Ajouter une création : le plan, son nœud dans `BRANCHES`, sa silhouette dans `Items.shape()`.
 - **Gestes** (`Game.findGesture()`) : un seul geste proposé à la fois, déduit de l'objet tenu et de ce qui est devant le joueur ; à défaut, `suggest()` propose de prendre ce qui servirait ici. Le geste ne fait effet qu'au contact (`Move.hit` dans `hand.ts`), pas à l'appui.
