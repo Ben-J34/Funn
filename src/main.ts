@@ -119,7 +119,7 @@ async function boot(): Promise<void> {
   const tackle = new Tackle(items);
   scene.add(raft.group, animals.group, camp.group, tackle.group);
   const thumbs = new Thumbs(renderer, items, view.backend === 'WebGL2');
-  const hand = new Hand(tex, isTouch);
+  const hand = new Hand(tex, models.main, isTouch);
   hand.aspect = camera.aspect;
   const game = new Game({ thumbs, hand, player, items, effects, raft, animals, camp, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
 

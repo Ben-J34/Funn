@@ -17,7 +17,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, sac, démarche
+npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, sac, démarche, prise de la main
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
@@ -54,13 +54,13 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Lumière** (`materials.ts`) : `throughLight()` éclaire les feuilles à contre-jour, `caustics()` fait danser la lumière au fond de l'eau.
 - **Feu** (`effects.ts`) : bûches et braises (`hearthGeometry()`), langues de flamme en fondu normal, pas additif, pour rester visibles de jour.
 - **Traces de pas** (`src/world/tracks.ts`) : empreintes instanciées, une réserve fixe (`q.tracks`), effacées en 90 s, seulement sur le sable sec.
-- **Photos et modèles scannés** (`src/assets/`, tous CC0, sources dans `CREDITS.md`) : préparés par `tools/matieres.py` et `tools/modeles.py`, à relancer plutôt que de retoucher les fichiers. Ajouter une photo : une ligne dans `MATTERS`, une dans `PHOTOS` (`textures.ts`), une dans `CREDITS.md`.
+- **Photos et modèles scannés** (`src/assets/`, CC0 sauf la main, MIT ; sources dans `CREDITS.md`) : préparés par `tools/matieres.py` et `tools/modeles.py`, à relancer plutôt que de retoucher les fichiers. Ajouter une photo : une ligne dans `MATTERS`, une dans `PHOTOS` (`textures.ts`), une dans `CREDITS.md`.
   - Une photo est ramenée à une moyenne neutre et **module** une teinte (`gain()`) : la palette reste décidée par le shader. `.c` couleur, `.d` normale (RV) et relief (B).
   - Deux tailles, 1024 et 512, selon `photoSize`. Sur mobile, le relief photographié de la roche n'est pas lu (`tex.rich`).
   - `drape()` donne des coordonnées en mètres dans le sens de la pente : chaume, torchis, toile.
   - Un fichier qui manque n'empêche pas de jouer (gris neutre, forme calculée). Garder ce repli.
   - Poids au démarrage : environ 4,4 Mo sur PC, 1,8 Mo sur mobile. À surveiller.
-- **Le reste est calculé** au démarrage, avec des graines fixes : mer, ciel, relief, rochers, épave, herbe, animaux, main.
+- **Le reste est calculé** au démarrage, avec des graines fixes : mer, ciel, relief, rochers, épave, herbe, animaux.
 - **Assemblage** : moyennes pondérées (la première pièce, le cœur, pèse plus), puis grandeurs émergentes par paire (cohésion, choc, contraste, levier), puis usages et effets.
 - **Arbre des créations** (`src/craft/plans.ts`) : un plan est une liste de rôles, un rôle un test sur les propriétés. Un plan reconnu fixe nom et silhouette, et annule l'effet imprévu sauf si une pièce est instable. Ajouter une création : le plan, son nœud dans `BRANCHES`, sa silhouette dans `Items.shape()`. `or` donne une seconde recette. Une pièce d'ouvrage (`PIECES`) ne tient plus aucun rôle générique : un toit ne redevient pas une nappe.
 - **Rôles expliqués** : `ROLE_INFO` les nomme, `rolesOf()` les affiche dans le sac, `formula()` détaille une création dans le carnet, seulement une fois trouvée.
@@ -68,7 +68,10 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Coffre** : une structure avec son propre `Bag` (`Structure.stash`), sauvegardé avec le camp. Touche E pour l'ouvrir : page « Coffre » du panneau ; tant qu'il est ouvert, le carnet y puise aussi. Il ne se démonte que vide.
 - **Mains vides** : bouton « Ranger », touche X, ou la case de l'objet tenu. Ramasser ne remplit plus une main vidée exprès (`Game.free`).
 - **Gestes** (`Game.findGesture()`) : un seul geste proposé à la fois, déduit de l'objet tenu et de ce qui est devant le joueur ; à défaut, `suggest()` propose de prendre ce qui servirait ici. Le geste ne fait effet qu'au contact (`Move.hit` dans `hand.ts`), pas à l'appui.
-- **Main** (`src/player/hand.ts`) : main modélisée attachée à la caméra, un mouvement par geste (`MOVES`), une prise par outil (`GRIPS`) : point du manche, axe, tranchant, côté du coude. `grasp()` mesure l'objet là où la main se pose, le poing s'aligne sur son axe et `fist(rayon)` enroule les doigts autour ; sans prise déclarée, la forme décide (long, plat, ramassé). L'avant-bras vise le coude : garder l'axe assez loin de sa direction, sinon le poignet casse. Les doigts s'ouvrent et se ferment entre deux géométries de même nombre de points.
+- **Main** (`src/player/hand.ts`) : attachée à la caméra, un mouvement par geste (`MOVES`), une prise par outil (`GRIPS`) : point du manche, axe, tranchant, côté du coude. `grasp()` mesure la pièce qui passe dans la main et aligne le poing sur son axe ; sans prise déclarée, la forme décide (long, plat, ramassé). L'avant-bras vise le coude : garder l'axe assez loin de sa direction, sinon le poignet casse.
+  - `handRig.ts` : modèle articulé des profils WebXR (`main.glb`, MIT), recousu et affiné au démarrage. `close(rayon)` plie chaque phalange jusqu'au contact, puis cherche la place du pouce ; une nappe se pince (`sheet`). Les points sont déplacés sur le processeur, seulement pendant que la main s'ouvre ou se ferme : aucun matériau de plus.
+  - `skin.ts` : peau, plis, tendons, veines et ongles calculés, d'après la place de chaque point sur son doigt (`limb`). À juger à pleine résolution : à basse résolution, le relief fin pixelise.
+  - Sans le modèle, l'objet tenu s'affiche seul.
 - **Démarche** (`src/player/gait.ts`, sans Three.js) : pas, balancement et flexion des genoux. La caméra bouge par `Player.nod()` seulement ; rien si `prefers-reduced-motion`.
 - **Particules** (`src/world/particles.ts`) : copeaux, étincelles, embruns, sable, fumée, escarbilles ; une réserve, un appel de dessin.
 - **Sac et ceinture** : `sort.ts` range par famille d'après les propriétés, `belt.ts` tient 5 emplacements (les outils y vont d'eux-mêmes), `gather()` réunit les pièces d'une création déjà trouvée. Un mélange qui ne suit aucun plan demande confirmation avant de consommer les pièces, sans dire ce qu'il donnera. Affichage dans `ui/bench.ts` et `ui/beltBar.ts` ; `ui/thumbs.ts` photographie chaque objet avec le moteur du jeu, une image à la fois.

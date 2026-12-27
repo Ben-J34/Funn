@@ -4,7 +4,9 @@ import type { N } from './tsl';
 
 /** Modèle scanné (Poly Haven, CC0), allégé par `tools/modeles.py`. */
 export interface Model { geo: THREE.BufferGeometry; map: THREE.Texture; relief: THREE.Texture }
-export type Models = Partial<Record<'pierre' | 'silex' | 'coquillage' | 'tronc', Model>>;
+type Scan = 'pierre' | 'silex' | 'coquillage' | 'tronc';
+/** `main` garde ses os : `HandRig` les plie. */
+export type Models = Partial<Record<Scan, Model>> & { main?: THREE.SkinnedMesh };
 
 const FILES = import.meta.glob('../assets/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
@@ -31,10 +33,14 @@ export async function loadModels(): Promise<Models> {
     ]);
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     await Promise.all(Object.entries(FILES).map(async ([path, url]) => {
-      const name = path.match(/(\w+)\.glb$/)![1] as keyof Models;
+      const name = path.match(/(\w+)\.glb$/)![1] as Scan | 'main';
       try {
         let mesh: THREE.Mesh | undefined;
         (await loader.loadAsync(url)).scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) mesh = o as THREE.Mesh; });
+        if (name === 'main') {
+          models.main = mesh as THREE.SkinnedMesh;
+          return;
+        }
         const m = mesh!.material as THREE.MeshStandardMaterial;
         models[name] = { geo: plainGeometry(mesh!), map: m.map!, relief: m.normalMap! };
       } catch (e) {
