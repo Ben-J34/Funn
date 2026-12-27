@@ -1,0 +1,38 @@
+import type { Bag } from '../craft/bag';
+import { BELT_SIZE, type Belt } from '../craft/belt';
+import type { Matter } from '../craft/matter';
+import type { Thumbs } from './thumbs';
+
+/** Ceinture affichée au bas de l'écran : une touche ou un doigt suffit pour changer d'objet. */
+export class BeltBar {
+  private readonly root = document.getElementById('belt')!;
+  private readonly tiles: HTMLButtonElement[] = [];
+
+  constructor(private readonly bag: Bag, private readonly belt: Belt, private readonly thumbs: Thumbs, onPick: (slot: number) => void) {
+    const open = document.getElementById('open-bench')!;
+    for (let i = 0; i < BELT_SIZE; i++) {
+      const b = document.createElement('button');
+      b.className = 'slot';
+      b.innerHTML = `<i class="thumb"></i><kbd>${i + 1}</kbd><b></b>`;
+      b.onclick = () => onPick(i);
+      this.root.insertBefore(b, open);
+      this.tiles.push(b);
+    }
+  }
+
+  show(held: Matter | null): void {
+    const byKey = new Map(this.bag.list().map((s) => [s.matter.key, s]));
+    this.tiles.forEach((b, i) => {
+      const key = this.belt.slots[i], s = key ? byKey.get(key) : undefined, pic = b.firstElementChild as HTMLElement;
+      b.classList.toggle('empty', !s);
+      b.setAttribute('aria-pressed', String(!!s && s.matter.key === held?.key));
+      b.setAttribute('aria-label', s ? `Tenir : ${s.matter.name}` : 'Place libre');
+      b.title = s?.matter.name ?? '';
+      b.lastElementChild!.textContent = s && s.count > 1 ? String(s.count) : '';
+      if (pic.dataset.thumb === (s?.matter.key ?? '')) return;
+      pic.style.backgroundImage = '';
+      if (s) this.thumbs.paint(pic, s.matter);
+      else pic.dataset.thumb = '';
+    });
+  }
+}

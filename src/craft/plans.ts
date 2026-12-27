@@ -65,6 +65,31 @@ export function planOf(parts: readonly Matter[], usesOf: (m: Matter) => Uses): P
   return PLANS.find((p) => p.roles.length === parts.length && fill(p.roles, parts.map((_, i) => i))) ?? null;
 }
 
+/**
+ * Réunit dans le sac de quoi refaire un plan déjà connu, ou null s'il manque une pièce.
+ * Le plus simple d'abord : on ne démonte pas une hache quand un caillou suffit.
+ */
+export function gather(id: PlanId, stacks: readonly { matter: Matter; count: number }[], usesOf: (m: Matter) => Uses): Matter[] | null {
+  const plan = PLANS.find((p) => p.id === id)!;
+  const pieces = (m: Matter) => Object.values(m.content).reduce((a, b) => a + b, 0);
+  const pool = stacks.map((s) => ({ m: s.matter, left: s.count, u: usesOf(s.matter), n: pieces(s.matter) })).sort((a, b) => a.n - b.n || a.m.props.instabilite - b.m.props.instabilite || b.left - a.left);
+  const parts: Matter[] = [];
+  const fill = (k: number, size: number): boolean => {
+    // Un autre plan, plus exigeant, pourrait se reconnaître dans les mêmes pièces : on vérifie.
+    if (k === plan.roles.length) return planOf(parts, usesOf)?.id === id;
+    for (const s of pool) {
+      if (!s.left || size + s.n > 12 || !FITS[plan.roles[k]](s.m, s.u)) continue;
+      s.left--;
+      parts.push(s.m);
+      if (fill(k + 1, size + s.n)) return true;
+      parts.pop();
+      s.left++;
+    }
+    return false;
+  };
+  return fill(0, 0) ? parts : null;
+}
+
 export interface Discovery {
   id: DiscoveryId;
   name: string;

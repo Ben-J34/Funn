@@ -25,10 +25,17 @@ export interface Pickup {
   afloat: boolean;
   /** Secondes avant retour ; 0 quand l'objet est là. */
   away: number;
+  /** Trop loin pour projeter une ombre. */
+  dim: boolean;
+  /** Chute en cours : d'où il part, et avancée de 0 à 1. */
+  fall: { from: THREE.Vector3; t: number; seconds: number } | null;
 }
 
 const RESPAWN = 75;
 const REACH = 2.6;
+const SIGHT = 34;
+/** Au-delà, un objet posé ne projette plus d'ombre. */
+const SHADED = 14;
 
 type Look = { geo: THREE.BufferGeometry; mat: THREE.Material };
 
@@ -211,11 +218,15 @@ const HOOK = mergeGeometries([
   new THREE.ConeGeometry(0.012, 0.035, 6).rotateZ(-Math.PI / 2).translate(0, 0.03, -0.069),
 ]);
 
+/** Là où vont les objets ramassés : à hauteur de ceinture. */
+const POCKET = new THREE.Vector3();
+
 export class Items {
   readonly group = new THREE.Group();
   readonly pickups: Pickup[] = [];
   readonly looks: Record<BaseId, Look>;
   private readonly rocks: MeshBVH;
+  private readonly fetched: { object: THREE.Object3D; from: THREE.Vector3; t: number }[] = [];
 
   constructor(tex: Textures, rockCollider: THREE.Mesh) {
     this.looks = buildLooks(tex);
@@ -358,8 +369,8 @@ export class Items {
       case 'torche': {
         shaft(0.7);
         const r = add('resine');
-        r.scale.set(1.5, 1.3, 1.2);
-        r.position.set(0.36, 0.01, 0);
+        r.scale.set(1.5, 0.75, 0.75);
+        r.position.set(0.32, 0.012, 0);
         return true;
       }
       case 'flotteur':
@@ -384,13 +395,18 @@ export class Items {
     }
   }
 
-  drop(matter: Matter, x: number, z: number, natural = false, growing = false): Pickup {
+  /** `from` : point d'où l'objet tombe ; sans lui, il est déjà au sol. */
+  drop(matter: Matter, x: number, z: number, natural = false, growing = false, from?: THREE.Vector3): Pickup {
     const object = this.mesh(matter);
     const home = new THREE.Vector3(x, this.groundAt(x, z), z);
     object.position.copy(home);
     object.rotation.y = (x * 12.9 + z * 78.2) % 6.28;
     this.group.add(object);
-    const p: Pickup = { matter, object, home, lift: 0, grow: growing ? 0.01 : 1, natural, afloat: false, away: 0 };
+    const p: Pickup = { matter, object, home, lift: 0, grow: growing ? 0.01 : 1, natural, afloat: false, away: 0, dim: false, fall: null };
+    if (from) {
+      p.fall = { from: from.clone(), t: 0, seconds: 0.28 + 0.16 * Math.max(0, from.y - home.y) };
+      object.position.copy(from);
+    }
     object.scale.setScalar(p.grow);
     this.pickups.push(p);
     return p;
@@ -471,6 +487,16 @@ export class Items {
     return best;
   }
 
+  /** Comme `collect`, mais on voit l'objet rejoindre la main. */
+  fetch(p: Pickup): Matter {
+    const object = this.mesh(p.matter);
+    object.position.copy(p.object.position);
+    object.quaternion.copy(p.object.quaternion);
+    this.group.add(object);
+    this.fetched.push({ object, from: object.position.clone(), t: 0 });
+    return this.collect(p);
+  }
+
   collect(p: Pickup): Matter {
     if (p.natural) {
       p.away = RESPAWN;
@@ -483,6 +509,15 @@ export class Items {
   }
 
   update(dt: number, eye: THREE.Vector3, target: Pickup | null, now: number, sea: (x: number, z: number) => number): void {
+    for (let i = this.fetched.length - 1; i >= 0; i--) {
+      const f = this.fetched[i];
+      f.t += dt / 0.26;
+      f.object.position.lerpVectors(f.from, POCKET.copy(eye).setY(eye.y - 0.55), Math.min(1, f.t * f.t));
+      f.object.scale.setScalar(1 - 0.55 * Math.min(1, f.t));
+      if (f.t < 1) continue;
+      this.group.remove(f.object);
+      this.fetched.splice(i, 1);
+    }
     for (const p of this.pickups) {
       if (p.away > 0) {
         p.away -= dt;
@@ -490,13 +525,29 @@ export class Items {
         if (p.away <= 0 && p.home.distanceTo(eye) < 12) p.away = 5;
         if (p.away > 0) continue;
         p.away = 0;
-        p.object.visible = true;
       }
+      // Trop petit pour se voir de loin.
+      const far = p.home.distanceTo(eye);
+      p.object.visible = far < (p.afloat ? 70 : SIGHT);
+      if (far > SHADED !== p.dim) {
+        p.dim = !p.dim;
+        p.object.traverse((o) => (o.castShadow = !p.dim));
+      }
+      if (!p.object.visible) continue;
       p.grow = Math.min(1, p.grow + dt * 0.7);
       p.lift = Math.max(0, p.lift - dt);
       const hover = Math.min(1, p.lift / 2);
       p.object.position.y = (p.afloat && p.home.distanceTo(eye) < 60 ? sea(p.home.x, p.home.z) + 0.05 : p.home.y) + hover * (1.1 + 0.25 * Math.sin(now * 1.4 + p.home.x));
       if (hover > 0) p.object.rotation.y += dt * 0.5;
+      if (p.fall) {
+        // Il tombe, rebondit une fois, et se pose.
+        const { from, seconds } = p.fall, t = (p.fall.t += dt / seconds), k = Math.min(1, t);
+        p.object.position.set(from.x + (p.home.x - from.x) * k, p.home.y + (from.y - p.home.y) * (1 - k * k) + (t > 1 ? 0.09 * Math.sin(Math.min(1, (t - 1) / 0.6) * Math.PI) : 0), from.z + (p.home.z - from.z) * k);
+        const spin = Math.max(0, 1.6 - t);
+        p.object.rotation.x = spin * 1.3;
+        p.object.rotation.z = spin * 0.9;
+        if (t >= 1.6) p.fall = null;
+      }
       p.object.scale.setScalar(p.grow * (p === target ? 1.06 + 0.04 * Math.sin(now * 5) : 1));
     }
   }

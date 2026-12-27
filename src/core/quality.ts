@@ -25,12 +25,20 @@ export interface Quality {
   terrainSegments: number;
   boulderDetail: number;
   treeDetail: number;
+  /** Galets et touffes d'herbe par mètre carré où ils poussent, et distance où ils disparaissent. */
   pebbles: number;
+  grass: number;
+  detailRange: number;
+  /** Au-delà, le sol et les rochers passent à une version allégée ; le double, à la plus simple. */
+  lodRange: number;
+  /** Une ombre recalculée toutes les `shadowEvery` images. */
+  shadowEvery: number;
+  /** Particules vivantes au plus (fumée, éclats, embruns). */
+  particles: number;
   /** Gouttes de pluie au plus fort. */
   rain: number;
   /** Écart de hauteur du soleil avant de recalculer l'éclairage d'ambiance. */
   skyStep: number;
-  grass: number;
 }
 
 const QUALITIES: Record<QualityName, Quality> = {
@@ -50,10 +58,14 @@ const QUALITIES: Record<QualityName, Quality> = {
     terrainSegments: 256,
     boulderDetail: 14,
     treeDetail: 1,
-    pebbles: 2600,
+    pebbles: 2.6,
+    grass: 13,
+    detailRange: 58,
+    lodRange: 34,
+    shadowEvery: 1,
+    particles: 220,
     rain: 5200,
     skyStep: 0.012,
-    grass: 26000,
   },
   mobile: {
     name: 'mobile',
@@ -71,10 +83,14 @@ const QUALITIES: Record<QualityName, Quality> = {
     terrainSegments: 160,
     boulderDetail: 9,
     treeDetail: 0.45,
-    pebbles: 1100,
+    pebbles: 1.3,
+    grass: 3,
+    detailRange: 34,
+    lodRange: 20,
+    shadowEvery: 2,
+    particles: 90,
     rain: 1800,
     skyStep: 0.024,
-    grass: 1200,
   },
 };
 

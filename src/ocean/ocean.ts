@@ -60,6 +60,8 @@ export class Ocean {
     this.tiles = new THREE.InstancedBufferAttribute(new Float32Array(MAX_TILES * 4), 4);
     this.tiles.setUsage(THREE.DynamicDrawUsage);
     this.geometry.setAttribute('tile', this.tiles);
+    // Par défaut l'infini : WebGPU refuse de dessiner, WebGL2 ne dit rien.
+    this.geometry.instanceCount = 0;
 
     this.mesh = new THREE.Mesh(this.geometry, this.material(q, tex, skyColor));
     this.mesh.frustumCulled = false;

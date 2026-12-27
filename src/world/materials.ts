@@ -113,6 +113,14 @@ export function woodMaterial(tex: Textures, tint: THREE.ColorRepresentation, wet
   return m;
 }
 
+/** Souffle sur une plante posée en `at` : la rafale traverse le champ au lieu de le secouer d'un bloc. */
+export function windSway(lever: N, amount: number, phase: N, at: N): N {
+  const front: N = sin(at.x.mul(0.22).add(at.z.mul(0.3)).sub(time.mul(1.15))).mul(0.5).add(0.6);
+  const flutter: N = sin(time.mul(3.1).add(phase.mul(7)));
+  const push: N = front.add(flutter.mul(0.25).mul(windForce)).mul(amount).mul(windForce).mul(lever);
+  return vec3(push.mul(0.6), push.mul(-0.15), push.mul(-0.8));
+}
+
 /**
  * Déplacement de vent commun à l'herbe, aux feuilles et aux lianes.
  * `weight` : 0 au pied, 1 au bout. `phase` : décalage propre à chaque plante.

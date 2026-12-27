@@ -31,8 +31,10 @@ export function rockGeometry(seed: number, detail: number): THREE.BufferGeometry
   return geo;
 }
 
+export interface Boulder { mesh: THREE.Mesh; levels: THREE.BufferGeometry[]; size: number }
+
 export interface Rocks {
-  group: THREE.Group;
+  boulders: Boulder[];
   /** Version allégée et fusionnée, pour les collisions. */
   collider: THREE.Mesh;
 }
@@ -68,35 +70,19 @@ export function createRocks(q: Quality, material: THREE.Material): Rocks {
   // Blocs éboulés dans le haut de la plage.
   for (const [x, dz, s] of [[-7, -19, 1.2], [-10, -21, 2.1], [9, -20, 1.7], [4, -25, 1.0], [16, -17, 0.8]]) place(x, shoreZ(x) + dz, s, 0.45);
 
-  const group = new THREE.Group();
-  const solid: THREE.BufferGeometry[] = [];
+  const solid: THREE.BufferGeometry[] = [], boulders: Boulder[] = [];
   spots.forEach((list, shape) => {
-    const mesh = new THREE.InstancedMesh(rockGeometry(shape * 11 + 3, q.boulderDetail), material, list.length);
-    list.forEach((m, i) => mesh.setMatrixAt(i, m));
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
-    group.add(mesh);
-    const light = rockGeometry(shape * 11 + 3, 3);
-    for (const m of list) solid.push(light.clone().applyMatrix4(m));
+    const seed = shape * 11 + 3, light = rockGeometry(seed, 3);
+    const levels = [rockGeometry(seed, q.boulderDetail), rockGeometry(seed, Math.round(q.boulderDetail / 2)), light];
+    for (const m of list) {
+      const mesh = new THREE.Mesh(levels[0], material);
+      mesh.applyMatrix4(m);
+      mesh.updateMatrixWorld(true);
+      mesh.castShadow = mesh.receiveShadow = true;
+      boulders.push({ mesh, levels, size: Math.max(mesh.scale.x, mesh.scale.z) });
+      solid.push(light.clone().applyMatrix4(m));
+    }
   });
   const collider = new THREE.Mesh(mergeGeometries(solid), new THREE.MeshBasicMaterial());
-
-  // Galets : du sable fin au cordon de galets en haut de plage.
-  const pebble = new THREE.InstancedMesh(rockGeometry(5, 1), material, q.pebbles);
-  const m = new THREE.Matrix4(), rot = new THREE.Quaternion(), e = new THREE.Euler();
-  let n = 0;
-  for (let tries = 0; n < q.pebbles && tries < q.pebbles * 30; tries++) {
-    const x = (rand() - 0.5) * 84, z = shoreZ(x) + 4 - rand() ** 0.7 * 24, h = heightAt(x, z);
-    const patch = fbm(x * 0.16, z * 0.16, 21, 3);
-    if (h < -0.6 || patch < rand() * 0.5 - 0.05) continue;
-    const s = 0.018 + rand() ** 5 * 0.13;
-    rot.setFromEuler(e.set(rand() * 6, rand() * 6, rand() * 6));
-    pebble.setMatrixAt(n++, m.compose(new THREE.Vector3(x, h + s * 0.2, z), rot, new THREE.Vector3(s * 1.3, s * 0.75, s)));
-  }
-  pebble.count = n;
-  pebble.receiveShadow = true;
-  pebble.castShadow = q.smallShadows;
-  pebble.computeBoundingSphere();
-  group.add(pebble);
-  return { group, collider };
+  return { boulders, collider };
 }

@@ -20,16 +20,23 @@ const mod = (a: number, n: number) => ((a % n) + n) % n;
 
 /** Bruit de valeur 3D dans [-1, 1]. `period` > 0 le rend raccordable en x et y. */
 export function noise(x: number, y: number, z = 0, period = 0): number {
+  // Appelé des millions de fois au démarrage : ni fonction locale, ni allocation.
   const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
   const fx = fade(x - ix), fy = fade(y - iy), fz = fade(z - iz);
-  const wx = (i: number) => (period ? mod(i, period) : i);
-  const x0 = wx(ix), x1 = wx(ix + 1), y0 = wx(iy), y1 = wx(iy + 1);
-  const plane = (k: number) => {
-    const a = hash(x0, y0, k), b = hash(x1, y0, k), c = hash(x0, y1, k), d = hash(x1, y1, k);
-    return a + (b - a) * fx + (c + (d - c) * fx - a - (b - a) * fx) * fy;
-  };
-  const p0 = plane(iz);
-  return (fz === 0 ? p0 : p0 + (plane(iz + 1) - p0) * fz) * 2 - 1;
+  let x0 = ix, x1 = ix + 1, y0 = iy, y1 = iy + 1;
+  if (period) {
+    x0 = mod(x0, period);
+    x1 = mod(x1, period);
+    y0 = mod(y0, period);
+    y1 = mod(y1, period);
+  }
+  const p0 = plane(x0, x1, y0, y1, iz, fx, fy);
+  return (fz === 0 ? p0 : p0 + (plane(x0, x1, y0, y1, iz + 1, fx, fy) - p0) * fz) * 2 - 1;
+}
+
+function plane(x0: number, x1: number, y0: number, y1: number, k: number, fx: number, fy: number): number {
+  const a = hash(x0, y0, k), b = hash(x1, y0, k), c = hash(x0, y1, k), d = hash(x1, y1, k);
+  return a + (b - a) * fx + (c + (d - c) * fx - a - (b - a) * fx) * fy;
 }
 
 export function fbm(x: number, y: number, z = 0, octaves = 5, period = 0): number {

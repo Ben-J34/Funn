@@ -15,6 +15,7 @@ const MAX_DEPTH = 1.1;
 export class Player {
   readonly body = new playerController();
   private readonly safe = new THREE.Vector3();
+  private readonly neck = new THREE.Vector3();
   private lift = 0;
   /** Pont sous les pieds (radeau) : tant qu'il est là, la marche est suspendue. */
   private deck: THREE.Object3D | null = null;
@@ -61,6 +62,14 @@ export class Player {
     // Sans cela la caméra reste une image ou deux à l'origine, sous le sol.
     this.body.setFirstPersonCamera();
     this.safe.copy(spawn);
+    this.neck.copy(this.camera.position);
+  }
+
+  /** Mouvement de la tête autour de sa place : décalage vertical et latéral en mètres, roulis en radians. */
+  nod(y: number, x: number, roll: number): void {
+    this.camera.position.set(this.neck.x + x, this.neck.y + y, this.neck.z);
+    // Le contrôleur n'utilise pas le roulis : on peut l'animer sans conflit.
+    this.camera.rotation.z = roll;
   }
 
   get position(): THREE.Vector3 {

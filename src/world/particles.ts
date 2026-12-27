@@ -1,0 +1,108 @@
+import * as THREE from 'three/webgpu';
+import { attribute, cameraWorldMatrix, float, mix, smoothstep, step, texture, uv, vec3, vec4 } from 'three/tsl';
+import type { Quality } from '../core/quality';
+import { daylight } from './sky';
+import type { Textures } from './textures';
+import type { N } from './tsl';
+
+export type Puff = 'copeau' | 'etincelle' | 'embrun' | 'sable' | 'fumee' | 'escarbille';
+
+interface Recipe {
+  color: [number, number, number];
+  /** Teinte variable d'un grain à l'autre. */
+  vary: number;
+  size: number;
+  grow: number;
+  life: number;
+  speed: number;
+  up: number;
+  gravity: number;
+  drag: number;
+  alpha: number;
+  glow?: boolean;
+}
+
+const RECIPES: Record<Puff, Recipe> = {
+  copeau: { color: [0.42, 0.3, 0.17], vary: 0.4, size: 0.016, grow: 0, life: 0.8, speed: 1.5, up: 1.6, gravity: 9, drag: 0.6, alpha: 1 },
+  etincelle: { color: [3.2, 1.5, 0.45], vary: 0.3, size: 0.007, grow: 0, life: 0.45, speed: 2.2, up: 1.4, gravity: 6, drag: 1.5, alpha: 1, glow: true },
+  embrun: { color: [0.62, 0.68, 0.7], vary: 0.15, size: 0.022, grow: 0.02, life: 0.7, speed: 1.1, up: 2.1, gravity: 8, drag: 0.5, alpha: 0.75 },
+  sable: { color: [0.42, 0.36, 0.28], vary: 0.2, size: 0.05, grow: 0.22, life: 0.6, speed: 0.6, up: 0.35, gravity: 0.6, drag: 3, alpha: 0.22 },
+  fumee: { color: [0.3, 0.3, 0.31], vary: 0.2, size: 0.11, grow: 0.3, life: 3.6, speed: 0.1, up: 0.75, gravity: -0.1, drag: 0.25, alpha: 0.16 },
+  escarbille: { color: [3.4, 1.3, 0.25], vary: 0.3, size: 0.008, grow: 0, life: 1.5, speed: 0.28, up: 1.15, gravity: -0.5, drag: 0.4, alpha: 1, glow: true },
+};
+
+interface Grain { r: Recipe; p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; shade: number; size: number }
+
+/** Copeaux, étincelles, embruns, fumée : une seule réserve, dessinée d'un seul appel. */
+export class Particles {
+  readonly mesh: THREE.Mesh;
+  private readonly grains: Grain[] = [];
+  private readonly place: THREE.InstancedBufferAttribute;
+  private readonly tint: THREE.InstancedBufferAttribute;
+  private readonly geometry = new THREE.InstancedBufferGeometry();
+
+  constructor(private readonly q: Quality, tex: Textures) {
+    const quad = new THREE.PlaneGeometry(1, 1);
+    this.geometry.index = quad.index;
+    this.geometry.setAttribute('position', quad.attributes.position);
+    this.geometry.setAttribute('uv', quad.attributes.uv);
+    this.place = new THREE.InstancedBufferAttribute(new Float32Array(q.particles * 4), 4);
+    this.tint = new THREE.InstancedBufferAttribute(new Float32Array(q.particles * 4), 4);
+    for (const a of [this.place, this.tint]) a.setUsage(THREE.DynamicDrawUsage);
+    this.geometry.setAttribute('place', this.place);
+    this.geometry.setAttribute('tint', this.tint);
+    this.geometry.instanceCount = 0;
+
+    const place: N = attribute('place', 'vec4'), tint: N = attribute('tint', 'vec4'), corner: N = attribute('position', 'vec3');
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    m.positionNode = place.xyz.add((cameraWorldMatrix as N).mul(vec4(corner.xy.mul(place.w), 0, 0)).xyz);
+    // Une opacité au-dessus de 1 marque ce qui brille par soi-même.
+    const hot: N = step(1.01, tint.a), p: N = (uv() as N).sub(0.5);
+    const cloud: N = (texture(tex.noise, (uv() as N).mul(0.35).add(tint.rg)) as N).r;
+    const disc: N = smoothstep(0.5, 0.1, p.length().add(cloud.sub(0.5).mul(0.35)));
+    m.colorNode = tint.rgb.mul(mix(daylight, vec3(1), hot));
+    m.opacityNode = disc.mul(tint.a.sub(hot.mul(float(1.01))).max(0).min(1));
+    this.mesh = new THREE.Mesh(this.geometry, m);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 3;
+  }
+
+  /** `n` grains en `at`, projetés vers `away` s'il est donné. */
+  burst(kind: Puff, at: THREE.Vector3, n: number, away?: THREE.Vector3): void {
+    const r = RECIPES[kind], rand = Math.random;
+    for (let i = 0; i < n && this.grains.length < this.q.particles; i++) {
+      const v = new THREE.Vector3(rand() - 0.5, (rand() - 0.3) * 0.6, rand() - 0.5).multiplyScalar(r.speed * 2);
+      if (away) v.addScaledVector(away, r.speed * (0.4 + rand() * 0.6));
+      v.y += r.up * (0.5 + rand() * 0.7);
+      const p = at.clone().add(new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(0.08));
+      this.grains.push({ r, p, v, age: 0, life: r.life * (0.6 + rand() * 0.7), shade: 1 + (rand() - 0.5) * 2 * r.vary, size: r.size * (0.6 + rand() * 0.9) });
+    }
+  }
+
+  update(dt: number, wind: number): void {
+    const place = this.place.array as Float32Array, tint = this.tint.array as Float32Array;
+    let n = 0;
+    for (let i = this.grains.length - 1; i >= 0; i--) {
+      const g = this.grains[i], { r } = g;
+      if ((g.age += dt) >= g.life) {
+        this.grains.splice(i, 1);
+        continue;
+      }
+      g.v.y -= r.gravity * dt;
+      g.v.multiplyScalar(Math.exp(-r.drag * dt));
+      // Le vent emporte ce qui est léger.
+      if (r.gravity < 1) {
+        g.v.x += 0.22 * wind * dt;
+        g.v.z -= 0.3 * wind * dt;
+      }
+      g.p.addScaledVector(g.v, dt);
+      const t = g.age / g.life, fade = Math.min(1, t * 8) * (r.grow ? (1 - t) ** 1.3 : Math.min(1, (1 - t) * 4));
+      place.set([g.p.x, g.p.y, g.p.z, (g.size + r.grow * g.age) * (r.grow ? 2 : 1)], n * 4);
+      tint.set([r.color[0] * g.shade, r.color[1] * g.shade, r.color[2] * g.shade, r.alpha * fade + (r.glow ? 1.01 : 0)], n * 4);
+      n++;
+    }
+    this.geometry.instanceCount = n;
+    if (!n) return;
+    this.place.needsUpdate = this.tint.needsUpdate = true;
+  }
+}

@@ -33,6 +33,9 @@ export function heightAt(x: number, z: number): number {
 
   const sand = d * 0.075 + 0.5 * smoothstep(9, 16, d) + fbm(x * 0.09, z * 0.09, 1, 4) * 0.5 * smoothstep(3, 14, d);
 
+  const toRock = Math.max(1 - beach, smoothstep(17, 34, d));
+  if (toRock === 0) return sand;
+
   const rise = smoothstep(2, 46, d);
   const crags = ridged(x * 0.035 + 3.1, z * 0.035 + 8.4, 2, 5);
   let rock = d * 0.12 + rise * (4 + 13 * crags * crags) + fbm(x * 0.2, z * 0.2, 7, 4) * 1.1 * smoothstep(0, 6, d);
@@ -41,7 +44,6 @@ export function heightAt(x: number, z: number): number {
   const k = rock / step + fbm(x * 0.06, z * 0.06, 11, 2) * 1.2;
   rock += (Math.floor(k) + smoothstep(0.25, 0.8, k - Math.floor(k)) - k) * step * 0.55 * smoothstep(1, 8, d);
 
-  const toRock = Math.max(1 - beach, smoothstep(17, 34, d));
   return lerp(sand, Math.max(rock, sand * 0.6), toRock);
 }
 
@@ -50,9 +52,13 @@ export function slopeAt(x: number, z: number): number {
   return Math.hypot(heightAt(x + e, z) - heightAt(x - e, z), heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
 }
 
+/** L'île déborde partout de ce rayon : inutile de chercher la mer plus près. */
+const HEART = 39;
+
 /** Avance vers le sud depuis l'intérieur jusqu'au trait de côte. */
 export function shoreZ(x: number): number {
-  let z = 20;
-  while (z < 110 && heightAt(x, z) > 0) z += 0.25;
+  // Hors de l'eau équivaut à être en deçà du rivage : bien moins cher que le relief complet.
+  let z = Math.max(20, 20 + Math.ceil((Math.sqrt(Math.max(0, HEART * HEART - x * x)) - 20) * 4) / 4 - 0.25);
+  while (z < 110 && inland(x, z) > 0) z += 0.25;
   return z;
 }

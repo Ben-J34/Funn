@@ -1,24 +1,31 @@
 import * as THREE from 'three/webgpu';
 import { assemble, canAssemble, cook, usesOf, type Assembly, type Effect } from './craft/assemble';
 import { Bag } from './craft/bag';
+import { Belt } from './craft/belt';
 import { BASES, type BaseId, type Matter } from './craft/matter';
 import { BRANCHES, discovery, type DiscoveryId } from './craft/plans';
 import { FLOATS_NEEDED, fitsRaft } from './craft/raft';
+import { familyOf, isTool } from './craft/sort';
 import type { Ground, Sound } from './audio/sound';
 import { DAWN, type Climate } from './survival/climate';
 import { Line, abundance, speciesAt } from './survival/fishing';
 import { Vitals } from './survival/vitals';
+import { Gait } from './player/gait';
+import type { Hand, Motion } from './player/hand';
 import type { Player } from './player/player';
-import { Bench } from './ui/bench';
-import type { Animal, Animals } from './world/animals';
+import { BeltBar } from './ui/beltBar';
+import { Bench, type Page } from './ui/bench';
+import type { Thumbs } from './ui/thumbs';
+import { FALL, type Animal, type Animals } from './world/animals';
 import type { Camp } from './world/camp';
 import type { Effects } from './world/effects';
 import { ROD, type Items, type Pickup } from './world/items';
-import { treeAt } from './world/plants';
+import { TREES, settleTrees, shakeTree, treeAt } from './world/plants';
 import type { Raft } from './world/raft';
 import type { Tackle } from './world/tackle';
 import { heightAt, slopeAt } from './world/terrain';
 import { LADDER, SPOTS, WRECK, deckAt, type SpotId } from './world/wreck';
+import { walker } from './world/zones';
 
 const SAVE_KEY = 'funn.bag';
 const STATE_KEY = 'funn.state';
@@ -42,8 +49,8 @@ const LOOT: Record<SpotId, { items: [BaseId, number][]; page?: DiscoveryId }> = 
 /** Distances de lancer essayées, de la plus belle à la plus courte, et profondeur qu'il faut au bouchon. */
 const CASTS = [10, 7.5, 5.5, 4];
 const FLOAT_DEPTH = 0.3;
-/** Mètres entre deux bruits de pas. */
-const STRIDE = { marche: 0.78, course: 1.25 };
+/** Certains supportent mal que l'image oscille. */
+const STEADY = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 interface World {
   player: Player;
@@ -58,13 +65,15 @@ interface World {
   sea: (x: number, z: number) => number;
   climate: Climate;
   sound: Sound;
+  thumbs: Thumbs;
+  hand: Hand;
 }
 
 /** Objet lancé, en vol. */
 interface Throw { matter: Matter; object: THREE.Object3D; velocity: THREE.Vector3; damage: number }
 
 /** Geste possible à cet instant avec l'objet tenu. */
-interface Gesture { label: string; run: () => void }
+interface Gesture { label: string; motion?: Motion; run: () => void }
 
 function read(key: string): string | null {
   try {
@@ -101,7 +110,6 @@ export class Game {
   private readonly pickButton = document.getElementById('pick') as HTMLButtonElement;
 
   private readonly useButton = document.getElementById('use') as HTMLButtonElement;
-  private readonly handButton = document.getElementById('hand') as HTMLButtonElement;
   private readonly vitals = new Vitals();
   private readonly push = new THREE.Vector2();
   private readonly player: Player;
@@ -123,27 +131,41 @@ export class Game {
   private torchLeft = TORCH_SECONDS;
   private gainTimer = 0;
   private held: Matter | null = null;
-  private readonly hand = new THREE.Group();
+  private readonly hand: Hand;
+  private readonly belt = new Belt();
+  private readonly beltBar: BeltBar;
+  private readonly gait = new Gait();
+  /** Clé de l'objet tenu à la dernière sauvegarde. */
+  private recall: string | null = null;
+  /** Objet dans la main, porteur de sa lueur. */
+  private lit: THREE.Object3D | null = null;
+  /** Ce qui doit arriver un peu plus tard. */
+  private readonly soon: { left: number; run: () => void }[] = [];
   private gesture: Gesture | null = null;
-  private swing = 0;
   private readonly work = new Map<number, { done: number; left: number }>();
   private saveIn = 5;
   private readonly climate: Climate;
   private readonly sound: Sound;
-  private readonly lastStep = new THREE.Vector2();
   private sky = { night: false, clouds: false };
   /** À l'abri de la pluie. */
   sheltered = false;
 
   constructor(private readonly world: World, private readonly touch: boolean) {
-    ({ player: this.player, items: this.items, effects: this.effects, raft: this.raft, animals: this.animals, camp: this.camp, tackle: this.tackle, climate: this.climate, sound: this.sound } = world);
+    ({ player: this.player, items: this.items, effects: this.effects, raft: this.raft, animals: this.animals, camp: this.camp, tackle: this.tackle, climate: this.climate, sound: this.sound, hand: this.hand } = world);
     this.wake = new THREE.Vector2(world.spawn.x, world.spawn.z);
     this.bag = Bag.restore(read(SAVE_KEY));
     this.restoreState();
     this.bag.onChange = () => this.syncBag();
-    this.bench = new Bench(this.bag, this.known, {
+    this.beltBar = new BeltBar(this.bag, this.belt, world.thumbs, (i) => this.draw(i));
+    this.bench = new Bench(this.bag, this.belt, this.known, world.thumbs, {
       assemble: (parts) => this.assemble(parts),
-      drop: (matter) => this.drop(matter),
+      drop: (matter, all) => this.drop(matter, all ? this.bag.count(matter.key) : 1),
+      eat: (matter) => this.eat(matter, usesOf(matter).nourrir),
+      strap: (matter) => {
+        if (this.belt.slots.includes(matter.key)) this.belt.remove(matter.key);
+        else this.belt.place(matter.key, (k) => this.isToolKey(k));
+        this.beltBar.show(this.held);
+      },
       hold: (matter) => {
         this.hold(matter);
         this.toggleBench(false);
@@ -151,10 +173,10 @@ export class Game {
       close: () => this.toggleBench(false),
     });
     this.syncBag();
-    world.camera.add(this.hand);
+    this.hold(this.bag.list().find((x) => x.matter.key === this.recall)?.matter ?? null);
+    world.camera.add(this.hand.group);
 
     this.useButton.addEventListener('click', () => this.use());
-    this.handButton.addEventListener('click', () => this.cycle(1));
     addEventListener('wheel', (e) => this.started && !this.bench.open && this.cycle(Math.sign(e.deltaY)), { passive: true });
     addEventListener('mousedown', (e) => {
       if (e.button === 0 && document.pointerLockElement) this.use();
@@ -174,6 +196,13 @@ export class Game {
         this.use();
       } else if (e.code === 'KeyR' && !this.bench.open) {
         this.cycle(1);
+      } else if (e.code === 'KeyG' && !this.bench.open && this.held) {
+        this.drop(this.held, 1);
+      } else if (/^Digit[1-5]$/.test(e.code) && !this.bench.open) {
+        // Par position : les chiffres d'un clavier AZERTY marchent sans Maj.
+        this.draw(Number(e.code[5]) - 1);
+      } else if (e.code === 'KeyC') {
+        this.toggleBench(!this.bench.open, 'carnet');
       }
     });
     // Un clic dans la scène reprend la souris ; pendant l'atelier, il ne doit rien capturer.
@@ -185,12 +214,11 @@ export class Game {
     this.player.setActive(true);
   }
 
-  toggleBench(open: boolean): void {
+  toggleBench(open: boolean, page?: Page): void {
     if (open === this.bench.open) return;
-    this.bench.toggle(open);
+    this.bench.toggle(open, page);
     this.player.setActive(!open);
-    this.handButton.hidden = open;
-    document.getElementById('open-bench')!.hidden = open;
+    document.getElementById('belt')!.hidden = open;
     document.getElementById('bag')!.hidden = open;
     if (!open && !this.touch) document.getElementById('view')!.requestPointerLock()?.catch?.(() => {});
   }
@@ -214,11 +242,10 @@ export class Game {
     this.useButton.hidden = !this.gesture;
     if (this.gesture) label(this.useButton, 'F', this.gesture.label);
 
-    this.swing = Math.max(0, this.swing - dt * 2.2);
-    const s = Math.sin(this.swing * Math.PI);
-    // Au tactile, les boutons occupent le coin droit : la main se tient plus au centre.
-    this.hand.position.set((this.touch ? 0.17 : 0.34) - s * 0.12, (this.touch ? -0.24 : -0.3) + Math.sin(now * 1.6) * 0.006 - s * 0.05, -0.62 - s * 0.16);
-    this.hand.rotation.set(0.35 - s * 1.1, 0.9, 0.15);
+    for (let i = this.soon.length - 1; i >= 0; i--) if ((this.soon[i].left -= dt) <= 0) this.soon.splice(i, 1)[0].run();
+    this.walk(dt);
+    this.hand.update(dt, now, this.gait, this.forward);
+    settleTrees(dt);
 
     if (this.started) {
       this.live(dt);
@@ -229,7 +256,37 @@ export class Game {
     this.fish(dt, now, free);
     this.animals.update(dt, now, this.eye, this.player.running, !this.climate.night && this.climate.rain < 0.3);
     this.items.update(dt, this.eye, this.target, now, sea);
-    this.effects.update(dt, now, this.eye, camera, (x, z) => this.wear(x, z));
+    this.effects.update(dt, now, this.eye, 1 + this.climate.clouds, (x, z) => this.wear(x, z));
+  }
+
+  private later(seconds: number, run: () => void): void {
+    this.soon.push({ left: seconds, run });
+  }
+
+  /** Pas, balancement de la tête, et traces dans l'herbe, l'eau ou le sable. */
+  private walk(dt: number): void {
+    const p = this.player.position, { aboard, perched, running } = this.player, { gait } = this;
+    const floor = this.items.groundAt(p.x, p.z), standing = !aboard && this.eye.y - floor - gait.bob < 2.1;
+    const falling = gait.dip, step = gait.update(dt, p.x, p.z, this.player.body.playerVelocity.y, standing, running);
+    walker.value.set(p.x, floor, p.z);
+    let roll = gait.sway * 0.0035;
+    if (aboard) {
+      // Le radeau penche, l'horizon avec lui.
+      const tilt = this.raft.group.rotation, flat = Math.hypot(this.forward.x, this.forward.z) || 1;
+      roll = (-(tilt.z * this.forward.z + tilt.x * this.forward.x) / flat) * 0.7;
+    }
+    const calm = STEADY ? 0 : 1;
+    this.player.nod(gait.bob * calm, gait.sway * 0.009 * calm, roll * calm + this.effects.shake);
+    if (!this.started || !standing) return;
+
+    const h = heightAt(p.x, p.z), wet = !perched && h < -0.05;
+    const ground: Ground = perched ? 'bois' : wet ? 'eau' : floor > h + 0.1 || slopeAt(p.x, p.z) > 0.7 ? 'roche' : h > 2.6 ? 'herbe' : 'sable';
+    const landed = gait.dip < -0.03 && falling >= -0.03;
+    if (!step && !landed) return;
+    this.sound.step(ground, running || landed);
+    const foot = new THREE.Vector3(p.x, wet ? 0.05 : floor + 0.04, p.z).addScaledVector(this.forward, 0.25);
+    if (wet) this.effects.particles.burst('embrun', foot, running || landed ? 12 : 5);
+    else if (ground === 'sable' && (running || landed) && this.climate.soaked < 0.4) this.effects.particles.burst('sable', foot, landed ? 6 : 3);
   }
 
   /** Un feu à découvert se consume bien plus vite sous la pluie ; un toit proche l'en protège. */
@@ -251,7 +308,7 @@ export class Game {
 
   /** Règle le paysage sonore d'après le lieu, et fait entendre les pas. */
   private listen(): void {
-    const p = this.player.position, { climate, sound } = this, onWreck = this.player.perched;
+    const p = this.player.position, { climate, sound } = this;
     const h = heightAt(p.x, p.z);
     const side = (x: number, z: number) => {
       const d = Math.hypot(x, z) * Math.hypot(this.forward.x, this.forward.z) || 1;
@@ -267,15 +324,6 @@ export class Game {
       firePan: at ? side(at.x - p.x, at.z - p.z) : 0,
       night: climate.night,
     });
-
-    const gone = Math.hypot(p.x - this.lastStep.x, p.z - this.lastStep.y), { running } = this.player;
-    if (gone < (running ? STRIDE.course : STRIDE.marche)) return;
-    this.lastStep.set(p.x, p.z);
-    const floor = this.items.groundAt(p.x, p.z);
-    // Porté par le radeau, en l'air, ou déplacé d'un bond : pas de bruit de pas.
-    if (gone > 3 || this.player.aboard || this.eye.y - floor > 2.1) return;
-    const ground: Ground = onWreck ? 'bois' : h < -0.05 ? 'eau' : floor > h + 0.1 || slopeAt(p.x, p.z) > 0.7 ? 'roche' : h > 2.6 ? 'herbe' : 'sable';
-    sound.step(ground, running);
   }
 
   /** Froid, faim, et ce qu'on en voit. */
@@ -334,7 +382,8 @@ export class Game {
     const { items, page } = LOOT[id];
     this.looted.add(id);
     this.sound.play('fouiller');
-    for (const [base, n] of items) this.bag.add(BASES[base], n);
+    this.hand.play('poser');
+    for (const [base, n] of items) this.receive(BASES[base], n);
     this.announce(items.map(([base, n]) => `+ ${n} ${BASES[base].name}`).join('   '));
     if (page) this.discover(page);
     this.saveState();
@@ -350,9 +399,12 @@ export class Game {
     if (this.line) {
       const event = this.line.update(dt);
       if (event === 'fremit') this.sound.play('fremit');
-      else if (event === 'prise') this.sound.play('plouf');
+      else if (event === 'prise') {
+        this.sound.play('plouf');
+        this.effects.particles.burst('embrun', this.tackle.at.clone().setY(this.world.sea(this.tackle.at.x, this.tackle.at.z) + 0.05), 10);
+      }
       else if (event === 'echappe') this.toast('Trop tard : il a filé.');
-      this.hand.children[0].localToWorld(this.rodTip.set(ROD / 2, 0.03, 0));
+      this.hand.palm.children[0]?.localToWorld(this.rodTip.set(ROD / 2, 0.03, 0));
     }
     this.tackle.update(dt, now, this.line?.phase ?? null, this.rodTip, this.eye, this.world.sea);
   }
@@ -388,6 +440,7 @@ export class Game {
     const m = BASES[speciesAt(-heightAt(x, z), this.climate.night, Math.random())];
     this.pool.tired++;
     this.sound.play('eau');
+    this.effects.particles.burst('embrun', this.tackle.at.clone().setY(this.world.sea(x, z) + 0.1), 18);
     this.tackle.land(m);
     this.gain(m);
     this.discover('peche');
@@ -428,8 +481,21 @@ export class Game {
   /** Met au sac et l'annonce d'un mot. */
   private gain(m: Matter): void {
     this.sound.play('prendre');
-    this.bag.add(m);
+    this.receive(m);
     this.announce(`+ ${m.name} (${this.bag.count(m.key)})`);
+  }
+
+  /** Tout ce qui entre au sac passe par ici : un outil neuf va droit à la ceinture. */
+  private receive(m: Matter, n = 1): void {
+    if (!this.bag.count(m.key)) this.bench.mark(m);
+    if (isTool(m)) this.belt.place(m.key, (k) => this.isToolKey(k));
+    else if (m.plan) this.belt.offer(m.key);
+    this.bag.add(m, n);
+  }
+
+  private isToolKey(key: string): boolean {
+    const s = this.bag.list().find((x) => x.matter.key === key);
+    return !!s && isTool(s.matter);
   }
 
   private announce(text: string): void {
@@ -443,8 +509,9 @@ export class Game {
   private pick(): void {
     if (this.target) {
       this.effects.unglow(this.target.object);
-      const matter = this.items.collect(this.target);
+      const matter = this.items.fetch(this.target);
       this.target = null;
+      if (!this.hand.busy) this.hand.play('prendre');
       this.gain(matter);
       if (!this.held) this.hold(matter);
       return;
@@ -466,44 +533,70 @@ export class Game {
   }
 
   private hold(matter: Matter | null): void {
-    this.effects.unglow(this.hand);
-    this.held = matter;
-    this.hand.clear();
-    label(this.handButton, 'R', matter?.name ?? 'Mains vides');
-    if (!matter) return;
-    const o = this.items.mesh(matter);
-    o.traverse((c) => (c.castShadow = false));
-    // La lance se tient pointe en avant, à longueur de bras.
-    o.scale.setScalar(matter.plan === 'flotteur' ? 0.22 : matter.plan ? 0.62 : 0.5);
-    if (matter.plan === 'lance') o.rotation.y = Math.PI / 2 - 0.9 + 0.12;
-    // La canne aussi, mais levée, tenue près du talon.
-    if (matter.plan === 'canne') {
-      o.rotation.set(0, Math.PI / 2 - 0.9 + 0.2, 0.75, 'YXZ');
-      o.position.set(0.16, 0.3, -0.12);
+    if (matter && matter.key === this.held?.key) {
+      this.belt.place(matter.key, (k) => this.isToolKey(k));
+      this.beltBar.show(matter);
+      return;
     }
-    this.hand.add(o);
+    if (this.lit) this.effects.unglow(this.lit);
+    this.lit = null;
+    this.held = matter;
+    if (matter) this.belt.place(matter.key, (k) => this.isToolKey(k));
+    this.beltBar.show(matter);
+    const o = this.hand.hold(matter, this.items);
+    if (!matter || !o) return;
     const light = usesOf(matter).eclairer;
     if (matter.plan === 'torche') {
-      this.hand.add(this.effects.flame(0.13, 0.36 * 0.62));
-      this.effects.glow(this.hand, 0xff8a3c, 5, Infinity, 0.3);
-    } else if (light > ABLE) this.effects.glow(this.hand, 0x4fe0c4, 7 * light);
+      const flame = this.effects.flame(0.22, 0.34);
+      this.hand.upright(flame, o);
+      this.effects.glow(flame, 0xff8a3c, 3.2, Infinity, 0.3);
+      this.lit = flame;
+    } else if (light > ABLE) {
+      this.effects.glow(o, 0x4fe0c4, 7 * light);
+      this.lit = o;
+    }
   }
 
-  /** Objet suivant du sac, en passant par les mains vides. */
+  /** Objet suivant de la ceinture, en passant par les mains vides. */
   private cycle(step: number): void {
-    const all = [null, ...this.bag.list().map((s) => s.matter)];
-    const i = all.findIndex((m) => m?.key === this.held?.key);
-    this.hold(all[(Math.max(0, i) + step + all.length) % all.length]);
+    const key = this.belt.next(this.held?.key ?? null, step);
+    this.hold(this.bag.list().find((s) => s.matter.key === key)?.matter ?? null);
+  }
+
+  /** Prend l'objet d'une place de la ceinture ; s'il est déjà en main, le range. */
+  private draw(slot: number): void {
+    const key = this.belt.slots[slot], s = key && this.bag.list().find((x) => x.matter.key === key);
+    if (!s) return this.toggleBench(true);
+    this.hold(key === this.held?.key ? null : s.matter);
+    if (this.held) this.announce(this.held.name);
   }
 
   private use(): void {
-    if (this.swing > 0 || this.bench.open || !this.gesture) return;
-    this.swing = 1;
-    this.gesture.run();
+    if (this.hand.busy || this.bench.open || !this.gesture) return;
+    const { motion, run } = this.gesture;
+    if (motion) this.hand.play(motion, run);
+    else run();
+  }
+
+  /** Rien à faire avec ce qu'on tient : propose ce qui, dans le sac, servirait ici. */
+  private suggest(): Gesture | null {
+    const best = (score: (m: Matter) => number): Gesture | null => {
+      const top = this.bag.list().map((s) => s.matter).reduce<[Matter | null, number]>((a, m) => (score(m) > a[1] ? [m, score(m)] : a), [null, ABLE]);
+      return top[0] && { label: `Prendre : ${top[0].name}`, run: () => this.hold(top[0]) };
+    };
+    const bite = (m: Matter) => Math.max(usesOf(m).trancher, usesOf(m).frapper * 0.6);
+    if (this.animals.within(this.eye, this.forward, 2.6)) return best((m) => bite(m) * (m.plan === 'lance' ? 2 : 1));
+    if (treeAt(this.eye, this.forward) >= 0) return best((m) => bite(m) * (m.plan === 'hache' ? 2 : 1));
+    if (this.effects.fireNear(this.eye, 2.6)) return best((m) => (familyOf(m) === 'vivre' && cook(m) ? usesOf(m).nourrir : 0));
+    return null;
   }
 
   /** Le geste découle des aptitudes de l'objet et de ce qui est devant le joueur. */
   private findGesture(): Gesture | null {
+    return this.ownGesture() ?? this.suggest();
+  }
+
+  private ownGesture(): Gesture | null {
     const m = this.held;
     if (!m) return null;
     const uses = usesOf(m);
@@ -511,43 +604,44 @@ export class Game {
     const ashore = !this.player.aboard && !this.player.perched;
 
     if (m.plan === 'canne') {
-      if (this.line) return { label: this.line.phase === 'prise' ? 'Ferrer !' : 'Ramener la ligne', run: () => this.strike() };
+      if (this.line) return { label: this.line.phase === 'prise' ? 'Ferrer !' : 'Ramener la ligne', motion: 'ferrer', run: () => this.strike() };
       const water = this.waterAhead();
-      return water && { label: 'Lancer la ligne', run: () => this.castLine(...water) };
+      return water && { label: 'Lancer la ligne', motion: 'ligne', run: () => this.castLine(...water) };
     }
 
-    const bite = Math.max(uses.trancher, uses.frapper * 0.6);
+    // Ce qui doit être bâti n'est pas une arme : un crabe de passage ne doit pas voler le geste.
+    const bite = familyOf(m) === 'camp' ? 0 : Math.max(uses.trancher, uses.frapper * 0.6);
     const prey = this.animals.within(this.eye, this.forward, m.plan === 'lance' ? 2.8 : 1.9);
-    if (prey && bite > ABLE) return { label: `Frapper le ${prey.kind.name}`, run: () => this.wound(prey, bite * 1.3) };
+    if (prey && bite > ABLE) return { label: `Frapper le ${prey.kind.name}`, motion: m.plan === 'lance' || m.plan === 'couteau' ? 'piquer' : 'frapper', run: () => this.wound(prey, bite * 1.3) };
 
     const fire = this.effects.fireNear(this.eye, 2.6);
     if (fire) {
       const cooked = cook(m);
-      if (cooked) return { label: 'Cuire', run: () => this.roast(m, cooked) };
+      if (cooked) return { label: 'Cuire', motion: 'poser', run: () => this.roast(m, cooked) };
       if (!m.plan && m.props.inflammabilite > 0.3) {
-        return { label: 'Nourrir le feu', run: () => this.spend(m) && this.effects.feed(fire, burnTime(m) * this.shielded(fire.mesh.position.x, fire.mesh.position.z)) };
+        return { label: 'Nourrir le feu', motion: 'poser', run: () => this.spend(m) && this.effects.feed(fire, burnTime(m) * this.shielded(fire.mesh.position.x, fire.mesh.position.z)) };
       }
     }
     const tree = treeAt(this.eye, this.forward);
-    if (tree >= 0 && bite > ABLE) return { label: 'Entailler l’arbre', run: () => this.chop(tree, m.plan === 'hache' ? bite * 1.8 : bite) };
+    if (tree >= 0 && bite > ABLE) return { label: 'Entailler l’arbre', motion: 'frapper', run: () => this.chop(tree, m.plan === 'hache' ? bite * 1.8 : bite) };
 
     if (ashore) {
-      if (m.plan === 'abri' || m.plan === 'foyer') return { label: `Bâtir : ${m.name}`, run: () => this.build(m) };
+      if (m.plan === 'abri' || m.plan === 'foyer') return { label: `Bâtir : ${m.name}`, motion: 'poser', run: () => this.build(m) };
       const at = this.raft.group.position;
       if (this.raft.exists) {
         const near = Math.hypot(at.x - this.eye.x, at.z - this.eye.z) < 3.4;
-        if (near && !this.raft.full && fitsRaft(m)) return { label: 'Fixer au radeau', run: () => this.extendRaft(m) };
+        if (near && !this.raft.full && fitsRaft(m)) return { label: 'Fixer au radeau', motion: 'poser', run: () => this.extendRaft(m) };
       } else if (m.plan === 'flotteur') {
         return heightAt(x, z) < 0.4
-          ? { label: 'Mettre à l’eau', run: () => this.extendRaft(m) }
+          ? { label: 'Mettre à l’eau', motion: 'poser', run: () => this.extendRaft(m) }
           : { label: 'Mettre à l’eau', run: () => this.toast('Il faut l’apporter au bord de la plage.') };
       }
     }
-    if (uses.nourrir > ABLE && uses.nourrir >= uses.bruler && !m.plan) return { label: 'Manger', run: () => this.eat(m, uses.nourrir) };
-    if (ashore && m.plan === 'torche') return { label: 'Allumer un feu', run: () => this.light(this.bag.list().map((s) => s.matter).find((k) => !k.plan && usesOf(k).bruler > 0.35) ?? null, true) };
-    if (ashore && uses.bruler > 0.35 && !m.plan) return { label: 'Allumer un feu', run: () => this.light(m, false) };
-    if (m.plan === 'lance') return { label: 'Lancer', run: () => this.hurl(m, 1.1, 14) };
-    if (m.props.durete >= 0.65 && !m.plan) return { label: 'Lancer', run: () => this.hurl(m, 0.5, 11) };
+    if (uses.nourrir > ABLE && uses.nourrir >= uses.bruler && !m.plan) return { label: 'Manger', motion: 'manger', run: () => this.eat(m, uses.nourrir) };
+    if (ashore && m.plan === 'torche') return { label: 'Allumer un feu', motion: 'poser', run: () => this.light(this.bag.list().map((s) => s.matter).find((k) => !k.plan && usesOf(k).bruler > 0.35) ?? null, true) };
+    if (ashore && uses.bruler > 0.35 && !m.plan) return { label: 'Allumer un feu', motion: 'poser', run: () => this.light(m, false) };
+    if (m.plan === 'lance') return { label: 'Lancer', motion: 'lancer', run: () => this.hurl(m, 1.1, 14) };
+    if (m.props.durete >= 0.65 && !m.plan) return { label: 'Lancer', motion: 'lancer', run: () => this.hurl(m, 0.5, 11) };
     return null;
   }
 
@@ -569,7 +663,13 @@ export class Game {
 
   private wound(a: Animal, damage: number): void {
     this.sound.play('frapper');
-    if (!this.animals.hurt(a, damage)) return;
+    // Le coup est parti pendant qu'elle fuyait, ou elle est déjà tombée.
+    if (a.gone > 0) return;
+    if (this.animals.hurt(a, damage)) this.later(FALL, () => this.carve(a));
+  }
+
+  /** Ce que laisse une bête abattue. */
+  private carve(a: Animal): void {
     const { x, z } = a.object.position;
     this.items.drop(BASES.chair, x, z);
     if (a.species === 'crabe') return;
@@ -638,13 +738,17 @@ export class Game {
     this.work.set(tree, w);
     if (w.left === 0) return this.toast('Cet arbre n’a plus rien à céder.');
     this.sound.play('entailler');
+    shakeTree(tree);
+    const t = TREES[tree], cut = new THREE.Vector3(t.x, this.eye.y - 0.35, t.z), toward = this.eye.clone().sub(cut).setY(0).normalize();
+    this.effects.particles.burst('copeau', cut.addScaledVector(toward, 0.28), 11, toward);
     w.done += bite * 0.6;
     if (w.done < 1) return;
     w.done = 0;
     w.left--;
     const [x, z] = this.ahead(1.1, (w.left % 2 ? 1 : -1) * 0.9);
-    this.items.drop(BASES.bois, x, z);
-    if (w.left % 2) this.items.drop(BASES.resine, x + 0.4, z + 0.3);
+    // La branche tombe du houppier.
+    this.items.drop(BASES.bois, x, z, false, false, new THREE.Vector3(t.x, heightAt(t.x, t.z) + 3.4, t.z));
+    if (w.left % 2) this.items.drop(BASES.resine, x + 0.4, z + 0.3, false, false, cut);
   }
 
   private eat(m: Matter, nourishment: number): void {
@@ -671,6 +775,7 @@ export class Game {
     this.sound.play('allumer');
     const p = this.items.drop(m, x, z);
     this.items.collect(p);
+    this.effects.particles.burst('etincelle', p.home.clone().setY(p.home.y + 0.25), 16);
     this.effects.ignite(p.object, burnTime(m) * this.shielded(x, z), 0.55 + 0.3 * m.props.inflammabilite);
     this.discover('feu');
   }
@@ -695,7 +800,7 @@ export class Game {
     this.saveIn = 5;
     const { warmth, food } = this.vitals, { home, parts } = this.raft;
     write(STATE_KEY, JSON.stringify({
-      warmth, food, days: this.climate.days, looted: [...this.looted], raft: { x: home.x, z: home.y, parts }, known: [...this.known], camp: this.camp.built, wake: this.wake.toArray(),
+      warmth, food, belt: this.belt.slots, held: this.held?.key ?? null, days: this.climate.days, looted: [...this.looted], raft: { x: home.x, z: home.y, parts }, known: [...this.known], camp: this.camp.built, wake: this.wake.toArray(),
     }));
   }
 
@@ -704,6 +809,8 @@ export class Game {
       const s = JSON.parse(read(STATE_KEY) ?? 'null');
       if (!s) return;
       if (s.warmth > 0 && s.warmth <= 1) this.vitals.warmth = Math.max(0.3, s.warmth);
+      this.belt.restore(s.belt);
+      this.recall = typeof s.held === 'string' ? s.held : null;
       if (s.food >= 0 && s.food <= 1) this.vitals.food = s.food;
       if (s.days >= DAWN && s.days < 1e6) this.climate.days = s.days;
       for (const { id } of SPOTS) if (s.looted?.includes(id)) this.looted.add(id);
@@ -719,7 +826,12 @@ export class Game {
 
   private syncBag(): void {
     write(SAVE_KEY, this.bag.serialize());
-    if (!this.held || !this.bag.count(this.held.key)) this.hold(null);
+    this.belt.prune((k) => this.bag.count(k) > 0);
+    if (this.held && !this.bag.count(this.held.key)) {
+      // Le dernier vient de partir (lancé, mangé, posé) : la main est déjà vide.
+      this.hand.release();
+      this.hold(null);
+    } else this.beltBar.show(this.held);
   }
 
   /** Point au sol devant le joueur. */
@@ -728,19 +840,23 @@ export class Game {
     return [this.eye.x + Math.sin(a) * distance, this.eye.z + Math.cos(a) * distance];
   }
 
-  private drop(matter: Matter): void {
-    if (!this.bag.take([matter])) return;
-    const [x, z] = this.ahead(1.6);
-    const p = this.items.drop(matter, x, z);
-    const light = matter.props.vivant * matter.props.instabilite;
-    if (light > 0.25) this.effects.glow(p.object, 0x4fe0c4, 9 * light);
+  private drop(matter: Matter, n: number): void {
+    const from = this.eye.clone().addScaledVector(this.forward, 0.5);
+    from.y -= 0.35;
+    for (let i = 0; i < n; i++) {
+      if (!this.bag.take([matter])) return;
+      const [x, z] = this.ahead(1.5 + (i % 3) * 0.28, ((i + 1) >> 1) * (i % 2 ? 0.24 : -0.24));
+      const p = this.items.drop(matter, x, z, false, false, from);
+      const light = matter.props.vivant * matter.props.instabilite;
+      if (light > 0.25 && !i) this.effects.glow(p.object, 0x4fe0c4, 9 * light);
+    }
   }
 
   private assemble(parts: Matter[]): Assembly | null {
     if (!canAssemble(parts) || !this.bag.take(parts)) return null;
     const result = assemble(parts);
     this.sound.play(result.effect ? CUES[result.effect.kind] : 'assembler');
-    if (!result.effect) this.bag.add(result.item);
+    if (!result.effect) this.receive(result.item);
     else this.unleash(result.item, result.effect, parts);
     if (result.plan) this.discover(result.plan.id);
     return result;
@@ -771,15 +887,15 @@ export class Game {
         });
         break;
       case 'croissance':
-        this.bag.add(item);
+        this.receive(item);
         around(parts.reduce((a, b) => (b.props.vivant > a.props.vivant ? b : a)), 2 + Math.round(power * 2), true);
         break;
       case 'resonance':
-        this.bag.add(item);
+        this.receive(item);
         this.effects.reveal(this.items, 12 + power * 20);
         break;
       case 'levitation': {
-        this.bag.add(item);
+        this.receive(item);
         const seconds = 10 + power * 15;
         this.player.levitate(seconds);
         for (const p of this.items.pickups) if (p.home.distanceTo(this.eye) < 14) p.lift = seconds;

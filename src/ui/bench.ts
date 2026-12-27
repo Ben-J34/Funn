@@ -1,9 +1,12 @@
-import { MAX_PARTS, canAssemble, omen, type Assembly, type EffectKind } from '../craft/assemble';
-import type { Bag } from '../craft/bag';
-import { BRANCHES, insight, type DiscoveryId } from '../craft/plans';
+import { MAX_PARTS, canAssemble, omen, usesOf, type Assembly, type EffectKind } from '../craft/assemble';
+import type { Bag, Stack } from '../craft/bag';
+import type { Belt } from '../craft/belt';
+import { BRANCHES, PLANS, gather, insight, type DiscoveryId, type PlanId } from '../craft/plans';
 import { PROPERTIES, PROPERTY_LABELS, USES, type Matter, type Property, type Use } from '../craft/matter';
+import { FAMILIES, FAMILY_LABELS, byProperty, familyOf, sorted } from '../craft/sort';
+import type { Thumbs } from './thumbs';
 
-const SHORT: Record<Property, string> = { durete: 'dur', inflammabilite: 'feu', souplesse: 'souple', vivant: 'vivant', instabilite: 'instable' };
+const SORTS: Record<Property, string> = { durete: 'Dur', souplesse: 'Souple', inflammabilite: 'Inflammable', vivant: 'Vivant', instabilite: 'Instable' };
 const USE_LABELS: Record<Use, string> = {
   frapper: 'Frapper', trancher: 'Trancher', lier: 'Lier', bruler: 'Brûler', eclairer: 'Éclairer', nourrir: 'Nourrir',
 };
@@ -19,11 +22,16 @@ const EFFECT_TEXT: Record<EffectKind, string> = {
   resonance: 'Il vibre, et l’île répond : tu perçois chaque matière à travers le décor.',
   levitation: 'Ton poids s’efface. Autour de toi, les choses quittent le sol.',
 };
+const PAGES = { sac: 'Sac', atelier: 'Assembler', carnet: 'Carnet' } as const;
+export type Page = keyof typeof PAGES;
 
 export interface BenchActions {
   assemble(parts: Matter[]): Assembly | null;
-  drop(matter: Matter): void;
+  drop(matter: Matter, all: boolean): void;
   hold(matter: Matter): void;
+  eat(matter: Matter): void;
+  /** Met à la ceinture, ou l'en retire. */
+  strap(matter: Matter): void;
   close(): void;
 }
 
@@ -34,6 +42,12 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className 
   return e;
 }
 
+function button(text: string, run: () => void, className = ''): HTMLButtonElement {
+  const b = el('button', text, className);
+  b.onclick = run;
+  return b;
+}
+
 function meter(label: string, value: number): HTMLElement {
   const row = el('div', label, 'meter');
   const bar = el('span');
@@ -42,88 +56,204 @@ function meter(label: string, value: number): HTMLElement {
   return row;
 }
 
-/** Panneau d'atelier : choisir 2 à 4 pièces, sentir le risque, assembler, lire le résultat. */
+/** Panneau du sac : ranger et tenir, assembler, relire ses découvertes. */
 export class Bench {
   private readonly root = document.getElementById('bench')!;
   private parts: Matter[] = [];
   private last: Assembly | null = null;
-  private page: 'atelier' | 'carnet' = 'atelier';
+  private page: Page = 'sac';
+  /** Objet dont on lit le détail, par sa clé. */
+  private chosen: string | null = null;
+  private sort: Property | null = null;
+  /** Arrivés depuis la dernière ouverture. */
+  private readonly fresh = new Set<string>();
 
-  constructor(private readonly bag: Bag, private readonly known: ReadonlySet<DiscoveryId>, private readonly actions: BenchActions) {}
+  constructor(
+    private readonly bag: Bag, private readonly belt: Belt, private readonly known: ReadonlySet<DiscoveryId>,
+    private readonly thumbs: Thumbs, private readonly actions: BenchActions,
+  ) {}
 
   get open(): boolean {
     return !this.root.hidden;
   }
 
-  toggle(open: boolean): void {
+  toggle(open: boolean, page: Page = 'sac'): void {
     this.root.hidden = !open;
     if (open) {
       this.last = null;
+      this.page = page;
+      this.root.scrollTop = 0;
       this.render();
     } else {
       this.parts = [];
+      this.fresh.clear();
     }
   }
 
+  /** Signale une chose qu'on ne possédait pas encore. */
+  mark(matter: Matter): void {
+    this.fresh.add(matter.key);
+  }
+
   render(): void {
-    const scroll = this.root.scrollTop;
-    const head = el('header');
-    const close = el('button', 'Fermer');
-    close.onclick = () => this.actions.close();
-    const tabs = el('nav');
-    for (const page of ['atelier', 'carnet'] as const) {
-      const b = el('button', page === 'atelier' ? 'Atelier' : `Carnet ${this.known.size}/${BRANCHES.reduce((n, x) => n + x.items.length, 0)}`);
-      b.setAttribute('aria-pressed', String(this.page === page));
-      b.onclick = () => {
+    const scroll = this.root.querySelector('.scroll')?.scrollTop ?? 0;
+    const head = el('header'), tabs = el('nav');
+    for (const page of Object.keys(PAGES) as Page[]) {
+      const total = BRANCHES.reduce((n, x) => n + x.items.length, 0);
+      const b = button(page === 'carnet' ? `Carnet ${this.known.size}/${total}` : PAGES[page], () => {
         this.page = page;
-        this.root.scrollTop = 0;
+        this.last = null;
         this.render();
-      };
+        this.root.querySelector('.scroll')!.scrollTop = 0;
+      });
+      b.setAttribute('aria-pressed', String(this.page === page));
       tabs.append(b);
     }
+    const close = button('✕', () => this.actions.close(), 'close');
+    close.setAttribute('aria-label', 'Fermer');
     head.append(tabs, close);
-    if (this.page === 'carnet') {
-      this.root.replaceChildren(head, ...this.journal());
-      this.root.scrollTop = scroll;
-      return;
-    }
 
-    const slots = el('div');
+    const body = el('div', '', 'scroll');
+    const foot: HTMLElement[] = [];
+    if (this.page === 'carnet') body.append(...this.journal());
+    else if (this.page === 'atelier') {
+      this.root.replaceChildren(head, this.table(), body);
+      if (this.last) body.append(this.outcome(this.last));
+      body.append(this.sorter(), this.grid(this.sort ? byProperty(this.bag.list(), this.sort) : sorted(this.bag.list())));
+      body.scrollTop = scroll;
+      return;
+    } else {
+      const stacks = sorted(this.bag.list());
+      if (!stacks.length) body.append(el('p', 'Vide. La plage et le pied des arbres ont de quoi le remplir.', 'none'));
+      for (const f of FAMILIES) {
+        const own = stacks.filter((s) => familyOf(s.matter) === f);
+        if (own.length) body.append(el('h3', FAMILY_LABELS[f]), this.grid(own));
+      }
+      const s = stacks.find((x) => x.matter.key === this.chosen);
+      if (s) foot.push(this.detail(s));
+    }
+    this.root.replaceChildren(head, body, ...foot);
+    body.scrollTop = scroll;
+  }
+
+  /** Emplacements, présage et bouton d'assemblage : toujours visibles, le sac défile dessous. */
+  private table(): HTMLElement {
+    const box = el('div', '', 'table'), slots = el('div');
     slots.id = 'slots';
     for (let i = 0; i < MAX_PARTS; i++) {
       const part = this.parts[i];
-      const b = el('button', part?.name ?? (i === 0 ? 'Cœur' : '+'), part ? '' : 'empty');
-      b.disabled = !part;
-      if (part) b.title = 'Retirer';
-      b.onclick = () => {
+      const b = button(part ? '' : i === 0 ? 'Cœur' : '+', () => {
         this.parts.splice(i, 1);
         this.render();
-      };
+      }, part ? 'tile' : 'empty');
+      b.disabled = !part;
+      if (part) {
+        b.append(this.picture(part), el('span', part.name));
+        b.title = 'Retirer';
+      }
       slots.append(b);
     }
     const mood = omen(this.parts);
-    const omenLine = el('p', this.parts.length < 2 ? 'Choisis au moins deux pièces. La première, le cœur, compte davantage.' : OMENS[mood], mood);
-    omenLine.id = 'omen';
-    const make = el('button', 'Assembler');
-    make.id = 'make';
-    make.disabled = !canAssemble(this.parts);
-    make.onclick = () => {
+    const line = el('p', this.parts.length < 2 ? 'Choisis au moins deux pièces. La première, le cœur, compte davantage.' : OMENS[mood], mood);
+    line.id = 'omen';
+    const make = button('Assembler', () => {
       const result = this.actions.assemble(this.parts);
       if (!result) return;
       this.last = result;
       this.parts = [];
       this.render();
-      this.root.scrollTop = 0;
-    };
+      this.root.querySelector('.scroll')!.scrollTop = 0;
+    });
+    make.id = 'make';
+    make.disabled = !canAssemble(this.parts);
+    box.append(slots, line, make);
+    return box;
+  }
 
-    this.root.replaceChildren(head, slots, omenLine, make);
-    if (this.last) this.root.append(this.outcome(this.last));
-    this.root.append(el('h3', 'Dans ton sac'), this.stock());
-    this.root.scrollTop = scroll;
+  /** Classe les pièces selon la qualité recherchée. */
+  private sorter(): HTMLElement {
+    const row = el('div', '', 'chips');
+    for (const k of [null, ...(Object.keys(SORTS) as Property[])]) {
+      const b = button(k ? SORTS[k] : 'Tout', () => {
+        this.sort = k;
+        this.render();
+      });
+      b.setAttribute('aria-pressed', String(this.sort === k));
+      row.append(b);
+    }
+    return row;
+  }
+
+  private picture(matter: Matter): HTMLElement {
+    const i = el('i', '', 'thumb');
+    this.thumbs.paint(i, matter);
+    return i;
+  }
+
+  private grid(stacks: readonly Stack[]): HTMLElement {
+    const list = el('div', '', 'grid'), building = this.page === 'atelier';
+    if (!stacks.length) list.append(el('p', 'Ton sac est vide.', 'none'));
+    for (const { matter, count } of stacks) {
+      const left = count - this.parts.filter((p) => p.key === matter.key).length;
+      const tile = button('', () => {
+        if (building) this.parts.push(matter);
+        else this.chosen = this.chosen === matter.key ? null : matter.key;
+        this.render();
+      }, 'tile');
+      tile.append(this.picture(matter), el('span', matter.name));
+      if (left !== 1) tile.append(el('b', String(left)));
+      if (building) {
+        tile.disabled = left < 1 || this.parts.length >= MAX_PARTS;
+        if (this.sort) {
+          const bar = el('em');
+          bar.style.setProperty('--v', matter.props[this.sort].toFixed(2));
+          tile.append(bar);
+        }
+      } else {
+        tile.setAttribute('aria-pressed', String(this.chosen === matter.key));
+        // Raccourci à la souris : double clic pour tenir.
+        tile.ondblclick = () => this.actions.hold(matter);
+        if (this.belt.slots.includes(matter.key)) tile.classList.add('strapped');
+      }
+      if (this.fresh.has(matter.key)) tile.classList.add('fresh');
+      list.append(tile);
+    }
+    return list;
+  }
+
+  private detail({ matter, count }: Stack): HTMLElement {
+    const box = el('div', '', 'detail'), title = el('div', '', 'title');
+    title.append(this.picture(matter), el('strong', matter.name), el('b', `×${count}`));
+    const uses = usesOf(matter), best = USES.filter((u) => uses[u] >= 0.25).sort((a, b) => uses[b] - uses[a]).slice(0, 3);
+    title.append(el('p', best.length ? `Bon pour : ${best.map((u) => USE_LABELS[u].toLowerCase()).join(', ')}` : 'Une matière, rien de plus pour l’instant.'));
+    const props = el('div', '', 'props');
+    for (const k of PROPERTIES) props.append(meter(PROPERTY_LABELS[k], matter.props[k]));
+
+    const act = el('div', '', 'actions');
+    act.append(button('Tenir', () => this.actions.hold(matter), 'main'));
+    if (familyOf(matter) === 'vivre') act.append(button('Manger', () => this.after(() => this.actions.eat(matter))));
+    act.append(
+      button('Assembler', () => {
+        this.page = 'atelier';
+        this.parts = [matter];
+        this.render();
+      }),
+      button(this.belt.slots.includes(matter.key) ? 'Ôter de la ceinture' : 'À la ceinture', () => this.after(() => this.actions.strap(matter))),
+      button('Poser', () => this.after(() => this.actions.drop(matter, false))),
+    );
+    if (count > 1) act.append(button('Tout poser', () => this.after(() => this.actions.drop(matter, true))));
+    box.append(title, props, act);
+    return box;
+  }
+
+  private after(run: () => void): void {
+    run();
+    this.render();
   }
 
   /** Arbre des découvertes : trouvé, pressenti, ou encore muet. */
   private journal(): HTMLElement[] {
+    const stacks = this.bag.list();
     return BRANCHES.map((branch) => {
       const box = el('section', '', 'branch');
       box.append(el('h3', branch.name));
@@ -132,50 +262,40 @@ export class Bench {
         const node = el('div', '', `node ${state}`);
         node.append(el('strong', state === 'trouve' ? d.name : '?'));
         node.append(el('p', state === 'trouve' ? d.note : state === 'pressenti' ? d.hint : 'Rien ne te vient encore.'));
+        // Ce qu'on a compris une fois, on sait le refaire.
+        if (state === 'trouve' && PLANS.some((p) => p.id === d.id)) {
+          const parts = gather(d.id as PlanId, stacks, usesOf);
+          const again = button(parts ? 'Réunir les pièces' : 'Il manque une pièce', () => {
+            this.parts = parts!;
+            this.page = 'atelier';
+            this.last = null;
+            this.render();
+          }, 'again');
+          again.disabled = !parts;
+          node.append(again);
+        }
         box.append(node);
       }
       return box;
     });
   }
 
-  private stock(): HTMLElement {
-    const list = el('div', '', 'stock');
-    const stacks = this.bag.list();
-    if (!stacks.length) list.append(el('p', 'Vide. La plage et le pied des arbres ont de quoi le remplir.'));
-    for (const { matter, count } of stacks) {
-      const left = count - this.parts.filter((p) => p.key === matter.key).length;
-      const row = el('div', '', 'row');
-      const add = el('button', '', 'add');
-      add.append(el('span', matter.name), el('b', `×${left}`), el('i', PROPERTIES.map((k) => `${SHORT[k]} ${Math.round(matter.props[k] * 100)}`).join(' · ')));
-      add.disabled = left < 1 || this.parts.length >= MAX_PARTS;
-      add.onclick = () => {
-        this.parts.push(matter);
-        this.render();
-      };
-      const drop = el('button', 'Poser');
-      drop.disabled = left < 1;
-      drop.onclick = () => {
-        this.actions.drop(matter);
-        this.render();
-      };
-      const hold = el('button', 'Tenir');
-      hold.onclick = () => this.actions.hold(matter);
-      hold.disabled = left < 1;
-      row.append(add, hold, drop);
-      list.append(row);
-    }
-    return list;
-  }
-
   private outcome(r: Assembly): HTMLElement {
-    const box = el('div', '', 'outcome');
-    box.append(el('strong', r.item.name));
-    if (r.effect) box.append(el('p', EFFECT_TEXT[r.effect.kind], 'effect'));
+    const box = el('div', '', 'outcome'), title = el('div', '', 'title');
+    title.append(this.picture(r.item), el('strong', r.item.name));
     const best = USES.filter((u) => r.uses[u] >= 0.25).sort((a, b) => r.uses[b] - r.uses[a]).slice(0, 3);
-    box.append(el('h3', best.length ? 'Bon pour' : 'Bon à rien, sinon comme matière'));
-    for (const u of best) box.append(meter(USE_LABELS[u], r.uses[u]));
-    box.append(el('h3', 'Nature'), meter('Tenue', r.cohesion));
-    for (const k of PROPERTIES) box.append(meter(PROPERTY_LABELS[k], r.item.props[k]));
+    title.append(el('p', best.length ? `Bon pour : ${best.map((u) => USE_LABELS[u].toLowerCase()).join(', ')}` : 'Bon à rien, sinon comme matière.'));
+    box.append(title);
+    if (r.effect) box.append(el('p', EFFECT_TEXT[r.effect.kind], 'effect'));
+    const props = el('div', '', 'props');
+    props.append(meter('Tenue', r.cohesion));
+    for (const k of PROPERTIES) props.append(meter(PROPERTY_LABELS[k], r.item.props[k]));
+    box.append(props);
+    if (this.bag.count(r.item.key)) {
+      const act = el('div', '', 'actions');
+      act.append(button('Tenir', () => this.actions.hold(r.item), 'main'));
+      box.append(act);
+    }
     return box;
   }
 }

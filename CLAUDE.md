@@ -17,7 +17,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, plans, radeau, survie, climat, pêche, houle, terrain, sac
+npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, climat, pêche, houle, terrain, sac, démarche
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
@@ -34,11 +34,15 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 5. `heightAt()` (`src/world/terrain.ts`) est la seule source du relief : maillage, collisions, profondeur de l'eau, placement.
 6. Ne pas ajouter de lumière en cours de partie (recompilation de tous les matériaux) : utiliser la réserve de `Effects.glow()`.
 7. Avant de toucher au rendu, lire `.claude/skills/webgpu-threejs-tsl/`.
+8. Donner un `instanceCount` à toute `InstancedBufferGeometry` dès sa création : il vaut l'infini par défaut, ce que WebGPU refuse et que WebGL2 tolère sans rien dire.
+9. `sort.ts` et `belt.ts` ne nomment pas non plus de matière (testé). Tout ce qui entre au sac en jeu passe par `Game.receive()`.
 
 ## Choix techniques
 
 - **Rendu** : `WebGPURenderer` de Three.js, qui bascule seul en WebGL2. Imports depuis `three/webgpu` et `three/tsl`. Tons ACES. En qualité PC seulement : occlusion ambiante (GTAO à demi-résolution, appliquée à la lumière indirecte par `builtinAOContext`), bloom, étalonnage. La résolution baisse seule sous 45 FPS (`View.adapt`).
 - **Lumière** : soleil fort et ambiance retenue, sinon les ombres longues disparaissent. Le sable et la roche ont chacun une carte normale + relief calculée au démarrage (`textures.ts`).
+- **Démarrage** : relevé du relief et textures calculés dans des fils séparés (`generate.ts`, repli sur place), arbres chargés en parallèle, étapes annoncées sur le bouton. `warmUp()` dessine une image sans élagage, avec toutes les matières : les compilations ont lieu avant l'entrée en jeu.
+- **Zones** (`src/world/zones.ts`) : sol en 64 tuiles à 3 finesses (jupes contre les fentes), rochers à finesse variable, herbe et galets semés par cellules de 10 m à l'approche, sous un budget de temps par image. Tuiles, rochers et cellules hors champ ne sont pas dessinés. Distances dans `quality.ts` ; objets et ombres lointains coupés dans `items.ts`. Le maillage de `groundMesh` ne sert qu'aux collisions.
 - **Océan** (`src/ocean/`) : adapté de [web-ocean](https://github.com/Noniv/web-ocean) (MIT, licence jointe). Repris : spectre JONSWAP + Donelan-Banner, FFT radix-2 en mémoire de groupe, quadtree CDLOD, reflet du soleil par distribution des pentes. Ajouté : hauts-fonds, rouleaux, va-et-vient sur le sable, transparence au bord. Laissé de côté : ciel atmosphérique complet, carte d'écume persistante, moments de pente (LEAN).
   - WebGPU : FFT en compute, 3 cascades de 256² (PC) ou 2 de 128² (mobile).
   - WebGL2 : même simulation sur le processeur, 2 cascades de 64².
@@ -48,16 +52,20 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Aucun asset externe** : textures, rochers et épave sont générés au démarrage, avec des graines fixes.
 - **Assemblage** : moyennes pondérées (la première pièce, le cœur, pèse plus), puis grandeurs émergentes par paire (cohésion, choc, contraste, levier), puis usages et effets.
 - **Arbre des créations** (`src/craft/plans.ts`) : un plan est une liste de rôles, un rôle un test sur les propriétés. Un plan reconnu fixe nom et silhouette, et annule l'effet imprévu sauf si une pièce est instable. Ajouter une création : le plan, son nœud dans `BRANCHES`, sa silhouette dans `Items.shape()`.
-- **Gestes** (`Game.findGesture()`) : un seul geste proposé à la fois, déduit de l'objet tenu et de ce qui est devant le joueur.
+- **Gestes** (`Game.findGesture()`) : un seul geste proposé à la fois, déduit de l'objet tenu et de ce qui est devant le joueur ; à défaut, `suggest()` propose de prendre ce qui servirait ici. Le geste ne fait effet qu'au contact (`Move.hit` dans `hand.ts`), pas à l'appui.
+- **Main** (`src/player/hand.ts`) : main modélisée attachée à la caméra, un mouvement par geste (`MOVES`), une prise par outil (`GRIPS`). Nouvel outil : ajouter sa prise. L'avant-bras plie à part de la main.
+- **Démarche** (`src/player/gait.ts`, sans Three.js) : pas, balancement et flexion des genoux. La caméra bouge par `Player.nod()` seulement ; rien si `prefers-reduced-motion`.
+- **Particules** (`src/world/particles.ts`) : copeaux, étincelles, embruns, sable, fumée, escarbilles ; une réserve, un appel de dessin.
+- **Sac et ceinture** : `sort.ts` range par famille d'après les propriétés, `belt.ts` tient 5 emplacements (les outils y vont d'eux-mêmes), `gather()` réunit les pièces d'une création déjà trouvée. Affichage dans `ui/bench.ts` et `ui/beltBar.ts` ; `ui/thumbs.ts` photographie chaque objet avec le moteur du jeu, une image à la fois.
 - **Radeau** : règles dans `src/craft/raft.ts`, mouvement dans `src/world/raft.ts`. `src/ocean/probe.ts` calcule la hauteur des vagues sur le processeur, à partir du même spectre que la surface dessinée ; les coefficients de hauts-fonds sont partagés avec le shader.
 - **Pêche** : règles dans `src/survival/fishing.ts` (attente, frémissement, plongée du bouchon), image dans `src/world/tackle.ts`. Le bouton change de texte et un son prévient : jouable sans voir le bouchon.
 - **Épave** (`src/world/wreck.ts`) : `deckAt()` donne la hauteur du pont incliné, relayée par `Items.groundAt()`. Le joueur y tient par `Player.climb()` ; un maillage simplifié, jamais dessiné, sert aux collisions. Les fouilles (`LOOT` dans `game.ts`) ne se font qu'une fois. Les pages du journal donnent des indices vrais, vérifiés par un test.
-- **Animaux** (`src/world/animals.ts`) : géométrie et mouvements générés ; `lives()` borne leur milieu.
+- **Animaux** (`src/world/animals.ts`) : géométrie et mouvements générés ; `lives()` borne leur milieu. Un maillage par bête, articulé dans le vertex shader : attribut `joint` (pivot, membre) et `userData.pose`. Le butin tombe après la chute (`FALL`).
 - **Temps et météo** (`src/survival/climate.ts`, sans Three.js) : tout découle de `days`, seul nombre sauvegardé. Cycle de 20 min, dont 64 % de jour ; dépressions déterministes, toujours annoncées par les nuages. Froid de la nuit et de la pluie dans `chill` ; un toit (`abri`) protège le joueur et le feu.
 - **Ciel** (`src/world/sky.ts`) : table `HOURS` de teintes par hauteur de soleil, interpolée dans des uniforms. Une seule lumière directionnelle, soleil puis lune ; elle change de direction à `HANDOVER`, où son éclat est nul. L'ambiance est recalculée dans la même texture quand le soleil a bougé de `skyStep`. Three ne rafraîchit un matériau sans nœud que si `environmentIntensity` change : `SkyCycle` la fait varier d'un écart infime, ne pas l'enlever.
 - **Pluie** (`src/world/rain.ts`) : traits calculés dans le vertex shader. `soaked` et `windForce` (`materials.ts`) mouillent le sol et forcent le vent.
 - **Son** (`src/audio/sound.ts`) : tout est synthétisé (Web Audio). `update` règle les nappes, `play` et `step` les sons brefs ; volume réglé pour que les pas passent au-dessus du ressac. Touche M ou bouton « Son », choix gardé dans `funn.sound`.
-- **Sauvegarde** : `localStorage`, clés `funn.bag` (sac) et `funn.state` (jauges, heure, découvertes, constructions, radeau, lieu de réveil, fouilles de l'épave). Les objets posés au sol et les feux ne sont pas conservés.
+- **Sauvegarde** : `localStorage`, clés `funn.bag` (sac) et `funn.state` (jauges, heure, découvertes, constructions, radeau, lieu de réveil, fouilles de l'épave, ceinture et objet tenu). Les objets posés au sol et les feux ne sont pas conservés.
 
 ## Publication
 

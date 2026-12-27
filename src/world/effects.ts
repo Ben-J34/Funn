@@ -4,8 +4,11 @@ import type { Quality } from '../core/quality';
 import type { Textures } from './textures';
 import type { N } from './tsl';
 import type { Items } from './items';
+import { Particles } from './particles';
 
 interface Glow { light: THREE.PointLight; owner: THREE.Object3D | null; base: number; flicker: number; left: number }
+const PLUME = new THREE.Vector3();
+
 export interface Fire { mesh: THREE.Mesh; object: THREE.Object3D; left: number; total: number }
 
 /**
@@ -22,8 +25,14 @@ export class Effects {
   private beacons: THREE.Sprite[] = [];
   private beaconLeft = 0;
   private kick = 0;
+  readonly particles: Particles;
+  /** Roulis dû à une secousse. */
+  shake = 0;
+  private smokeIn = 0;
 
   constructor(q: Quality, tex: Textures) {
+    this.particles = new Particles(q, tex);
+    this.group.add(this.particles.mesh);
     this.glows = Array.from({ length: q.glows }, () => {
       const light = new THREE.PointLight(0xffffff, 0, 14, 1.8);
       this.group.add(light);
@@ -66,7 +75,7 @@ export class Effects {
       g.add(m);
     }
     g.scale.setScalar(size);
-    g.position.set(x, 0.02, 0);
+    g.position.set(x, 0.05, 0);
     return g;
   }
 
@@ -120,7 +129,9 @@ export class Effects {
   }
 
   /** `wear` : vitesse à laquelle un feu se consume à cet endroit (1 au sec, plus sous la pluie). */
-  update(dt: number, now: number, eye: THREE.Vector3, camera: THREE.PerspectiveCamera, wear: (x: number, z: number) => number): void {
+  update(dt: number, now: number, eye: THREE.Vector3, wind: number, wear: (x: number, z: number) => number): void {
+    const puff = (this.smokeIn -= dt) <= 0;
+    if (puff) this.smokeIn = 0.14;
     for (const g of this.glows) {
       if (g.owner) g.owner.getWorldPosition(g.light.position).y += 0.6;
       if (g.owner && (g.left -= dt) <= 0) g.owner = null;
@@ -136,6 +147,12 @@ export class Effects {
       const life = Math.max(0, f.left / f.total);
       f.mesh.scale.y = f.mesh.scale.x * Math.min(1, life * 3);
       f.object.scale.setScalar(0.3 + 0.7 * life);
+      if (puff && life > 0.02 && eye.distanceTo(f.mesh.position) < 45) {
+        PLUME.copy(f.mesh.position).y += 0.75 * f.mesh.scale.y;
+        this.particles.burst('fumee', PLUME, 1);
+        PLUME.y = f.mesh.position.y + 0.2;
+        if (Math.random() < 0.55) this.particles.burst('escarbille', PLUME, 1);
+      }
       if (f.left <= 0) {
         this.unglow(f.object);
         this.group.remove(f.mesh, f.object);
@@ -150,8 +167,8 @@ export class Effects {
         this.beacons = [];
       }
     }
-    // Secousse : le roulis n'est pas utilisé par le contrôleur, on peut l'animer sans conflit.
     this.kick = Math.max(0, this.kick - dt * 1.1);
-    camera.rotation.z = this.kick ** 2 * Math.sin(now * 38) * 0.07;
+    this.shake = this.kick ** 2 * Math.sin(now * 38) * 0.07;
+    this.particles.update(dt, wind);
   }
 }

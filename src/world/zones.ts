@@ -1,0 +1,316 @@
+import * as THREE from 'three/webgpu';
+import { Fn, attribute, cameraPosition, cos, cross, float, floor, fract, mix, normalLocal, positionGeometry, sin, smoothstep, uniform, vec3 } from 'three/tsl';
+import type { Quality } from '../core/quality';
+import { fbm, rng, smoothstep as ease } from '../core/noise';
+import { windSway } from './materials';
+import { WORLD_SIZE, beachMask, heightAt } from './terrain';
+import type { N } from './tsl';
+
+/**
+ * L'île découpée en zones : seules celles que l'on voit sont dessinées, et la végétation d'une zone
+ * n'est semée qu'à l'approche du joueur. Même zone, même graine : on retrouve chaque touffe à sa place.
+ */
+
+const TILES = 8;
+/** Plus bas, l'eau cache entièrement le fond : inutile de le dessiner. */
+const ABYSS = -7.5;
+/** Jupe sous les bords d'une tuile : cache les jours entre deux finesses voisines. */
+const SKIRT = 1.2;
+const STRIDES = [1, 2, 4];
+
+const CELL = 10;
+const CELLS = 14;
+/** Demi-largeur de pas dans les bandes de finesse, pour ne pas hésiter entre deux. */
+const HYSTERESIS = 2;
+
+/** Relevé du sol : interpolation du maillage dessiné, bien moins chère que `heightAt`. */
+export class Ground {
+  constructor(readonly heights: Float32Array, readonly segments: number) {}
+
+  at(x: number, z: number): number {
+    const n = this.segments, u = (x / WORLD_SIZE + 0.5) * n, v = (z / WORLD_SIZE + 0.5) * n;
+    const i = Math.max(0, Math.min(n - 1, Math.floor(u))), j = Math.max(0, Math.min(n - 1, Math.floor(v)));
+    const fx = u - i, fz = v - j, h = this.heights, k = j * (n + 1) + i;
+    // Même diagonale que les triangles : l'herbe touche le sol qu'on voit.
+    return fx + fz < 1
+      ? h[k] + (h[k + 1] - h[k]) * fx + (h[k + n + 1] - h[k]) * fz
+      : h[k + n + 2] + (h[k + n + 1] - h[k + n + 2]) * (1 - fx) + (h[k + 1] - h[k + n + 2]) * (1 - fz);
+  }
+
+  slope(x: number, z: number): number {
+    const e = 0.6;
+    return Math.hypot(this.at(x + e, z) - this.at(x - e, z), this.at(x, z + e) - this.at(x, z - e)) / (2 * e);
+  }
+}
+
+/** Sol entier d'un seul tenant : sert aux collisions, et de source aux tuiles dessinées. */
+export function groundMesh(ground: Ground): THREE.Mesh {
+  const { segments, heights } = ground;
+  const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segments, segments).rotateX(-Math.PI / 2);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, heights[i]);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial());
+  mesh.updateMatrixWorld(true);
+  return mesh;
+}
+
+/** Triangles d'une tuile de `n` mailles, un sommet sur `stride`, avec sa jupe. */
+function tileIndex(n: number, stride: number): THREE.BufferAttribute {
+  const out: number[] = [], at = (i: number, j: number) => j * (n + 1) + i;
+  for (let j = 0; j < n; j += stride) {
+    for (let i = 0; i < n; i += stride) {
+      const a = at(i, j), b = at(i, j + stride), c = at(i + stride, j + stride), d = at(i + stride, j);
+      out.push(a, b, d, b, c, d);
+    }
+  }
+  const base = (n + 1) ** 2, edge = (side: number, k: number) => base + side * (n + 1) + k;
+  for (let k = 0; k < n; k += stride) {
+    const l = k + stride;
+    const strips: [number, number, number, number][] = [
+      [at(k, 0), at(l, 0), edge(0, k), edge(0, l)], [at(l, n), at(k, n), edge(1, l), edge(1, k)],
+      [at(0, l), at(0, k), edge(2, l), edge(2, k)], [at(n, k), at(n, l), edge(3, k), edge(3, l)],
+    ];
+    for (const [a, b, c, d] of strips) out.push(a, b, c, b, d, c);
+  }
+  return new THREE.BufferAttribute(new Uint16Array(out), 1);
+}
+
+/** Objet du décor qui change de finesse avec la distance. */
+interface Staged { mesh: THREE.Mesh; levels: THREE.BufferGeometry[]; x: number; z: number; radius: number; range: number; level: number }
+
+function tiles(full: THREE.Mesh, segments: number, material: THREE.Material, range: number): Staged[] {
+  const n = segments / TILES, side = n + 1, size = WORLD_SIZE / TILES;
+  const indices = STRIDES.map((s) => tileIndex(n, s));
+  const src = full.geometry.attributes.position.array as Float32Array, srcN = full.geometry.attributes.normal.array as Float32Array;
+  const out: Staged[] = [];
+  for (let tz = 0; tz < TILES; tz++) {
+    for (let tx = 0; tx < TILES; tx++) {
+      const count = side * side + 4 * side, pos = new Float32Array(count * 3), nor = new Float32Array(count * 3);
+      let top = -Infinity, w = 0;
+      const put = (i: number, j: number, drop: number) => {
+        const k = ((tz * n + j) * (segments + 1) + tx * n + i) * 3;
+        pos.set([src[k], src[k + 1] - drop, src[k + 2]], w);
+        nor.set([srcN[k], srcN[k + 1], srcN[k + 2]], w);
+        top = Math.max(top, src[k + 1]);
+        w += 3;
+      };
+      for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) put(i, j, 0);
+      for (let k = 0; k < side; k++) put(k, 0, SKIRT);
+      for (let k = 0; k < side; k++) put(k, n, SKIRT);
+      for (let k = 0; k < side; k++) put(0, k, SKIRT);
+      for (let k = 0; k < side; k++) put(n, k, SKIRT);
+      if (top < ABYSS) continue;
+      const p = new THREE.BufferAttribute(pos, 3), q = new THREE.BufferAttribute(nor, 3);
+      const levels = indices.map((index) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', p);
+        g.setAttribute('normal', q);
+        g.setIndex(index);
+        return g;
+      });
+      levels[0].computeBoundingSphere();
+      for (const g of levels) g.boundingSphere = levels[0].boundingSphere;
+      const mesh = new THREE.Mesh(levels[0], material);
+      mesh.receiveShadow = mesh.castShadow = true;
+      out.push({ mesh, levels, x: (tx + 0.5) * size - WORLD_SIZE / 2, z: (tz + 0.5) * size - WORLD_SIZE / 2, radius: size * 0.71, range, level: 0 });
+    }
+  }
+  return out;
+}
+
+/** Ce que l'on sème dans une zone. */
+interface Crop {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+  /** Essais par zone. */
+  tries: number;
+  range: number;
+  shadow: boolean;
+  /** Part de la taille enfoncée dans le sol. */
+  sink: number;
+  /** Taille de la touffe posée en (x, z), ou 0 si rien n'y pousse. */
+  sow(x: number, z: number, rand: () => number): number;
+}
+
+interface Patch { mesh: THREE.Mesh | null; crop: Crop; x: number; z: number; total: number; seed: number; sown: boolean }
+
+/** Rang d'une touffe dans sa zone (0 à 1) et taille : les dernières s'effacent les premières avec la distance. */
+function unpackSpot(range: number): { at: N; size: N; turn: N; thin: N } {
+  const spot: N = attribute('spot', 'vec4');
+  const rank: N = fract(spot.w), size: N = floor(spot.w).div(1000);
+  const away: N = spot.xyz.distance(cameraPosition).div(range);
+  const share: N = smoothstep(1, 0.16, away);
+  // Moins de touffes, mais plus larges : la masse reste la même, sans apparition brutale.
+  const shown: N = smoothstep(rank.sub(0.02), rank.add(0.1), share);
+  return { at: spot.xyz, size: size.mul(shown), turn: fract(spot.x.mul(12.9).add(spot.z.mul(78.2))).mul(6.283), thin: mix(float(1), float(2.4), away.min(1)) };
+}
+
+/** Le joueur couche l'herbe sur son passage. */
+export const walker: N = uniform(new THREE.Vector3(0, -99, 0));
+
+function grassCrop(q: Quality, ground: Ground): Crop {
+  const rand = rng(12), pos: number[] = [], index: number[] = [], pivot: number[] = [];
+  const BLADES = 11, STEPS = q.smallShadows ? 3 : 2;
+  for (let b = 0; b < BLADES; b++) {
+    const a = rand() * 6.28, lean = 0.12 + rand() * 0.4, h = 0.35 + rand() * 0.4, w = (0.004 + rand() * 0.004) * (q.smallShadows ? 1 : 1.6);
+    const ox = (rand() - 0.5) * 0.16, oz = (rand() - 0.5) * 0.16, base = pos.length / 3;
+    for (let s = 0; s <= STEPS; s++) {
+      const t = s / STEPS, bend = lean * t * t, half = w * (1 - t * 0.9), cx = ox + Math.cos(a) * bend, cz = oz + Math.sin(a) * bend;
+      for (const side of [-1, 1]) {
+        pos.push(cx - Math.sin(a) * half * side, h * t, cz + Math.cos(a) * half * side);
+        pivot.push(cx, cz);
+      }
+      if (s) index.push(base + s * 2 - 2, base + s * 2 - 1, base + s * 2, base + s * 2 - 1, base + s * 2 + 1, base + s * 2);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setAttribute('spine', new THREE.Float32BufferAttribute(pivot, 2));
+  geometry.setIndex(index);
+  // Normales vers le ciel : l'herbe prend la lumière du sol, sans scintiller.
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+
+  const material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 1 });
+  const tip: N = (positionGeometry as N).y.div(0.7);
+  const hue: N = fract((attribute('spot', 'vec4') as N).x.mul(7.31).add((attribute('spot', 'vec4') as N).z.mul(3.77)));
+  material.colorNode = mix(vec3(0.06, 0.066, 0.024), mix(vec3(0.21, 0.225, 0.08), vec3(0.46, 0.36, 0.19), hue), tip.pow(0.8));
+  material.positionNode = Fn(() => {
+    const { at, size, turn, thin } = unpackSpot(q.detailRange);
+    const g: N = positionGeometry, spine: N = attribute('spine', 'vec2');
+    const flat: N = spine.add(g.xz.sub(spine).mul(thin)).toVar();
+    const c: N = cos(turn), s: N = sin(turn);
+    const local: N = vec3(flat.x.mul(c).add(flat.y.mul(s)), g.y, flat.y.mul(c).sub(flat.x.mul(s))).mul(size).toVar();
+    const lever: N = tip.mul(tip).toVar();
+    local.addAssign(windSway(lever, 0.2, turn, at));
+    // Couchée par les pas : les brins fuient le marcheur et s'abaissent.
+    const off: N = at.sub(walker), d: N = off.xz.length().max(0.05).toVar();
+    const press: N = smoothstep(0.75, 0.12, d).mul(smoothstep(1.2, 0.4, off.y.abs())).mul(lever).toVar();
+    local.addAssign(vec3(off.x.div(d).mul(press).mul(0.32), press.mul(local.y).mul(-0.7), off.z.div(d).mul(press).mul(0.32)));
+    return at.add(local);
+  })() as N;
+
+  return {
+    geometry, material, tries: Math.round(q.grass * CELL * CELL), range: q.detailRange, shadow: q.smallShadows, sink: 0.03,
+    sow(x, z, r) {
+      if (fbm(x * 0.13, z * 0.13, 40, 3) < 0.06 + r() * 0.12) return 0;
+      const h = ground.at(x, z);
+      return h < 1.5 || h > 9 || ground.slope(x, z) > 0.55 ? 0 : 0.7 + r() * 0.9;
+    },
+  };
+}
+
+/** Galets : rares sur le sable fin, serrés en cordon vers le haut de la plage. */
+function pebbleCrop(q: Quality, ground: Ground, geometry: THREE.BufferGeometry, material: THREE.MeshStandardNodeMaterial): Crop {
+  material.positionNode = Fn(() => {
+    const { at, size, turn } = unpackSpot(q.detailRange * 0.7);
+    const axis: N = vec3(sin(turn.mul(3)), cos(turn.mul(5)), sin(turn.mul(7)).add(0.2)).normalize().toVar();
+    const c: N = cos(turn), s: N = sin(turn);
+    const spin = (v: N): N => v.mul(c).add(cross(axis, v).mul(s)).add(axis.mul(axis.dot(v)).mul(float(1).sub(c)));
+    (normalLocal as N).assign(spin(normalLocal));
+    return at.add(spin((positionGeometry as N).mul(vec3(1.3, 0.75, 1))).mul(size));
+  })() as N;
+  return {
+    geometry, material, tries: Math.round(q.pebbles * CELL * CELL), range: q.detailRange * 0.7, shadow: q.smallShadows, sink: -0.2,
+    sow(x, z, r) {
+      if (beachMask(x, z) < 0.35) return 0;
+      const h = ground.at(x, z);
+      if (h < -0.6 || h > 2.6 || r() > 0.25 + 0.75 * ease(-0.2, 1.7, h)) return 0;
+      return fbm(x * 0.16, z * 0.16, 21, 3) < r() * 0.5 - 0.05 ? 0 : 0.018 + r() ** 5 * 0.13;
+    },
+  };
+}
+
+export class Zones {
+  readonly group = new THREE.Group();
+  private readonly staged: Staged[];
+  private readonly patches: Patch[] = [];
+  private readonly last = new THREE.Vector3(1e9, 0, 0);
+
+  constructor(q: Quality, private readonly ground: Ground, full: THREE.Mesh, soil: THREE.Material, pebble: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardNodeMaterial }) {
+    this.staged = tiles(full, ground.segments, soil, q.lodRange);
+    for (const s of this.staged) this.group.add(s.mesh);
+    const crops = [grassCrop(q, ground), pebbleCrop(q, ground, pebble.geometry, pebble.material)];
+    for (let j = 0; j < CELLS; j++) {
+      for (let i = 0; i < CELLS; i++) {
+        const x = (i - CELLS / 2 + 0.5) * CELL, z = (j - CELLS / 2 + 0.5) * CELL;
+        crops.forEach((crop, k) => this.patches.push({ crop, x, z, mesh: null, total: 0, sown: false, seed: 7919 * (j * CELLS + i) + k * 104729 + 3 }));
+      }
+    }
+  }
+
+  /** Confie un rocher isolé : il s'allège avec la distance, d'autant plus tard qu'il est gros. */
+  addStaged(mesh: THREE.Mesh, levels: THREE.BufferGeometry[], radius: number, range: number): void {
+    mesh.matrixAutoUpdate = false;
+    this.staged.push({ mesh, levels, x: mesh.position.x, z: mesh.position.z, radius, range, level: 0 });
+    this.group.add(mesh);
+  }
+
+  /** Suit le joueur. `budget` : zones semées au plus pendant cette image. */
+  update(eye: THREE.Vector3, budget = 1): void {
+    // Rien de neuf tant qu'on n'a pas bougé d'un pas, sauf s'il reste des zones à semer.
+    const moved = Math.hypot(eye.x - this.last.x, eye.z - this.last.z) > 1;
+    if (moved) {
+      this.last.copy(eye);
+      for (const s of this.staged) this.stage(s, eye);
+    }
+    let waiting: Patch[] | null = null;
+    for (const p of this.patches) {
+      const d = Math.hypot(Math.max(0, Math.abs(p.x - eye.x) - CELL / 2), Math.max(0, Math.abs(p.z - eye.z) - CELL / 2));
+      if (!p.sown) {
+        if (d < p.crop.range + CELL) (waiting ??= []).push(p);
+        continue;
+      }
+      if (!p.mesh || !moved) continue;
+      p.mesh.visible = d < p.crop.range;
+      p.mesh.castShadow = p.crop.shadow && d < 20;
+      // Même courbe que le shader : les touffes effacées ne coûtent plus rien.
+      const share = 1 - ease(0.16, 1, d / p.crop.range);
+      (p.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.ceil(p.total * Math.min(1, share + 0.03));
+    }
+    if (!waiting) return;
+    const near = (p: Patch) => (p.x - eye.x) ** 2 + (p.z - eye.z) ** 2;
+    waiting.sort((a, b) => near(a) - near(b));
+    for (const p of waiting.slice(0, budget)) this.sow(p);
+    this.last.x = 1e9; // les nouvelles venues se règlent à l'image suivante
+  }
+
+  private stage(s: Staged, eye: THREE.Vector3): void {
+    const d = Math.max(0, Math.hypot(s.x - eye.x, s.z - eye.z) - s.radius);
+    const wanted = (margin: number) => (d < s.range + margin ? 0 : d < s.range * 2 + margin ? 1 : 2);
+    const level = s.level < wanted(-HYSTERESIS) ? wanted(-HYSTERESIS) : s.level > wanted(HYSTERESIS) ? wanted(HYSTERESIS) : s.level;
+    if (level === s.level) return;
+    s.level = level;
+    s.mesh.geometry = s.levels[level];
+  }
+
+  private sow(p: Patch): void {
+    p.sown = true;
+    // Zone entièrement noyée ou hors de l'île : on s'épargne les essais.
+    if (![[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]].some(([a, b]) => heightAt(p.x + a * CELL * 0.5, p.z + b * CELL * 0.5) > -1)) return;
+    const rand = rng(p.seed), spots: number[] = [];
+    let low = Infinity, high = -Infinity;
+    for (let i = 0; i < p.crop.tries; i++) {
+      const x = p.x + (rand() - 0.5) * CELL, z = p.z + (rand() - 0.5) * CELL, size = p.crop.sow(x, z, rand);
+      if (!size) continue;
+      const y = this.ground.at(x, z) - p.crop.sink * size;
+      low = Math.min(low, y);
+      high = Math.max(high, y);
+      spots.push(x, y, z, Math.round(size * 1000));
+    }
+    const n = spots.length / 4;
+    if (!n) return;
+    for (let i = 0; i < n; i++) spots[i * 4 + 3] += (i / n) * 0.98;
+    const g = new THREE.InstancedBufferGeometry();
+    g.index = p.crop.geometry.index;
+    for (const [name, attr] of Object.entries(p.crop.geometry.attributes)) g.setAttribute(name, attr);
+    g.setAttribute('spot', new THREE.InstancedBufferAttribute(new Float32Array(spots), 4));
+    g.instanceCount = 0;
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(p.x, (low + high) / 2, p.z), Math.hypot(CELL * 0.71, (high - low) / 2) + 1.2);
+    p.total = n;
+    p.mesh = new THREE.Mesh(g, p.crop.material);
+    p.mesh.receiveShadow = true;
+    p.mesh.matrixAutoUpdate = false;
+    this.group.add(p.mesh);
+  }
+}
