@@ -95,6 +95,7 @@ export function createRocks(q: Quality, material: THREE.Material): Rocks {
   }
   pebble.count = n;
   pebble.receiveShadow = true;
+  pebble.castShadow = q.smallShadows;
   pebble.computeBoundingSphere();
   group.add(pebble);
   return { group, collider };

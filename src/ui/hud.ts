@@ -7,7 +7,7 @@ export class Hud {
   private since = performance.now();
   private readonly fps = document.getElementById('fps')!;
 
-  constructor(q: Quality, backend: Backend) {
+  constructor(q: Quality, backend: Backend, private readonly onMeasure: (fps: number) => void) {
     document.getElementById('backend')!.textContent = backend;
     const btn = document.getElementById('quality') as HTMLButtonElement;
     btn.textContent = `Qualité ${q.name === 'pc' ? 'PC' : 'mobile'}`;
@@ -19,7 +19,10 @@ export class Hud {
     const now = performance.now();
     const dt = now - this.since;
     if (dt < 500) return;
-    this.fps.textContent = `${Math.round((this.frames * 1000) / dt)} FPS`;
+    const fps = Math.round((this.frames * 1000) / dt);
+    this.fps.textContent = `${fps} FPS`;
+    // Au-delà d'une seconde : onglet masqué ou chargement, pas une vraie mesure.
+    if (dt < 1000) this.onMeasure(fps);
     this.frames = 0;
     this.since = now;
   }

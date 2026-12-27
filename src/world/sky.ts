@@ -6,17 +6,17 @@ import type { Textures } from './textures';
 import type { N } from './tsl';
 
 /** Petit matin : soleil bas au-dessus de la mer, voilé par la brume. */
-export const SUN_DIR = new THREE.Vector3(-0.46, 0.17, 0.87).normalize();
+export const SUN_DIR = new THREE.Vector3(-0.48, 0.2, 0.85).normalize();
 export const SUN_COLOR = new THREE.Color(1.0, 0.72, 0.46);
 
 export const sunDir: N = uniform(SUN_DIR);
 export const sunColor: N = uniform(SUN_COLOR);
-export const fogDensity: N = uniform(0.0088);
+export const fogDensity: N = uniform(0.0085);
 
 /** Lumière diffusée par la brume : l'horizon, sans nuages. Sert aussi de couleur de brouillard. */
 export const hazeColor: N = Fn(([dir]: N[]) => {
   const s = clamp(dir.dot(sunDir), 0, 1).toVar();
-  const base = vec3(0.235, 0.285, 0.335);
+  const base = vec3(0.2, 0.255, 0.32);
   const glow = vec3(1.0, 0.56, 0.29).mul(pow(s, 4).mul(0.42).add(pow(s, 24).mul(0.7)));
   return base.add(glow);
 });
@@ -28,12 +28,16 @@ export function createSky(tex: Textures) {
     const s = clamp(dir.dot(sunDir), 0, 1).toVar();
     const zenith = vec3(0.075, 0.125, 0.21);
     const col = mix(hazeColor(dir), zenith, smoothstep(0.0, 0.75, pow(up, 0.75))).toVar();
-    // Stratus projetés sur un plan, qui dérivent lentement.
-    const p = dir.xz.div(up.add(0.16)).mul(0.055).add(vec2(time.mul(0.0006), 0));
-    const n = texture(tex.noise, p).r.mul(0.65).add(texture(tex.noise, p.mul(2.7).add(0.31)).r.mul(0.35));
-    const cover = smoothstep(0.44, 0.66, n).mul(smoothstep(0.02, 0.3, up));
-    const lit = vec3(0.3, 0.31, 0.35).add(vec3(1.0, 0.5, 0.26).mul(pow(s, 3).mul(0.8)));
-    col.assign(mix(col, lit, cover.mul(0.7)));
+    // Nuages projetés sur un plan, qui dérivent lentement ; bords dorés là où la lumière les traverse.
+    const p = dir.xz.div(up.add(0.13)).mul(0.06).add(vec2(time.mul(0.0006), 0)).toVar();
+    const puff = (at: N): N => texture(tex.noise, at).r.mul(0.58).add(texture(tex.noise, at.mul(vec2(2.3, 2.9)).add(0.31)).r.mul(0.28)).add(texture(tex.noise, at.mul(7.1)).r.mul(0.14));
+    const n = puff(p).toVar();
+    const cover = smoothstep(0.43, 0.62, n).mul(smoothstep(0.015, 0.2, up)).toVar();
+    // Plus dense vers le soleil : ce côté du nuage est à l'ombre.
+    const shade = clamp(puff(p.add(sunDir.xz.mul(0.02))).sub(n).mul(5).add(0.5), 0, 1);
+    const lit = mix(vec3(0.44, 0.42, 0.43), vec3(0.16, 0.19, 0.245), shade.mul(0.6).add(cover.mul(0.4)))
+      .add(vec3(1.0, 0.5, 0.24).mul(pow(s, 3)).mul(float(1.25).sub(cover.mul(0.85))));
+    col.assign(mix(col, lit, cover.mul(0.85)));
     // Disque solaire voilé.
     const disc = smoothstep(0.9993, 0.9998, s).mul(9).add(pow(s, 350).mul(1.6));
     return col.add(sunColor.mul(disc).mul(float(1).sub(cover.mul(0.75))));

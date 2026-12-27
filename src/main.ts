@@ -37,25 +37,26 @@ async function boot(): Promise<void> {
   const q = pickQuality();
   const view = await createView(canvas, q);
   const { renderer } = view;
-  const hud = new Hud(q, view.backend);
+  const hud = new Hud(q, view.backend, view.adapt);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 1200);
-  const tex = createTextures();
+  const tex = createTextures(q.textureSize);
 
   const sky = createSky(tex);
   scene.add(sky.dome);
   scene.environment = bakeEnvironment(renderer, sky.dome);
-  scene.environmentIntensity = 0.95;
+  scene.environmentIntensity = 0.75;
   scene.fogNode = sky.fogNode;
 
-  const sun = new THREE.DirectionalLight(SUN_COLOR, 4.2);
+  const sun = new THREE.DirectionalLight(SUN_COLOR, 6.8);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(q.shadowSize);
   sun.shadow.camera.left = sun.shadow.camera.bottom = -38;
   sun.shadow.camera.right = sun.shadow.camera.top = 38;
   sun.shadow.camera.far = 220;
-  sun.shadow.normalBias = 0.12;
+  sun.shadow.normalBias = 0.05;
+  sun.shadow.radius = 1.6;
   scene.add(sun, sun.target);
 
   const terrain = buildTerrain(q.terrainSegments, terrainMaterial(tex));

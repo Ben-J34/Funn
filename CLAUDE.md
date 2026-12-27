@@ -37,7 +37,8 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 
 ## Choix techniques
 
-- **Rendu** : `WebGPURenderer` de Three.js, qui bascule seul en WebGL2. Imports depuis `three/webgpu` et `three/tsl`. Bloom en qualité PC seulement.
+- **Rendu** : `WebGPURenderer` de Three.js, qui bascule seul en WebGL2. Imports depuis `three/webgpu` et `three/tsl`. Tons ACES. En qualité PC seulement : occlusion ambiante (GTAO à demi-résolution, appliquée à la lumière indirecte par `builtinAOContext`), bloom, étalonnage. La résolution baisse seule sous 45 FPS (`View.adapt`).
+- **Lumière** : soleil fort et ambiance retenue, sinon les ombres longues disparaissent. Le sable et la roche ont chacun une carte normale + relief calculée au démarrage (`textures.ts`).
 - **Océan** (`src/ocean/`) : adapté de [web-ocean](https://github.com/Noniv/web-ocean) (MIT, licence jointe). Repris : spectre JONSWAP + Donelan-Banner, FFT radix-2 en mémoire de groupe, quadtree CDLOD, reflet du soleil par distribution des pentes. Ajouté : hauts-fonds, rouleaux, va-et-vient sur le sable, transparence au bord. Laissé de côté : ciel atmosphérique complet, carte d'écume persistante, moments de pente (LEAN).
   - WebGPU : FFT en compute, 3 cascades de 256² (PC) ou 2 de 128² (mobile).
   - WebGL2 : même simulation sur le processeur, 2 cascades de 64².

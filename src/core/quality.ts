@@ -6,9 +6,13 @@ export interface Quality {
   /** Densité de pixels maximale. */
   maxPixelRatio: number;
   msaa: boolean;
-  /** Bloom + pipeline de post-traitement. */
+  /** Occlusion ambiante, bloom et étalonnage. */
   post: boolean;
   shadowSize: number;
+  /** Côté des textures de roche et de sable. */
+  textureSize: number;
+  /** Galets et herbe projettent aussi une ombre. */
+  smallShadows: boolean;
   /** Lumières ponctuelles en réserve (feux, lueurs). */
   glows: number;
   /** Côté de la grille FFT (WebGPU, compute). */
@@ -31,7 +35,9 @@ const QUALITIES: Record<QualityName, Quality> = {
     maxPixelRatio: 1.75,
     msaa: true,
     post: true,
-    shadowSize: 2048,
+    shadowSize: 4096,
+    textureSize: 512,
+    smallShadows: true,
     glows: 4,
     oceanN: 256,
     oceanCascades: [211.3, 39.7, 7.43],
@@ -41,14 +47,16 @@ const QUALITIES: Record<QualityName, Quality> = {
     boulderDetail: 14,
     treeDetail: 1,
     pebbles: 2600,
-    grass: 5200,
+    grass: 26000,
   },
   mobile: {
     name: 'mobile',
-    maxPixelRatio: 1.25,
-    msaa: false,
+    maxPixelRatio: 1.5,
+    msaa: true,
     post: false,
-    shadowSize: 1024,
+    shadowSize: 2048,
+    textureSize: 256,
+    smallShadows: false,
     glows: 2,
     oceanN: 128,
     oceanCascades: [151.3, 17.9],
@@ -57,7 +65,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     terrainSegments: 160,
     boulderDetail: 9,
     treeDetail: 0.45,
-    pebbles: 700,
+    pebbles: 1100,
     grass: 1200,
   },
 };

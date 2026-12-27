@@ -60,9 +60,9 @@ export async function createTrees(q: Quality): Promise<{ group: THREE.Group; col
 
     if (!spot.bare) {
       const leaf: THREE.MeshPhongMaterial = tree.leavesMesh.material;
-      const m = new THREE.MeshStandardNodeMaterial({ map: leaf.map, alphaTest: 0.45, side: THREE.DoubleSide, color: 0x68755a, roughness: 0.85 });
+      const m = new THREE.MeshStandardNodeMaterial({ map: leaf.map, alphaTest: 0.45, side: THREE.DoubleSide, color: 0x8a9a68, roughness: 0.95 });
       // Lumière qui traverse les aiguilles à contre-jour.
-      m.emissiveNode = (texture(leaf.map!, uv()) as N).rgb.mul(vec3(0.05, 0.045, 0.02));
+      m.emissiveNode = (texture(leaf.map!, uv()) as N).rgb.mul(vec3(0.07, 0.07, 0.022));
       m.positionNode = sway((attribute('uv', 'vec2') as N).y.mul(0.5).add(0.5), 0.45, float(spot.seed % 7));
       const leaves = new THREE.Mesh(tree.leavesMesh.geometry, m);
       leaves.castShadow = leaves.receiveShadow = true;
@@ -85,9 +85,9 @@ export async function createTrees(q: Quality): Promise<{ group: THREE.Group; col
 export function createGrass(q: Quality): THREE.Mesh {
   const rand = rng(12);
   const pos: number[] = [], index: number[] = [];
-  const BLADES = 7, STEPS = 3;
+  const BLADES = 11, STEPS = 3;
   for (let b = 0; b < BLADES; b++) {
-    const a = rand() * 6.28, lean = 0.12 + rand() * 0.4, h = 0.35 + rand() * 0.4, w = 0.007 + rand() * 0.006;
+    const a = rand() * 6.28, lean = 0.12 + rand() * 0.4, h = 0.35 + rand() * 0.4, w = (0.004 + rand() * 0.004) * (q.smallShadows ? 1 : 1.7);
     const ox = (rand() - 0.5) * 0.16, oz = (rand() - 0.5) * 0.16;
     const base = pos.length / 3;
     for (let s = 0; s <= STEPS; s++) {
@@ -104,10 +104,10 @@ export function createGrass(q: Quality): THREE.Mesh {
   // Normales vers le ciel : l'herbe prend la lumière du sol, sans scintiller.
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
 
-  const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.8 });
+  const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 1 });
   const seed: N = hash(instanceIndex);
   const tip: N = (positionGeometry as N).y.div(0.7);
-  m.colorNode = mix(vec3(0.05, 0.06, 0.02), mix(vec3(0.2, 0.2, 0.08), vec3(0.34, 0.28, 0.15), seed), tip);
+  m.colorNode = mix(vec3(0.06, 0.066, 0.024), mix(vec3(0.21, 0.225, 0.08), vec3(0.46, 0.36, 0.19), seed), tip.pow(0.8));
   m.positionNode = sway(tip.mul(tip), 0.2, seed.mul(6));
 
   const mesh = new THREE.InstancedMesh(geo, m, q.grass);
@@ -122,6 +122,7 @@ export function createGrass(q: Quality): THREE.Mesh {
   }
   mesh.count = n;
   mesh.receiveShadow = true;
+  mesh.castShadow = q.smallShadows;
   mesh.computeBoundingSphere();
   return mesh;
 }
