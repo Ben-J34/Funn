@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { isTouch, pickQuality } from './core/quality';
 import { DETAIL, createView } from './core/renderer';
-import { Game } from './game';
+import { Game, builtPlaces } from './game';
 import { Ocean } from './ocean/ocean';
 import { Hand } from './player/hand';
 import { Player } from './player/player';
@@ -12,7 +12,7 @@ import { Thumbs } from './ui/thumbs';
 import { Sound } from './audio/sound';
 import { Climate } from './survival/climate';
 import { Rain } from './world/rain';
-import { SkyCycle, createSky, sunDir } from './world/sky';
+import { SkyCycle, createSky, daylight, sunDir } from './world/sky';
 import { heightAt, shoreZ } from './world/terrain';
 import { rockMaterial, soaked, terrainMaterial, windForce, woodMaterial } from './world/materials';
 import { Animals } from './world/animals';
@@ -21,9 +21,11 @@ import { Effects } from './world/effects';
 import { Items } from './world/items';
 import { loadModels } from './world/models';
 import { createStrand } from './world/strand';
+import { Swarms } from './world/swarms';
 import { Raft } from './world/raft';
 import { Tackle } from './world/tackle';
-import { TREES, createTrees, loadTrees } from './world/plants';
+import { Forest, plantJungle } from './world/forest';
+import { createTrees, loadTrees } from './world/plants';
 import { createRocks, rockGeometry } from './world/rocks';
 import { createDebris, createWreck } from './world/wreck';
 import { forgeTextures, rootShade } from './world/textures';
@@ -91,12 +93,14 @@ async function boot(): Promise<void> {
   await step('Le sol se dessine', 0.45);
   const ground = new Ground(await forge.ground, q.terrainSegments);
   const soil = groundMesh(ground);
-  const zones = new Zones(q, ground, soil, terrainMaterial(tex), { geometry: rockGeometry(5, 1), material: rockMaterial(tex) });
+  const zones = new Zones(q, ground, soil, terrainMaterial(tex), { geometry: rockGeometry(5, 1), material: rockMaterial(tex) }, tex);
   for (const b of rocks.boulders) zones.addStaged(b.mesh, b.levels, b.size, q.lodRange * Math.min(1.4, 0.35 + b.size / 3));
   scene.add(zones.group);
   await step('Les pins poussent', 0.55);
   const trees = createTrees(q, tex, await wood);
-  scene.add(trees.group);
+  const trunks = plantJungle(rocks.boulders.map((b) => ({ x: b.mesh.position.x, z: b.mesh.position.z, radius: b.size * 0.75 })), builtPlaces());
+  const forest = new Forest(q, tex, trunks, (x, z) => ground.at(x, z));
+  scene.add(trees.group, forest.group);
 
   await step('La houle se lève', 0.7);
   const ocean = new Ocean(q, view.backend === 'WebGPU', tex, sky.skyColor);
@@ -105,23 +109,24 @@ async function boot(): Promise<void> {
   const spawnZ = shoreZ(0) - 9;
   const spawn = new THREE.Vector3(0, heightAt(0, spawnZ) + 1.7, spawnZ);
   const player = new Player(camera, isTouch);
-  await player.init(scene, canvas, [soil, rocks.collider, debris, wreck.collider, ...strand.collider, ...trees.collider], spawn, -0.25);
+  await player.init(scene, canvas, [soil, rocks.collider, debris, wreck.collider, ...strand.collider, ...trees.collider, ...forest.collider], spawn, -0.25);
   if (isTouch) bindTouch(player.body);
 
   await step('Tu ouvres les yeux', 0.8);
-  const items = new Items(tex, models, rocks.collider);
+  const items = new Items(tex, models, rocks.collider, trunks);
   const effects = new Effects(q, tex);
   scene.add(items.group, effects.group);
   const raft = new Raft(items, ocean.surface);
   // La caméra porte l'objet tenu : elle doit appartenir à la scène.
-  const animals = new Animals(items);
+  const animals = new Animals(items, forest, q.smallShadows ? 16 : 9);
+  const swarms = new Swarms(q, tex);
   const camp = new Camp(items, (ground) => zones.setBare(ground));
   const tackle = new Tackle(items);
-  scene.add(raft.group, animals.group, camp.group, tackle.group);
+  scene.add(raft.group, animals.group, swarms.group, camp.group, tackle.group);
   const thumbs = new Thumbs(renderer, items, view.backend === 'WebGL2');
   const hand = new Hand(tex, models.main, isTouch);
   hand.aspect = camera.aspect;
-  const game = new Game({ thumbs, hand, player, items, effects, raft, animals, camp, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
+  const game = new Game({ thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
 
   bindFullscreen(isTouch, (text) => game.toast(text));
   onResize(() => {
@@ -144,10 +149,11 @@ async function boot(): Promise<void> {
   const eye = new THREE.Vector3();
   const clock = new THREE.Timer();
   await forge.ready;
-  rootShade(tex, [...rocks.boulders.map((b): [number, number, number] => [b.mesh.position.x, b.mesh.position.z, b.size * 0.75]), ...TREES.map((t): [number, number, number] => [t.x, t.z, 0.1])]);
+  rootShade(tex, [...rocks.boulders.map((b): [number, number, number] => [b.mesh.position.x, b.mesh.position.z, b.size * 0.75]), ...trunks.map((t): [number, number, number] => [t.x, t.z, t.radius * 0.4])]);
   cycle.update(climate, 0);
   // Les alentours sont semés avant la première image ; le reste, à mesure qu'on s'en approche.
-  zones.update(spawn, 40);
+  zones.update(spawn, 60);
+  forest.update(spawn, null, 0);
   await step('Tu ouvres les yeux', 0.9);
   scene.updateMatrixWorld(true);
   ocean.update(renderer, camera, camera.getWorldPosition(eye), 0);
@@ -166,7 +172,9 @@ async function boot(): Promise<void> {
     if (q.shadowEvery > 1 && frame++ % q.shadowEvery === 0) sun.shadow.needsUpdate = true;
     zones.update(eye);
     game.update(dt, clock.getElapsed());
+    forest.update(eye, camera, dt);
     cycle.update(climate, dt);
+    swarms.update(daylight.value, climate.rain, eye);
     rain.update(climate.rain, eye, game.sheltered);
     soaked.value = climate.soaked;
     windForce.value = 1 + 0.9 * climate.clouds;
@@ -177,7 +185,7 @@ async function boot(): Promise<void> {
     hud.tick();
   });
 
-  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, zones, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
+  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
 
   start.disabled = false;
   start.style.removeProperty('--p');

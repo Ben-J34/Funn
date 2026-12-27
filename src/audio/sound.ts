@@ -17,6 +17,8 @@ export interface Ambience {
   fire: number;
   firePan: number;
   night: boolean;
+  /** Épaisseur de la jungle alentour, 0 à 1. */
+  jungle: number;
 }
 
 interface Layer { filter: BiquadFilterNode; gain: GainNode; pan: StereoPannerNode }
@@ -33,8 +35,9 @@ export class Sound {
   private ctx: BaseAudioContext | null = null;
   private master!: GainNode;
   private noise!: AudioBuffer;
-  private layers!: Record<'grondement' | 'vague1' | 'vague2' | 'vent' | 'pluie' | 'feu', Layer>;
+  private layers!: Record<'grondement' | 'vague1' | 'vague2' | 'vent' | 'pluie' | 'feu' | 'insectes', Layer>;
   private nextGull = 5;
+  private nextSong = 4;
   private last = 0;
 
   constructor() {
@@ -81,6 +84,7 @@ export class Sound {
       vent: layer('bandpass', 330, 1.1, 0.71),
       pluie: layer('highpass', 2200, 0.2, 0.97),
       feu: layer('bandpass', 190, 0.7, 0.6),
+      insectes: layer('bandpass', 5200, 9, 1),
     };
     // Une fois en arrière-plan, le jeu se tait et ne vide pas la batterie.
     if (ctx instanceof AudioContext) {
@@ -125,6 +129,13 @@ export class Sound {
     set(L.vent, a.wind * gust * 0.2, 230 + 260 * gust * a.wind);
     set(L.pluie, a.rain * 0.11);
     set(L.feu, a.fire * 0.16, 170 + 60 * Math.sin(t * 5), a.firePan * 0.7);
+    // Stridulation : plus grave et plus dense la nuit, par vagues ; la pluie la fait taire.
+    const buzz = 0.55 + 0.45 * Math.sin(t * 0.21) * Math.sin(t * 0.083 + 1), rasp = 0.6 + 0.4 * Math.sin(t * (a.night ? 19 : 31));
+    set(L.insectes, a.jungle * buzz * rasp * (1 - Math.min(1, a.rain * 2)) * (a.night ? 0.1 : 0.055), a.night ? 4100 : 5600);
+    if (a.jungle > 0.1 && a.rain < 0.3 && (this.nextSong -= dt) <= 0) {
+      this.nextSong = (a.night ? 5 : 2.5) + Math.random() * 9;
+      this.song(a.night, 0.02 + 0.02 * a.jungle);
+    }
     if (Math.random() < a.fire * dt * 13) {
       const snap = Math.random();
       this.burst({ type: 'bandpass', freq: 900 + snap * 3600, q: 2, dur: 0.015 + snap * 0.03, gain: a.fire * (0.04 + snap * snap * 0.17), pan: a.firePan * 0.7 });
@@ -234,6 +245,32 @@ export class Sound {
       case 'eau':
         b({ type: 'lowpass', freq: 300, to: 1600, dur: 0.6, gain: 0.7, attack: 0.04 });
         break;
+    }
+  }
+
+  /** Envol d'une volée : froissement d'ailes et cris d'alarme. */
+  flush(near: number): void {
+    const pan = Math.random() - 0.5;
+    for (let i = 0; i < 12; i++) this.burst({ type: 'bandpass', freq: 900 + Math.random() * 700, q: 0.9, dur: 0.045, gain: 0.13 * near * (1 - i / 15), pan, at: i * 0.052 + Math.random() * 0.015 });
+    for (let i = 0; i < 4; i++) this.tone({ freq: 3100 + Math.random() * 500, to: 2300, dur: 0.07, gain: 0.035 * near, pan, at: 0.1 + i * 0.13 });
+  }
+
+  /** Un oiseau caché le jour, une grenouille la nuit ; jamais deux fois le même air. */
+  private song(night: boolean, gain: number): void {
+    const pan = Math.random() * 1.8 - 0.9, kind = Math.random();
+    if (night) {
+      const f = 620 + Math.random() * 500, many = 2 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < many; i++) this.tone({ wave: 'triangle', freq: f, to: f * 1.18, dur: 0.09, gain: gain * 0.9, attack: 0.02, pan, at: i * 0.27 });
+    } else if (kind < 0.4) {
+      const f = 1700 + Math.random() * 900;
+      [1, 1.26, 0.94].forEach((k, i) => this.tone({ freq: f * k, to: f * k * (i === 2 ? 0.8 : 1.06), dur: 0.2 + 0.1 * i, gain, attack: 0.04, pan, at: i * 0.27 }));
+    } else if (kind < 0.75) {
+      const f = 2600 + Math.random() * 900, many = 5 + Math.floor(Math.random() * 7);
+      for (let i = 0; i < many; i++) this.tone({ freq: f, to: f * 0.78, dur: 0.05, gain: gain * 0.8, attack: 0.012, pan, at: i * 0.085 });
+    } else {
+      // Un long sifflement qui monte, loin dans les arbres.
+      const f = 900 + Math.random() * 300;
+      this.tone({ freq: f, to: f * 1.9, dur: 0.85, gain: gain * 0.8, attack: 0.25, pan });
     }
   }
 

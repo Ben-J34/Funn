@@ -7,15 +7,17 @@ import { WORLD_SIZE } from './terrain';
 import type { Textures } from './textures';
 import type { N } from './tsl';
 
-/** Projection sur trois axes : ni UV ni étirement sur les parois. */
-function triplanar(tex: THREE.Texture, p: N, n: N, scale: number): { value: N; normal: N } {
+/** Projection sur trois axes : ni UV ni étirement sur les parois. À créer une fois par matériau, puis à appeler par texture. */
+function facing(p: N, n: N): (tex: THREE.Texture, scale: number) => { value: N; normal: N } {
   const w: N = n.abs().pow(4).toVar();
   const k: N = w.div(w.x.add(w.y).add(w.z)).toVar();
-  const x: N = texture(tex, p.zy.mul(scale)), y: N = texture(tex, p.xz.mul(scale)), z: N = texture(tex, p.xy.mul(scale));
-  // Chaque projection porte un écart de normale dans son plan ; on les additionne en espace monde.
-  const dx: N = x.xy.sub(0.5), dy: N = y.xy.sub(0.5), dz: N = z.xy.sub(0.5);
-  const bump: N = vec3(0, dx.y, dx.x).mul(k.x).add(vec3(dy.x, 0, dy.y).mul(k.y)).add(vec3(dz.x, dz.y, 0).mul(k.z));
-  return { value: x.mul(k.x).add(y.mul(k.y)).add(z.mul(k.z)), normal: bump };
+  return (tex, scale) => {
+    const x: N = texture(tex, p.zy.mul(scale)), y: N = texture(tex, p.xz.mul(scale)), z: N = texture(tex, p.xy.mul(scale));
+    // Chaque projection porte un écart de normale dans son plan ; on les additionne en espace monde.
+    const dx: N = x.xy.sub(0.5), dy: N = y.xy.sub(0.5), dz: N = z.xy.sub(0.5);
+    const bump: N = vec3(0, dx.y, dx.x).mul(k.x).add(vec3(dy.x, 0, dy.y).mul(k.y)).add(vec3(dz.x, dz.y, 0).mul(k.z));
+    return { value: x.mul(k.x).add(y.mul(k.y)).add(z.mul(k.z)), normal: bump };
+  };
 }
 
 /** Coordonnées en mètres qui épousent un pan d'ouvrage : `v` suit la pente, `u` la croise. À plat, le plan du sol. */
@@ -30,25 +32,29 @@ export const gain = (c: N): N => c.mul(2).pow(1.7);
 
 export const toView = (worldNormal: N): N => (cameraViewMatrix as N).mul(vec4(worldNormal, 0)).xyz.normalize();
 
-function rockLayers(tex: Textures) {
-  const p: N = positionWorld, n: N = normalWorldGeometry;
-  const big = triplanar(tex.rock, p, n, 0.13);
+/** `cliff` : la roche du sol, vue en grand : une vraie falaise s'ajoute au grain. */
+function rockLayers(tex: Textures, cliff = false) {
+  const p: N = positionWorld, n: N = normalWorldGeometry, shoot = facing(p, n);
+  const big = shoot(tex.rock, 0.13);
   // Grain de vraie roche. Sur mobile, sa seule couleur ; le relief vient alors du motif calculé.
-  const shot: N = triplanar(tex.photo.roche.c, p, n, 0.46).value.rgb.toVar();
-  const fine = tex.rich ? triplanar(tex.photo.roche.d, p, n, 0.46) : null;
-  const relief: N = big.value.a.mul(0.6).add((fine ? fine.value.b : shot.g).mul(0.4)).toVar();
+  const wall: N = cliff ? shoot(tex.photo.falaise.c, 0.19).value.rgb.toVar() : null;
+  const shot: N = cliff && !tex.rich ? wall : shoot(tex.photo.roche.c, 0.46).value.rgb.toVar();
+  const face = cliff && tex.photo.falaise.d ? shoot(tex.photo.falaise.d, 0.19) : null;
+  const fine = tex.photo.roche.d ? shoot(tex.photo.roche.d, 0.46) : null;
+  const grit: N = fine ? fine.value.b : shot.g;
+  const relief: N = (cliff ? big.value.a.mul(0.3).add((face ? face.value.b : wall.g).mul(0.42)).add(grit.mul(0.28)) : big.value.a.mul(0.6).add(grit.mul(0.4))).toVar();
   const stain: N = texture(tex.noise, p.xz.mul(0.021).add(p.y.mul(0.03))).r;
   // Lits de couleur dans la falaise, ondulés comme les strates du relief.
   const bed: N = texture(tex.noise, vec2(p.x.add(p.z).mul(0.006), p.y.mul(0.11).add(stain.mul(0.25)))).r;
   const albedo: N = mix(vec3(0.05, 0.049, 0.05), vec3(0.235, 0.215, 0.195), smoothstep(0.24, 0.68, relief))
     .mul(mix(vec3(0.72, 0.78, 0.88), vec3(1.18, 1.0, 0.8), smoothstep(0.35, 0.65, bed)))
-    .mul(stain.mul(0.5).add(0.75)).mul(gain(shot));
+    .mul(stain.mul(0.5).add(0.75)).mul(cliff && tex.rich ? gain(wall).mul(gain(shot).mul(0.55).add(0.45)) : gain(shot));
   // Lichen clair, par plaques.
   const lichen: N = smoothstep(0.6, 0.72, texture(tex.noise, p.xz.add(p.y).mul(0.23)).g).mul(smoothstep(0.45, 0.6, relief));
   const cavity: N = smoothstep(0.14, 0.56, relief).mul(0.82).add(0.18).toVar();
   return {
     albedo: mix(albedo, vec3(0.27, 0.27, 0.215), lichen.mul(0.4)), relief, cavity,
-    bump: fine ? big.normal.mul(1.5).add(fine.normal.mul(1.7)) : big.normal.mul(2.1), n, p,
+    bump: fine ? big.normal.mul(face ? 0.8 : 1.5).add(fine.normal.mul(face ? 1.1 : 1.7)).add(face ? face.normal.mul(2.4) : 0) : big.normal.mul(2.1), n, p, shoot,
   };
 }
 
@@ -56,6 +62,9 @@ function rockLayers(tex: Textures) {
 export const soaked: N = uniform(0);
 /** Le vent forcit avec la dépression. */
 export const windForce: N = uniform(1);
+
+/** Lumière qui filtre sous la jungle : verte le jour, un reste de bleu la nuit pour s'y retrouver. */
+export const filtered: N = vec3(0.13, 0.16, 0.07).mul(daylight).add(vec3(0.07, 0.1, 0.13));
 
 /** Lumière qui traverse une feuille quand on regarde vers le soleil ; `tip` : finesse, 0 à 1. */
 export function throughLight(tone: N, tip: N): N {
@@ -88,7 +97,7 @@ export function rockMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
 }
 
 export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
-  const { albedo, relief, cavity, bump, n, p } = rockLayers(tex);
+  const { albedo, relief, cavity, bump, n, p, shoot } = rockLayers(tex, true);
   const blotch: N = texture(tex.noise, p.xz.mul(0.045)).r.toVar();
   const far: N = smoothstep(9, 45, p.distance(cameraPosition)).toVar();
 
@@ -100,7 +109,8 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   const at: N = p.xz.mul(0.4), shotA: N = texture(tex.photo.sable.c, at).rgb;
   const shot: N = gain(tex.rich ? mix(shotA, texture(tex.photo.sable.c, turned.mul(0.27).add(0.21)).rgb, which) : shotA).toVar();
   const grain: N = (texture(tex.photo.sable.d, at) as N).toVar();
-  const sod: N = gain((texture(tex.sod, turned.mul(0.55)) as N).rgb).toVar();
+  // Sur trois axes : l'herbe et la mousse montent les talus sans s'étirer.
+  const sod: N = gain(shoot(tex.sod, 0.55).value.rgb).toVar();
   const speck: N = texture(tex.noise, p.xz.mul(5.3)).g;
   const sand: N = mix(vec3(0.24, 0.205, 0.16), vec3(0.4, 0.345, 0.27), blotch)
     .mul(smoothstep(0.2, 0.75, ride.a).mul(0.24).add(0.86))
@@ -120,7 +130,17 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   const litter: N = mix(vec3(0.085, 0.07, 0.036), vec3(0.2, 0.17, 0.085), speck.mul(0.5).add(blade.mul(0.5))).mul(sod);
   const wet: N = max(wetness(p, tex, 0.75), soaked.mul(0.6).mul(blotch.mul(0.5).add(0.6)));
 
-  const dry: N = mix(albedo.mul(cavity), mix(mix(sand, litter, turf.mul(0.85)), grass, green), steep).mul(float(1).sub(plan.b.mul(0.42)));
+  // Sous la jungle : feuilles mortes, humus sombre et mousse par plaques.
+  const deep: N = smoothstep(0.2, 0.7, plan.a.add(blade.sub(0.5).mul(0.5))).toVar();
+  const humus: N = mix(vec3(0.1, 0.075, 0.046), vec3(0.23, 0.165, 0.095), blade.mul(0.5).add(blotch.mul(0.5))).mul(gain((texture(tex.humus, turned.mul(0.42)) as N).rgb));
+  const velvet: N = mix(vec3(0.03, 0.044, 0.012), vec3(0.082, 0.11, 0.03), blade).mul(sod);
+  const floor: N = mix(humus, velvet, smoothstep(0.5, 0.64, texture(tex.noise, p.xz.mul(0.085).add(0.3)).r.add(speck.sub(0.5).mul(0.25)))).toVar();
+  // La mousse gagne les replats et les creux de la falaise ; l'eau y laisse des coulures sombres.
+  const moss: N = smoothstep(0.42, 0.74, n.y.add(texture(tex.noise, p.xz.mul(0.17).add(p.y.mul(0.11))).g.sub(0.5).mul(0.9)).sub(relief.sub(0.4).mul(0.5))).mul(smoothstep(2.4, 5, p.y)).toVar();
+  const runs: N = smoothstep(0.5, 0.66, texture(tex.noise, vec2(p.x.add(p.z).mul(0.11), p.y.mul(0.012))).r).mul(smoothstep(0.75, 0.45, n.y)).mul(smoothstep(2, 4, p.y)).toVar();
+  const cliff: N = mix(albedo.mul(runs.mul(-0.5).add(1)), velvet.mul(0.95), moss.mul(0.85)).mul(cavity);
+
+  const dry: N = mix(cliff, mix(mix(mix(sand, litter, turf.mul(0.85)), grass, green), floor, deep), steep).mul(float(1).sub(plan.b.mul(0.42)));
   // Les rides ne marquent que par endroits ; ailleurs le sable est lisse, piétiné par la mer.
   const ripples: N = smoothstep(0.38, 0.66, texture(tex.noise, p.xz.mul(0.052).add(0.2)).r).mul(0.42).add(0.1).toVar();
   const waves: N = ride.xy.sub(0.5).mul(ripples).add(grain.xy.sub(0.5).mul(float(1.3).mul(float(1).sub(far.mul(0.7)))));
@@ -128,9 +148,11 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
 
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
   m.colorNode = dry.mul(mix(float(1), float(0.4), wet)).mul(caustics(p, tex).mul(1.15).add(1));
+  // Le jour filtré par les feuilles : l'ombre de la jungle est verte, pas noire.
+  m.emissiveNode = floor.mul(deep).mul(filtered).mul(steep.mul(0.5).add(0.5));
   m.aoNode = mix(cavity, float(1), steep).mul(float(1).sub(plan.b.mul(0.6)));
   // Les creux restent mats, les grains lavés accrochent un peu la lumière.
-  m.roughnessNode = mix(float(0.99).sub(grain.b.mul(0.13)), float(0.17), wet.mul(mix(float(0.8), float(1), steep)));
+  m.roughnessNode = mix(float(0.99).sub(grain.b.mul(0.13)), float(0.17), wet.max(runs.mul(float(1).sub(steep)).mul(0.6)).mul(mix(float(0.8), float(1), steep)).mul(float(1).sub(deep.mul(0.45))));
   m.normalNode = toView(n.add(mix(bump, softBump, steep)).normalize());
   return m;
 }

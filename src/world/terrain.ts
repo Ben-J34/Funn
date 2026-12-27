@@ -52,9 +52,15 @@ export function slopeAt(x: number, z: number): number {
   return Math.hypot(heightAt(x + e, z) - heightAt(x - e, z), heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
 }
 
-/** Densité de l'herbe en un point, de 0 à 1 : le sol se teinte là où elle pousse. `h` : altitude déjà connue. */
+/** Densité de la jungle, de 0 à 1 : elle tient l'intérieur de l'île, percée de clairières. `h` : altitude déjà connue. */
+export function jungle(x: number, z: number, h: number): number {
+  if (h < 2.4) return 0;
+  return smoothstep(-0.3, -0.08, fbm(x * 0.045, z * 0.045, 71, 3)) * smoothstep(2.4, 4, h) * smoothstep(4, 11, inland(x, z));
+}
+
+/** Densité de l'herbe en un point, de 0 à 1 : le sol se teinte là où elle pousse. L'ombre de la jungle l'étouffe. */
 export function meadow(x: number, z: number, h: number): number {
-  return smoothstep(0, 0.2, fbm(x * 0.13, z * 0.13, 40, 3)) * smoothstep(1.3, 1.9, h) * smoothstep(9.5, 8, h);
+  return smoothstep(0, 0.2, fbm(x * 0.13, z * 0.13, 40, 3)) * smoothstep(1.3, 1.9, h) * (1 - 0.85 * jungle(x, z, h));
 }
 
 /** L'île déborde partout de ce rayon : inutile de chercher la mer plus près. */

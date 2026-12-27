@@ -4,7 +4,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ## Vision
 
-- **Un naufragé, une île, l'aube.** Petite île rocheuse et brumeuse, mer agitée, épave au large. Réaliste, calme et inquiétant, jamais criard.
+- **Un naufragé, une île, l'aube.** Petite île rocheuse et brumeuse, jungle humide au cœur, mer agitée, épave au large. Réaliste, calme et inquiétant, jamais criard.
 - **Comprendre plutôt que mémoriser.** Chaque matière a des propriétés et des règles calculent le résultat. Les créations utiles suivent une logique de rôles (manche, lame, lien, nappe…) : toute matière qui convient fait l'affaire.
 - **Découvrir de proche en proche.** Le carnet est un arbre : une trouvaille fait naître le pressentiment des suivantes. Il donne un indice, jamais une liste de pièces avant la découverte.
 - **L'imprévu est juste.** Un mélange peut s'embraser, détoner, bourgeonner, résonner ou léviter. Toujours déterministe (même mélange, même effet), toujours annoncé par un présage, jamais expliqué d'avance.
@@ -17,7 +17,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, sac, démarche, prise de la main
+npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, sac, démarche, prise de la main, jungle, élagage
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
@@ -43,7 +43,11 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Lumière** : soleil fort et ambiance retenue, sinon les ombres longues disparaissent. Le sable et la roche ont chacun une carte normale + relief calculée au démarrage (`textures.ts`).
 - **Calques** : `DETAIL` (`renderer.ts`) porte l'herbe, les buissons, les feuillages et le ciel ; la passe d'occlusion ne voit que le calque 0, avec une matière unique. La caméra d'ombre a ses propres calques, à garder. `tex.height` porte aussi l'herbe (V) et l'ombre au pied des rochers et troncs (B, `rootShade()`).
 - **Démarrage** : relevé du relief et textures calculés dans des fils séparés (`generate.ts`, repli sur place), arbres chargés en parallèle, étapes annoncées sur le bouton. `warmUp()` dessine une image sans élagage, avec toutes les matières : les compilations ont lieu avant l'entrée en jeu.
-- **Zones** (`src/world/zones.ts`) : sol en 64 tuiles à 3 finesses (jupes contre les fentes), rochers à finesse variable, herbe, buissons et galets semés par cellules de 10 m à l'approche, sous un budget de temps par image. Tuiles, rochers et cellules hors champ ne sont pas dessinés. `meadow()` donne la densité d'herbe, lue aussi par le sol. Distances dans `quality.ts` ; objets et ombres lointains coupés dans `items.ts`. Le maillage de `groundMesh` ne sert qu'aux collisions.
+- **Zones** (`src/world/zones.ts`) : sol en 64 tuiles à 3 finesses (jupes contre les fentes), rochers à finesse variable, herbe, buissons et galets semés par cellules de 10 m à l'approche, sous un budget de temps par image. Tuiles, rochers et cellules hors champ ne sont pas dessinés, ni ce que cache une colline (`sight.ts`, réexaminé tous les mètres, jamais pour ce qui est assez proche pour porter une ombre visible). `meadow()` donne la densité d'herbe, lue aussi par le sol. Distances dans `quality.ts` ; objets et ombres lointains coupés dans `items.ts`. Le maillage de `groundMesh` ne sert qu'aux collisions.
+- **Jungle** : `jungle()` (`terrain.ts`) donne sa densité, lue par les arbres, le sous-bois, le sol (`tex.height`, canal A), les animaux et le son. Les pins et la plage restent, des clairières permettent de bâtir (testé).
+  - `forest.ts` : trois espèces modelées à trois finesses, un seul matériau, un appel de dessin par espèce et par finesse. Chaque arbre est trié un par un à chaque image (champ, distance, relief), du plus proche au plus lointain. `plantJungle()` place les troncs, pins compris (les premiers) : c'est elle qui sert aux collisions, au bûcheronnage et à `roomAt()`. Aucun arbre ne pousse sur un ouvrage sauvegardé.
+  - `foliage.ts` : `Sculpt` assemble tubes et lames ; atlas `feuillage` de quatre cases (`LEAF`), préparé par `tools/feuillage.py`. Attribut `limb` : souplesse, ombre propre, feuille ou écorce, teinte sèche. Le sous-bois (`undergrowth` dans `zones.ts`) partage cette matière.
+  - `filtered` (`materials.ts`) : lumière verte sous les feuilles, sans quoi l'ombre y est noire.
 - **Océan** (`src/ocean/`) : adapté de [web-ocean](https://github.com/Noniv/web-ocean) (MIT, licence jointe). Repris : spectre JONSWAP + Donelan-Banner, FFT radix-2 en mémoire de groupe, quadtree CDLOD, reflet du soleil par distribution des pentes. Ajouté : hauts-fonds, rouleaux, va-et-vient sur le sable, transparence au bord. Laissé de côté : ciel atmosphérique complet, carte d'écume persistante, moments de pente (LEAN).
   - WebGPU : FFT en compute, 3 cascades de 256² (PC) ou 2 de 128² (mobile).
   - WebGL2 : même simulation sur le processeur, 2 cascades de 64².
@@ -54,12 +58,13 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Lumière** (`materials.ts`) : `throughLight()` éclaire les feuilles à contre-jour, `caustics()` fait danser la lumière au fond de l'eau.
 - **Feu** (`effects.ts`) : bûches et braises (`hearthGeometry()`), langues de flamme en fondu normal, pas additif, pour rester visibles de jour.
 - **Traces de pas** (`src/world/tracks.ts`) : empreintes instanciées, une réserve fixe (`q.tracks`), effacées en 90 s, seulement sur le sable sec.
-- **Photos et modèles scannés** (`src/assets/`, CC0 sauf la main, MIT ; sources dans `CREDITS.md`) : préparés par `tools/matieres.py` et `tools/modeles.py`, à relancer plutôt que de retoucher les fichiers. Ajouter une photo : une ligne dans `MATTERS`, une dans `PHOTOS` (`textures.ts`), une dans `CREDITS.md`.
+- **Photos et modèles scannés** (`src/assets/`, CC0 sauf la main, MIT ; sources dans `CREDITS.md`) : préparés par `tools/matieres.py`, `tools/feuillage.py` et `tools/modeles.py`, à relancer plutôt que de retoucher les fichiers. Ajouter une photo : une ligne dans `MATTERS`, une dans `PHOTOS` (`textures.ts`), une dans `CREDITS.md`.
   - Une photo est ramenée à une moyenne neutre et **module** une teinte (`gain()`) : la palette reste décidée par le shader. `.c` couleur, `.d` normale (RV) et relief (B).
-  - Deux tailles, 1024 et 512, selon `photoSize`. Sur mobile, le relief photographié de la roche n'est pas lu (`tex.rich`).
+  - Deux tailles, 1024 et 512, selon `photoSize`. Sur mobile, le relief photographié de la roche et de la falaise n'est pas chargé (`FINE`).
+  - Le sol mêle grain de roche et falaise vue en grand. Herbe et mousse sont projetées sur trois axes, sinon elles s'étirent sur les pentes. Une projection sur deux axes avec dérivées explicites a été essayée : plus lente.
   - `drape()` donne des coordonnées en mètres dans le sens de la pente : chaume, torchis, toile.
   - Un fichier qui manque n'empêche pas de jouer (gris neutre, forme calculée). Garder ce repli.
-  - Poids au démarrage : environ 4,4 Mo sur PC, 1,8 Mo sur mobile. À surveiller.
+  - Poids au démarrage : environ 5,5 Mo sur PC, 2,1 Mo sur mobile. À surveiller.
 - **Le reste est calculé** au démarrage, avec des graines fixes : mer, ciel, relief, rochers, épave, herbe, animaux.
 - **Assemblage** : moyennes pondérées (la première pièce, le cœur, pèse plus), puis grandeurs émergentes par paire (cohésion, choc, contraste, levier), puis usages et effets.
 - **Arbre des créations** (`src/craft/plans.ts`) : un plan est une liste de rôles, un rôle un test sur les propriétés. Un plan reconnu fixe nom et silhouette, et annule l'effet imprévu sauf si une pièce est instable. Ajouter une création : le plan, son nœud dans `BRANCHES`, sa silhouette dans `Items.shape()`. `or` donne une seconde recette. Une pièce d'ouvrage (`PIECES`) ne tient plus aucun rôle générique : un toit ne redevient pas une nappe.
@@ -78,7 +83,8 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Radeau** : règles dans `src/craft/raft.ts`, mouvement dans `src/world/raft.ts`. `src/ocean/probe.ts` calcule la hauteur des vagues sur le processeur, à partir du même spectre que la surface dessinée ; les coefficients de hauts-fonds sont partagés avec le shader.
 - **Pêche** : règles dans `src/survival/fishing.ts` (attente, frémissement, plongée du bouchon), image dans `src/world/tackle.ts`. Le bouton change de texte et un son prévient : jouable sans voir le bouchon.
 - **Épave** (`src/world/wreck.ts`) : `deckAt()` donne la hauteur du pont incliné, relayée par `Items.groundAt()`. Le joueur y tient par `Player.climb()` ; un maillage simplifié, jamais dessiné, sert aux collisions. Les fouilles (`LOOT` dans `game.ts`) ne se font qu'une fois. Les pages du journal donnent des indices vrais, vérifiés par un test.
-- **Animaux** (`src/world/animals.ts`) : géométrie et mouvements générés ; `lives()` borne leur milieu. Un maillage par bête, articulé dans le vertex shader : attribut `joint` (pivot, membre) et `userData.pose`. Le butin tombe après la chute (`FALL`).
+- **Animaux** (`src/world/animals.ts`) : géométrie et mouvements générés ; `lives()` borne leur milieu. Un maillage par bête, articulé dans le vertex shader : attribut `joint` (pivot, membre) et `userData.pose`. Crabes, lapins et râles se chassent ; les lézards (`tiny`) non. Les volées (`Flock`) changent d'arbre quand on approche. Le butin tombe après la chute (`FALL`).
+- **Essaims** (`src/world/swarms.ts`) : papillons, lucioles, poissons, entièrement dans le vertex shader. Papillons et lucioles suivent le joueur dans un carré qui se referme sur lui-même. 
 - **Temps et météo** (`src/survival/climate.ts`, sans Three.js) : tout découle de `days`, seul nombre sauvegardé. Cycle de 20 min, dont 64 % de jour ; dépressions déterministes, toujours annoncées par les nuages. Froid de la nuit et de la pluie dans `chill` ; un toit (`abri`) protège le joueur et le feu.
 - **Ciel** (`src/world/sky.ts`) : table `HOURS` de teintes par hauteur de soleil, interpolée dans des uniforms. Une seule lumière directionnelle, soleil puis lune ; elle change de direction à `HANDOVER`, où son éclat est nul. L'ambiance est recalculée dans la même texture quand le soleil a bougé de `skyStep`. Three ne rafraîchit un matériau sans nœud que si `environmentIntensity` change : `SkyCycle` la fait varier d'un écart infime, ne pas l'enlever.
 - **Pluie** (`src/world/rain.ts`) : traits calculés dans le vertex shader. `soaked` et `windForce` (`materials.ts`) mouillent le sol et forcent le vent.

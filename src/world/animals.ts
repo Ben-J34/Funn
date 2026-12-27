@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cos, float, normalLocal, positionGeometry, select, sin, uniform, vec3 } from 'three/tsl';
+import { Fn, attribute, cos, float, mix, normalLocal, positionGeometry, select, sin, uniform, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, rng } from '../core/noise';
 import type { Items } from './items';
-import { beachMask, heightAt, shoreZ, slopeAt } from './terrain';
+import type { Forest, Trunk } from './forest';
+import { beachMask, heightAt, jungle, shoreZ, slopeAt } from './terrain';
 import type { N } from './tsl';
 
 /**
@@ -11,7 +12,7 @@ import type { N } from './tsl';
  * l'attitude de la bête tient en quatre nombres, `userData.pose`, lus par le vertex shader.
  * Une bête reste donc un seul maillage, un seul appel de dessin.
  */
-const BODY = 0, HEAD = 1, EAR = 2, FORE = 3, HIND = 4, LEG = 5, CLAW = 6, WING = 7;
+const BODY = 0, HEAD = 1, EAR = 2, FORE = 3, HIND = 4, LEG = 5, CLAW = 6, WING = 7, TAIL = 8;
 /** Nuque du lapin : la tête et les oreilles tournent autour. */
 const NAPE: [number, number, number] = [0, 0.18, 0.075];
 
@@ -47,15 +48,27 @@ const crabPose: N = Fn(() => {
   return p;
 })();
 
-/** Goéland : pose = (battement du bras, retard de la main, -, -). L'aile plie, elle ne pivote pas d'un bloc. */
+/** Oiseau en vol : pose = (battement du bras, retard de la main, ailes repliées, -). L'aile plie, elle ne pivote pas d'un bloc. */
 const gullPose: N = Fn(() => {
   const j: N = attribute('joint', 'vec4'), p: N = vec3(positionGeometry).toVar();
+  const shut: N = select(j.w.equal(WING), pose.z, float(0));
+  // Repliées, les ailes se couchent le long du corps.
+  p.assign(mix(p, vec3(p.x.mul(0.14).add(p.x.sign().mul(0.05)), p.y.add(0.03), p.z.sub(p.x.abs().mul(0.28))), shut));
   const span: N = p.x.abs(), hand: N = span.sub(0.4).max(0);
   p.addAssign(select(j.w.equal(WING), vec3(0, span.mul(pose.x).add(hand.mul(pose.y)), 0), vec3(0)));
   return p;
 })();
 
-type Species = 'crabe' | 'lapin';
+/** Lézard : pose = (phase de marche, ampleur, -, -). Le corps ondule d'un bloc, les pattes suivent. */
+const lizardPose: N = Fn(() => {
+  const j: N = attribute('joint', 'vec4'), p: N = vec3(positionGeometry).toVar();
+  const supple: N = select(j.w.equal(TAIL), float(0.02), float(0.008)), wave: N = sin(pose.x.add(p.z.mul(24))).mul(pose.y).mul(supple);
+  const stepping: N = select(j.w.equal(LEG), sin(pose.x.add(j.y)).mul(0.016).mul(pose.y), float(0));
+  p.addAssign(vec3(wave, 0, stepping));
+  return p;
+})();
+
+type Species = 'crabe' | 'lapin' | 'rale' | 'lezard';
 
 interface Kind {
   name: string;
@@ -65,6 +78,8 @@ interface Kind {
   /** Distance à laquelle il s'enfuit d'un marcheur ; le double devant un coureur. */
   wary: number;
   radius: number;
+  /** Trop petit pour valoir un coup de lance. */
+  tiny?: boolean;
   lives(x: number, z: number): boolean;
 }
 
@@ -76,6 +91,14 @@ const KINDS: Record<Species, Kind> = {
   lapin: {
     name: 'lapin', hp: 0.9, walk: 0.7, flee: 5.2, wary: 5.5, radius: 0.36,
     lives: (x, z) => { const h = heightAt(x, z); return h > 1.3 && h < 9 && slopeAt(x, z) < 0.6; },
+  },
+  rale: {
+    name: 'râle', hp: 0.7, walk: 0.55, flee: 4.1, wary: 4.6, radius: 0.32,
+    lives: (x, z) => jungle(x, z, heightAt(x, z)) > 0.15 && slopeAt(x, z) < 0.7,
+  },
+  lezard: {
+    name: 'lézard', hp: 0.1, walk: 0.3, flee: 2.8, wary: 2.2, radius: 0.1, tiny: true,
+    lives: (x, z) => { const h = heightAt(x, z); return h > 1.6 && slopeAt(x, z) < 0.9; },
   },
 };
 
@@ -158,14 +181,48 @@ function crab(): THREE.BufferGeometry {
   return mergeGeometries(parts);
 }
 
-function gull(): THREE.BufferGeometry {
-  const white = 0xc9ccca, grey = 0x767d82, wing: [number, number, number, number] = [0, 0, 0, WING];
-  const parts = [lump(white, 0.075, 0.07, 0.24, 0, 0, 0), lump(white, 0.05, 0.05, 0.07, 0, 0.025, 0.24), lump(0xb48a3a, 0.012, 0.013, 0.04, 0, 0.015, 0.32), lump(white, 0.055, 0.012, 0.11, 0, 0, -0.27)];
+/** Râle : oiseau trapu qui ne vole plus, hautes pattes, queue courte dressée. Mêmes articulations que le lapin. */
+function rail(): THREE.BufferGeometry {
+  const back = 0x4a3523, breast = 0x5d5f60, bill = 0x9a3a20, leg = 0x8a5a3c;
+  const head: [number, number, number, number] = [...NAPE, HEAD];
+  const parts = [
+    lump(back, 0.068, 0.075, 0.125, 0, 0.17, -0.02, 0.12, 16), lump(breast, 0.056, 0.066, 0.075, 0, 0.17, 0.055, 0, 14),
+    lump(breast, 0.027, 0.062, 0.03, 0, 0.245, 0.095, 0.3, 12, head), lump(breast, 0.03, 0.029, 0.037, 0, 0.3, 0.118, 0, 12, head),
+    lump(bill, 0.009, 0.01, 0.036, 0, 0.294, 0.168, 0.12, 8, head), lump(back, 0.026, 0.014, 0.036, 0, 0.32, 0.112, 0, 10, head),
+    lump(0xd8d4c8, 0.02, 0.038, 0.022, 0, 0.235, -0.135, 0.5, 10), lump(back, 0.024, 0.045, 0.026, 0, 0.245, -0.122, 0.5, 10),
+  ];
   for (const s of [-1, 1]) {
-    parts.push(lump(grey, 0.24, 0.014, 0.085, s * 0.24, 0, 0.01, 0, 14, wing), lump(grey, 0.24, 0.01, 0.055, s * 0.58, 0, -0.035, 0, 14, wing), lump(0x1a1c1e, 0.07, 0.009, 0.03, s * 0.8, 0, -0.06, 0, 12, wing));
+    parts.push(lump(back, 0.014, 0.048, 0.094, s * 0.063, 0.182, -0.03, 0.1, 12), lump(0x14100d, 0.005, 0.006, 0.006, s * 0.027, 0.306, 0.13, 0, 7, head));
+    // Une patte par membre, avant et arrière : elles alternent.
+    const hip: [number, number, number, number] = [0, 0.13, 0, s > 0 ? FORE : HIND];
+    parts.push(lump(back, 0.019, 0.034, 0.024, s * 0.034, 0.125, 0, 0, 9, hip), lump(leg, 0.006, 0.06, 0.006, s * 0.034, 0.062, 0.002, 0, 7, hip), lump(leg, 0.015, 0.005, 0.036, s * 0.034, 0.006, 0.018, 0, 7, hip));
   }
   return mergeGeometries(parts);
 }
+
+function lizard(): THREE.BufferGeometry {
+  const skin = 0x59613a, pale = 0x9a8f63, tail: [number, number, number, number] = [0, 0, 0, TAIL];
+  const parts = [lump(skin, 0.016, 0.012, 0.05, 0, 0.02, 0, 0, 12), lump(skin, 0.012, 0.009, 0.02, 0, 0.026, 0.06, -0.15, 10), lump(pale, 0.012, 0.008, 0.045, 0, 0.014, 0, 0, 9)];
+  for (let i = 0; i < 5; i++) parts.push(lump(skin, 0.0105 - i * 0.0018, 0.008 - i * 0.0013, 0.022, 0, 0.016 - i * 0.002, -0.055 - i * 0.026, 0, 7, tail));
+  for (const s of [-1, 1]) for (const z of [0.03, -0.03]) parts.push(lump(skin, 0.02, 0.004, 0.006, s * 0.026, 0.012, z, 0, 7, [0, (s > 0 ? 0 : Math.PI) + (z > 0 ? 0 : Math.PI), 0, LEG]));
+  return mergeGeometries(parts);
+}
+
+function gull(white = 0xc9ccca, grey = 0x767d82, tip = 0x1a1c1e): THREE.BufferGeometry {
+  const wing: [number, number, number, number] = [0, 0, 0, WING];
+  const parts = [lump(white, 0.075, 0.07, 0.24, 0, 0, 0), lump(white, 0.05, 0.05, 0.07, 0, 0.025, 0.24), lump(0xb48a3a, 0.012, 0.013, 0.04, 0, 0.015, 0.32), lump(white, 0.055, 0.012, 0.11, 0, 0, -0.27)];
+  for (const s of [-1, 1]) {
+    parts.push(lump(grey, 0.24, 0.014, 0.085, s * 0.24, 0, 0.01, 0, 14, wing), lump(grey, 0.24, 0.01, 0.055, s * 0.58, 0, -0.035, 0, 14, wing), lump(tip, 0.07, 0.009, 0.03, s * 0.8, 0, -0.06, 0, 12, wing));
+  }
+  return mergeGeometries(parts);
+}
+
+/** Petite volée qui vit dans la canopée : elle s'envole d'un arbre à l'autre quand on approche. */
+interface Flock { birds: THREE.Mesh[]; tree: number; from: THREE.Vector3; to: THREE.Vector3; /** Avancement du vol, 1 une fois posée. */ t: number; rest: number }
+const FLOCK_WARY = 9;
+/** Hauteur des perchoirs, selon l'arbre. */
+const PERCH = { geant: 7.6, palmier: 6.3 } as const;
+const canPerch = (t: Trunk): t is Trunk & { species: keyof typeof PERCH } => t.species in PERCH;
 
 const posed = (geometry: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh => {
   const m = new THREE.Mesh(geometry, material);
@@ -176,36 +233,59 @@ const posed = (geometry: THREE.BufferGeometry, material: THREE.Material): THREE.
 /** Écart d'angle le plus court. */
 const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
-/** Vie de l'île : crabes sur l'estran, lapins dans les oyats, goélands au-dessus. */
+/** Vie de l'île : crabes sur l'estran, lapins dans les oyats, râles et lézards sous la jungle, oiseaux au-dessus. */
 export class Animals {
   readonly group = new THREE.Group();
   readonly list: Animal[] = [];
   private readonly gulls: { object: THREE.Mesh; phase: number; radius: number; height: number; x: number; z: number }[] = [];
+  private readonly flocks: Flock[] = [];
   private readonly rand = rng(909);
+  /** Une volée part : l'oreille l'apprend avant l'œil. */
+  onFlush: (at: THREE.Vector3) => void = () => {};
 
-  constructor(private readonly items: Items) {
+  constructor(private readonly items: Items, private readonly forest: Forest, many: number) {
     const skin = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 });
     const shell = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.4 });
     const feather = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 });
     skin.positionNode = rabbitPose;
     shell.positionNode = crabPose;
     feather.positionNode = gullPose;
-    const bird = gull();
-    const shapes = { lapin: rabbit(), crabe: crab() };
+    const scales = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.55 });
+    scales.positionNode = lizardPose;
+    const bird = gull(), finch = gull(0x46603a, 0x35503a, 0x1b2a2c);
+    const shapes = { lapin: rabbit(), crabe: crab(), rale: rail(), lezard: lizard() }, skins = { lapin: skin, crabe: shell, rale: skin, lezard: scales };
     const spawn = (species: Species, n: number, spot: () => [number, number]) => {
       for (let i = 0, tries = 0; i < n && tries < 600; tries++) {
         const [x, z] = spot();
         if (!KINDS[species].lives(x, z) || this.rock(x, z)) continue;
-        const object = posed(shapes[species], species === 'lapin' ? skin : shell);
-        object.castShadow = true;
+        const object = posed(shapes[species], skins[species]);
+        object.castShadow = species !== 'lezard';
         object.position.set(x, heightAt(x, z), z);
         this.group.add(object);
         this.list.push({ species, kind: KINDS[species], object, home: new THREE.Vector2(x, z), yaw: this.rand() * 6.28, heading: 0, pace: 0, alert: 0, falling: 0, hp: KINDS[species].hp, mood: this.rand() * 4, state: 'repos', stride: 0, gone: 0 });
         i++;
       }
     };
-    spawn('crabe', 7, () => { const x = (this.rand() - 0.5) * 46; return [x, shoreZ(x) - 1 - this.rand() * 6]; });
-    spawn('lapin', 7, () => { const x = (this.rand() - 0.5) * 50; return [x, shoreZ(x) - 14 - this.rand() * 18]; });
+    spawn('crabe', 12, () => { const x = (this.rand() - 0.5) * 46; return [x, shoreZ(x) - 1 - this.rand() * 6]; });
+    spawn('lapin', 9, () => { const x = (this.rand() - 0.5) * 50; return [x, shoreZ(x) - 14 - this.rand() * 18]; });
+    const wild = forest.trunks.filter((t) => t.species !== 'pin');
+    const under = (): [number, number] => {
+      const t = wild[Math.floor(this.rand() * wild.length)] ?? { x: 0, z: 0 }, a = this.rand() * 6.28, d = 1 + this.rand() * 3;
+      return [t.x + Math.cos(a) * d, t.z + Math.sin(a) * d];
+    };
+    spawn('rale', 10, under);
+    spawn('lezard', many, under);
+    const perches = forest.trunks.flatMap((t, i) => (canPerch(t) ? [i] : []));
+    for (let f = 0; f < 4 && perches.length > 4; f++) {
+      const tree = perches[Math.floor(((f + 0.5) / 4) * perches.length)], at = this.perch(tree);
+      const birds = Array.from({ length: 5 }, () => {
+        const object = posed(finch, feather);
+        object.scale.setScalar(0.42);
+        this.group.add(object);
+        return object;
+      });
+      this.flocks.push({ birds, tree, from: at.clone(), to: at, t: 1, rest: 10 + this.rand() * 30 });
+    }
     for (let i = 0; i < 5; i++) {
       const object = posed(bird, feather);
       this.group.add(object);
@@ -214,7 +294,47 @@ export class Animals {
   }
 
   private rock(x: number, z: number): boolean {
-    return this.items.groundAt(x, z) > heightAt(x, z) + 0.12;
+    return this.forest.near(x, z, 0.12) || this.items.groundAt(x, z) > heightAt(x, z) + 0.12;
+  }
+
+  private perch(tree: number): THREE.Vector3 {
+    const t = this.forest.trunks[tree];
+    return new THREE.Vector3(t.x, t.y + (canPerch(t) ? PERCH[t.species] : 5) * t.high, t.z);
+  }
+
+  /** Perchés, ils sautillent ; dérangés, ils gagnent un autre arbre en larges battements. */
+  private flutter(f: Flock, dt: number, now: number, eye: THREE.Vector3, running: boolean): void {
+    if (f.t >= 1) {
+      const away = Math.hypot(f.to.x - eye.x, f.to.z - eye.z), scared = away < FLOCK_WARY * (running ? 1.6 : 1);
+      if (scared || (f.rest -= dt) <= 0) {
+        // Vers un arbre assez loin, plutôt à l'opposé du joueur.
+        const { trunks } = this.forest;
+        let next = f.tree, best = -1;
+        for (let k = 0; k < 24; k++) {
+          const i = Math.floor(this.rand() * trunks.length), t = trunks[i], d = Math.hypot(t.x - f.to.x, t.z - f.to.z);
+          if (!canPerch(t) || d < 12 || d > 45) continue;
+          const score = Math.hypot(t.x - eye.x, t.z - eye.z) - d * 0.3 + this.rand() * 8;
+          if (score > best) [best, next] = [score, i];
+        }
+        f.rest = 18 + this.rand() * 40;
+        if (next === f.tree) return;
+        f.tree = next;
+        f.from.copy(f.to);
+        f.to = this.perch(next);
+        f.t = 0;
+        if (scared) this.onFlush(f.from);
+      }
+    } else f.t = Math.min(1, f.t + (dt * 7.5) / Math.max(10, f.from.distanceTo(f.to)));
+    f.birds.forEach((b, i) => {
+      // Ils partent l'un après l'autre et ne suivent pas tout à fait la même route.
+      const t = Math.max(0, Math.min(1, f.t * 1.25 - i * 0.05)), fly = t > 0 && t < 1 ? 1 : 0, ease = t * t * (3 - 2 * t), a = i * 2.4, arc = Math.sin(t * Math.PI);
+      const hop = fly ? 0 : Math.max(0, Math.sin(now * 1.1 + i * 2.7) - 0.96) * 2.5;
+      b.position.lerpVectors(f.from, f.to, ease).add(new THREE.Vector3(Math.cos(a) * (0.9 + arc * 1.4), 0.25 * Math.sin(a * 3) + arc * (3.5 + i * 0.3) + hop, Math.sin(a) * (0.9 + arc * 1.4)));
+      const dir = Math.atan2(f.to.x - f.from.x, f.to.z - f.from.z), beat = Math.sin(now * 23 + i * 1.7);
+      b.rotation.set(fly ? -0.25 * Math.cos(t * Math.PI) : -0.35, fly ? dir : a + Math.sin(now * 0.3 + i) * 0.8, 0, 'YXZ');
+      b.userData.pose.set(fly * (beat * 0.75 + 0.1), fly * Math.sin(now * 23 + i * 1.7 - 1) * 0.6, 1 - fly, 0);
+      b.visible = Math.hypot(b.position.x - eye.x, b.position.z - eye.z) < 75;
+    });
   }
 
   /** Le plus proche devant `eye`, à portée d'arme. */
@@ -223,7 +343,7 @@ export class Animals {
     const flat = Math.hypot(forward.x, forward.z) || 1;
     for (const a of this.list) {
       const x = a.object.position.x - eye.x, z = a.object.position.z - eye.z, d = Math.hypot(x, z);
-      if (a.gone > 0 || d > reach || (x * forward.x + z * forward.z) / (d * flat) < 0.7) continue;
+      if (a.gone > 0 || a.kind.tiny || d > reach || (x * forward.x + z * forward.z) / (d * flat) < 0.7) continue;
       best = a;
       reach = d;
     }
@@ -232,7 +352,7 @@ export class Animals {
 
   /** Animal touché par un projectile en `p`. */
   hitBy(p: THREE.Vector3): Animal | null {
-    return this.list.find((a) => a.gone <= 0 && Math.hypot(a.object.position.x - p.x, a.object.position.y + 0.14 - p.y, a.object.position.z - p.z) < a.kind.radius) ?? null;
+    return this.list.find((a) => a.gone <= 0 && !a.kind.tiny && Math.hypot(a.object.position.x - p.x, a.object.position.y + 0.14 - p.y, a.object.position.z - p.z) < a.kind.radius) ?? null;
   }
 
   /** Renvoie vrai si la bête tombe. */
@@ -248,6 +368,7 @@ export class Animals {
 
   update(dt: number, now: number, eye: THREE.Vector3, running: boolean, gullsOut: boolean): void {
     for (const a of this.list) this.live(a, dt, now, eye, running);
+    for (const f of this.flocks) this.flutter(f, dt, now, eye, running);
     for (const g of this.gulls) {
       g.object.visible = gullsOut;
       if (!gullsOut) continue;
@@ -339,6 +460,17 @@ export class Animals {
       );
       const squash = 1 + 0.12 * (lift - 0.5) * going;
       a.object.scale.set(1 / Math.sqrt(squash), 1 / squash ** 0.3, squash);
+    } else if (a.species === 'rale') {
+      const going = Math.min(1, speed * 3), phase = a.stride * (a.state === 'fuite' ? 9 : 17), swing = Math.sin(phase) * going;
+      p.y = ground + Math.abs(Math.cos(phase)) * 0.012 * going;
+      // Il picore ; en marche, sa tête avance par saccades ; il détale le corps à l'horizontale.
+      const calm = (1 - going) * (1 - a.alert), peck = Math.max(0, Math.sin(own * 0.9)) * Math.max(0, Math.sin(own * 6.5)) ** 2 * calm;
+      a.object.rotation.set((a.state === 'fuite' ? 0.3 : 0) * going + peck * 0.55 - a.alert * (1 - going) * 0.2, a.heading, swing * 0.05, 'YXZ');
+      limbs.set(peck * 1.1 + (a.state === 'fuite' ? -0.15 : Math.sin(phase * 2) * 0.16) * going, 0, swing * 0.85 - peck * 0.55, -swing * 0.85 - peck * 0.55);
+    } else if (a.species === 'lezard') {
+      p.y = ground;
+      a.object.rotation.set(-Math.max(0, Math.sin(own * 1.1) - 0.7) * 0.5 * (1 - Math.min(1, speed * 5)), a.heading, 0, 'YXZ');
+      limbs.set(a.stride * 34, Math.min(1, speed * 5), 0, 0);
     } else {
       // Le crabe file de côté, les pinces hautes s'il se sent menacé.
       const going = Math.min(1, speed * 4);

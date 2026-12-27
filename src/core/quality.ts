@@ -32,6 +32,11 @@ export interface Quality {
   grass: number;
   shrubs: number;
   detailRange: number;
+  /** Fougères et grandes feuilles par mètre carré de jungle. */
+  ferns: number;
+  /** Jusqu'où un arbre de la jungle garde toute sa finesse, et jusqu'où il porte une ombre même hors du champ. */
+  treeRange: number;
+  treeShade: number;
   /** Au-delà, le sol et les rochers passent à une version allégée ; le double, à la plus simple. */
   lodRange: number;
   /** Une ombre recalculée toutes les `shadowEvery` images. */
@@ -68,6 +73,9 @@ const QUALITIES: Record<QualityName, Quality> = {
     grass: 13,
     shrubs: 0.42,
     detailRange: 58,
+    ferns: 0.62,
+    treeRange: 15,
+    treeShade: 26,
     lodRange: 34,
     shadowEvery: 2,
     particles: 260,
@@ -96,6 +104,9 @@ const QUALITIES: Record<QualityName, Quality> = {
     grass: 3.4,
     shrubs: 0.2,
     detailRange: 34,
+    ferns: 0.34,
+    treeRange: 13,
+    treeShade: 18,
     lodRange: 20,
     shadowEvery: 2,
     particles: 100,

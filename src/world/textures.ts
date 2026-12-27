@@ -9,14 +9,22 @@ export interface Photo {
   /** R, V : écart de normale ; B : relief. */
   d: THREE.Texture;
 }
-export const PHOTOS = ['sable', 'roche', 'ecorce', 'lin', 'chaume', 'torchis'] as const;
+export const PHOTOS = ['sable', 'roche', 'ecorce', 'lin', 'chaume', 'torchis', 'falaise'] as const;
+/** Matières dont le relief n'est lu qu'en qualité PC : le mobile ne les télécharge pas. */
+type Fine = 'roche' | 'falaise';
+const FINE: readonly string[] = ['roche', 'falaise'] satisfies Fine[];
 
 export interface Textures {
-  photo: Record<(typeof PHOTOS)[number], Photo>;
+  /** Le relief des matières de `FINE` manque sur mobile. */
+  photo: Record<Exclude<(typeof PHOTOS)[number], Fine>, Photo> & Record<Fine, { c: THREE.Texture; d: THREE.Texture | null }>;
   /** Tapis d'herbe rase : sa couleur seulement, le relief ne se verrait pas sous les brins. */
   sod: THREE.Texture;
+  /** Tapis de feuilles mortes, sous la jungle : sa couleur seulement. */
+  humus: THREE.Texture;
   /** Branche de pin découpée, pour les feuillages. */
   pine: THREE.Texture;
+  /** Atlas des feuillages de la jungle (`tools/feuillage.py`), voir `LEAF`. */
+  leaves: THREE.Texture;
   /** Assez de puissance pour le relief photographié et les mélanges contre la répétition. */
   rich: boolean;
   /** R : fBm large, G : fBm fin, B : mousse alvéolée, A : traînées. Raccordable. */
@@ -25,7 +33,7 @@ export interface Textures {
   rock: THREE.DataTexture;
   /** RGB : normale de sable (rides et grains), A : relief. Raccordable. */
   sand: THREE.DataTexture;
-  /** R : altitude du terrain, pour la profondeur d'eau. V : herbe. B : pied des rochers et des troncs, dans l'ombre. */
+  /** R : altitude du terrain, pour la profondeur d'eau. V : herbe. B : pied des rochers et des troncs, dans l'ombre. A : jungle. */
   height: THREE.DataTexture;
 }
 
@@ -66,7 +74,7 @@ function picture(name: string, size: number, waiting: Promise<void>[]): THREE.Te
       const c = document.createElement('canvas'), g = c.getContext('2d')!;
       c.width = c.height = 4;
       // Sans la photo, un gris neutre ; et des pins nus plutôt que des cartes pleines.
-      g.fillStyle = name === 'pin' ? 'transparent' : '#808080';
+      g.fillStyle = name === 'pin' || name === 'feuillage' ? 'transparent' : '#808080';
       g.fillRect(0, 0, 4, 4);
       t.image = c;
     }
@@ -79,17 +87,19 @@ function picture(name: string, size: number, waiting: Promise<void>[]): THREE.Te
 /** Lance le calcul des textures et du relevé du sol dans des fils séparés. */
 export function forgeTextures(detail: number, segments: number, photoSize: number, rich: boolean): Forge {
   const loads: Promise<void>[] = [];
-  const photo = Object.fromEntries(PHOTOS.map((n) => [n, { c: picture(`${n}.c`, photoSize, loads), d: picture(`${n}.d`, photoSize, loads) }])) as Textures['photo'];
-  const sod = picture('herbe.c', photoSize, loads), pine = picture('pin', photoSize, loads);
-  pine.colorSpace = THREE.SRGBColorSpace;
-  pine.wrapS = pine.wrapT = THREE.ClampToEdgeWrapping;
+  const photo = Object.fromEntries(PHOTOS.map((n) => [n, { c: picture(`${n}.c`, photoSize, loads), d: rich || !FINE.includes(n) ? picture(`${n}.d`, photoSize, loads) : null }])) as Textures['photo'];
+  const sod = picture('herbe.c', photoSize, loads), humus = picture('humus.c', photoSize, loads), pine = picture('pin', photoSize, loads), leaves = picture('feuillage', photoSize, loads);
+  for (const t of [pine, leaves]) {
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  }
   const jobs = forge([
     { kind: 'ground', size: segments }, { kind: 'noise', size: NOISE }, { kind: 'rock', size: detail }, { kind: 'depth', size: DEPTH }, { kind: 'sand', size: detail },
   ]);
   // Demi-flottants : filtrables partout, y compris en WebGL2 sur mobile.
   const height = new THREE.DataTexture(new Uint16Array(DEPTH * DEPTH * 4), DEPTH, DEPTH, THREE.RGBAFormat, THREE.HalfFloatType);
   height.magFilter = height.minFilter = THREE.LinearFilter;
-  const tex: Textures = { noise: tiling(NOISE), rock: tiling(detail), sand: tiling(detail), height, photo, sod, pine, rich };
+  const tex: Textures = { noise: tiling(NOISE), rock: tiling(detail), sand: tiling(detail), height, photo, sod, humus, pine, leaves, rich };
 
   const pour = async (t: THREE.DataTexture, data: Promise<Uint8Array | Float32Array>) => {
     (t.image.data as Uint8Array).set(await data);
@@ -97,9 +107,10 @@ export function forgeTextures(detail: number, segments: number, photoSize: numbe
   };
   const sound = async () => {
     const h = await jobs[3], half = height.image.data as unknown as Uint16Array;
-    for (let i = 0; i < h.length / 2; i++) {
-      half[i * 4] = THREE.DataUtils.toHalfFloat(h[i * 2]);
-      half[i * 4 + 1] = THREE.DataUtils.toHalfFloat(h[i * 2 + 1]);
+    for (let i = 0; i < h.length / 3; i++) {
+      half[i * 4] = THREE.DataUtils.toHalfFloat(h[i * 3]);
+      half[i * 4 + 1] = THREE.DataUtils.toHalfFloat(h[i * 3 + 1]);
+      half[i * 4 + 3] = THREE.DataUtils.toHalfFloat(h[i * 3 + 2]);
     }
     height.needsUpdate = true;
   };

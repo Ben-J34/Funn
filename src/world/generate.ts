@@ -1,5 +1,5 @@
 import { fbm, noise, ridged, smoothstep } from '../core/noise';
-import { WORLD_SIZE, heightAt, meadow } from './terrain';
+import { WORLD_SIZE, heightAt, jungle, meadow } from './terrain';
 
 /**
  * Tout ce que l'île calcule de lourd au démarrage, en fonctions pures : ni Three.js ni page web.
@@ -10,7 +10,7 @@ export type Job =
   | { kind: 'noise'; size: number }
   /** RGBA. Normale puis relief. */
   | { kind: 'rock' | 'sand'; size: number }
-  /** Altitude et densité d'herbe au centre des texels, deux nombres par texel. */
+  /** Altitude, densité d'herbe et de jungle au centre des texels, trois nombres par texel. */
   | { kind: 'depth'; size: number }
   /** Altitudes aux sommets d'une grille de `size` mailles de côté. */
   | { kind: 'ground'; size: number };
@@ -82,11 +82,12 @@ function survey(points: number, at: (i: number) => number): Float32Array {
 }
 
 function relief(size: number): Float32Array {
-  const out = new Float32Array(size * size * 2), at = (i: number) => ((i + 0.5) / size - 0.5) * WORLD_SIZE;
+  const out = new Float32Array(size * size * 3), at = (i: number) => ((i + 0.5) / size - 0.5) * WORLD_SIZE;
   for (let j = 0, k = 0; j < size; j++) {
-    for (let i = 0; i < size; i++, k += 2) {
+    for (let i = 0; i < size; i++, k += 3) {
       out[k] = heightAt(at(i), at(j));
       out[k + 1] = meadow(at(i), at(j), out[k]);
+      out[k + 2] = jungle(at(i), at(j), out[k]);
     }
   }
   return out;

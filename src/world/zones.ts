@@ -3,8 +3,11 @@ import { Fn, attribute, cameraPosition, cos, cross, float, floor, fract, mix, no
 import type { Quality } from '../core/quality';
 import { fbm, rng, smoothstep as ease } from '../core/noise';
 import { DETAIL } from '../core/renderer';
+import { Sculpt, foliageMaterial } from './foliage';
 import { throughLight, toView, windSway } from './materials';
-import { WORLD_SIZE, beachMask, heightAt, meadow } from './terrain';
+import { hiddenByRelief } from './sight';
+import { WORLD_SIZE, beachMask, heightAt, jungle, meadow } from './terrain';
+import type { Textures } from './textures';
 import type { N } from './tsl';
 
 /**
@@ -78,7 +81,7 @@ function tileIndex(n: number, stride: number): THREE.BufferAttribute {
 }
 
 /** Objet du décor qui change de finesse avec la distance. */
-interface Staged { mesh: THREE.Mesh; levels: THREE.BufferGeometry[]; x: number; z: number; radius: number; range: number; level: number }
+interface Staged { mesh: THREE.Mesh; levels: THREE.BufferGeometry[]; x: number; z: number; radius: number; range: number; level: number; /** Altitude du point le plus haut. */ top: number }
 
 function tiles(full: THREE.Mesh, segments: number, material: THREE.Material, range: number): Staged[] {
   const n = segments / TILES, side = n + 1, size = WORLD_SIZE / TILES;
@@ -114,7 +117,7 @@ function tiles(full: THREE.Mesh, segments: number, material: THREE.Material, ran
       for (const g of levels) g.boundingSphere = levels[0].boundingSphere;
       const mesh = new THREE.Mesh(levels[0], material);
       mesh.receiveShadow = mesh.castShadow = true;
-      out.push({ mesh, levels, x: (tx + 0.5) * size - WORLD_SIZE / 2, z: (tz + 0.5) * size - WORLD_SIZE / 2, radius: size * 0.71, range, level: 0 });
+      out.push({ mesh, levels, x: (tx + 0.5) * size - WORLD_SIZE / 2, z: (tz + 0.5) * size - WORLD_SIZE / 2, radius: size * 0.71, range, level: 0, top });
     }
   }
   return out;
@@ -134,7 +137,7 @@ interface Crop {
   sow(x: number, z: number, rand: () => number): number;
 }
 
-interface Patch { mesh: THREE.Mesh | null; crop: Crop; x: number; z: number; total: number; seed: number; sown: boolean; /** Touffes d'origine, si on en a arraché. */ full?: Float32Array }
+interface Patch { mesh: THREE.Mesh | null; crop: Crop; x: number; z: number; total: number; /** Altitude du sommet des plantes. */ top: number; seed: number; sown: boolean; /** Touffes d'origine, si on en a arraché. */ full?: Float32Array }
 
 /** Sol dégagé par une construction. */
 export interface Bare { x: number; z: number; radius: number }
@@ -206,8 +209,48 @@ function shrubCrop(q: Quality, ground: Ground): Crop {
     sow(x, z, r) {
       const h = ground.at(x, z);
       if (h < 2 || h > 15 || ground.slope(x, z) > 0.75) return 0;
+      if (jungle(x, z, h) > 0.35) return 0;
       const grove = fbm(x * 0.09, z * 0.09, 63, 3);
       return grove < 0.02 + r() * 0.2 ? 0 : 0.75 + r() * 1.05;
+    },
+  };
+}
+
+/** Sous-bois de la jungle : rosettes de fougères, ou touffes de grandes feuilles. */
+function undergrowth(q: Quality, ground: Ground, tex: Textures, broad: boolean): Crop {
+  const rand = rng(broad ? 77 : 66), s = new Sculpt(new THREE.Vector3(0, -0.25, 0)), rich = q.smallShadows, many = broad ? (rich ? 9 : 6) : rich ? 11 : 7;
+  for (let i = 0; i < many; i++) {
+    const a = i * 2.39996, inner = i / many, out = (up: number) => new THREE.Vector3(Math.cos(a), up, Math.sin(a));
+    if (broad) {
+      // Le limbe pend au bout d'une longue tige.
+      const tall = 0.3 + 0.42 * inner + rand() * 0.14, tip = out(0).multiplyScalar(0.3 - 0.12 * inner).setY(tall);
+      s.tube([new THREE.Vector3(), tip.clone().multiply(new THREE.Vector3(0.45, 0.6, 0.45)), tip], () => 0.009, 3, 0.35, (t) => t * 0.2, 0.55);
+      s.frond({ at: tip, dir: out(0.55), long: 0.5 + rand() * 0.16, wide: 0.36 + rand() * 0.08, cell: 'feuille', steps: rich ? 4 : 2, droop: 1.35, fold: rich ? 0.22 : 0, shade: [0.6, 1], flex: [0.2, 0.7] });
+    } else {
+      s.frond({ at: out(0).multiplyScalar(0.03), dir: out(0.65 + 1.1 * inner), long: 0.95 + rand() * 0.25, wide: 0.52, cell: 'fronde', steps: rich ? 4 : 2, droop: 1.5, fold: rich ? 0.3 : 0, shade: [0.32, 1], flex: [0, 0.6], dry: i === 0 ? 0.8 : 0 });
+    }
+  }
+  const range = q.detailRange * 1.1, spot: N = attribute('spot', 'vec4'), turnOf: N = fract(spot.x.mul(12.9).add(spot.z.mul(78.2))).mul(6.283);
+  const spun = (v: N, turn: N): N => vec3(v.x.mul(cos(turn)).add(v.z.mul(sin(turn))), v.y, v.z.mul(cos(turn)).sub(v.x.mul(sin(turn))));
+  const material = foliageMaterial(tex, fract(spot.x.mul(3.7).add(spot.z.mul(1.9))), spun(attribute('normal', 'vec3'), turnOf));
+  material.positionNode = Fn(() => {
+    const { at, size, turn, thin } = unpackSpot(range), wide: N = thin.mul(0.3).add(0.7);
+    const local: N = spun(positionGeometry, turn).mul(vec3(wide, 1, wide)).mul(size).toVar(), lever: N = (attribute('limb', 'vec4') as N).x;
+    local.addAssign(windSway(lever, 0.05, turn, at));
+    // Les tiges s'écartent devant le marcheur.
+    const off: N = at.add(local).sub(walker), d: N = off.xz.length().max(0.05).toVar();
+    const press: N = smoothstep(0.7, 0.1, d).mul(smoothstep(1.4, 0.5, off.y.abs())).mul(local.y.max(0).min(0.6)).toVar();
+    local.addAssign(vec3(off.x.div(d).mul(press).mul(0.5), press.mul(-0.5), off.z.div(d).mul(press).mul(0.5)));
+    return at.add(local);
+  })() as N;
+  return {
+    geometry: s.build(), material, tries: Math.round(q.ferns * (broad ? 0.6 : 1) * CELL * CELL), range, shadow: q.smallShadows, sink: 0.03,
+    sow(x, z, r) {
+      const h = ground.at(x, z), dense = jungle(x, z, h);
+      if (dense < 0.1 || ground.slope(x, z) > (broad ? 0.7 : 1.15)) return 0;
+      // Chacune par taches : elles se mêlent sans se confondre.
+      const patch = fbm(x * 0.12, z * 0.12, 88, 2) * (broad ? -1 : 1) + 0.28;
+      return r() > dense * (patch * 1.9) ? 0 : 0.6 + r() * (broad ? 1.05 : 0.75);
     },
   };
 }
@@ -265,7 +308,7 @@ function grassCrop(q: Quality, ground: Ground): Crop {
     sow(x, z, r) {
       const h = ground.at(x, z), dense = meadow(x, z, h);
       // En lisière, l'herbe est plus rare et plus courte.
-      return dense < 0.12 + r() * 0.7 || ground.slope(x, z) > 0.55 ? 0 : (0.45 + 0.65 * dense) * (0.7 + r() * 0.75);
+      return dense < 0.12 + r() * 0.7 || ground.slope(x, z) > 0.8 ? 0 : (0.45 + 0.65 * dense) * (0.7 + r() * 0.75);
     },
   };
 }
@@ -298,14 +341,14 @@ export class Zones {
   private readonly last = new THREE.Vector3(1e9, 0, 0);
   private bare: readonly Bare[] = [];
 
-  constructor(q: Quality, private readonly ground: Ground, full: THREE.Mesh, soil: THREE.Material, pebble: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardNodeMaterial }) {
+  constructor(q: Quality, private readonly ground: Ground, full: THREE.Mesh, soil: THREE.Material, pebble: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardNodeMaterial }, tex: Textures) {
     this.staged = tiles(full, ground.segments, soil, q.lodRange);
     for (const s of this.staged) this.group.add(s.mesh);
-    const crops = [grassCrop(q, ground), shrubCrop(q, ground), pebbleCrop(q, ground, pebble.geometry, pebble.material)];
+    const crops = [grassCrop(q, ground), shrubCrop(q, ground), pebbleCrop(q, ground, pebble.geometry, pebble.material), undergrowth(q, ground, tex, false), undergrowth(q, ground, tex, true)];
     for (let j = 0; j < CELLS; j++) {
       for (let i = 0; i < CELLS; i++) {
         const x = (i - CELLS / 2 + 0.5) * CELL, z = (j - CELLS / 2 + 0.5) * CELL;
-        crops.forEach((crop, k) => this.patches.push({ crop, x, z, mesh: null, total: 0, sown: false, seed: 7919 * (j * CELLS + i) + k * 104729 + 3 }));
+        crops.forEach((crop, k) => this.patches.push({ crop, x, z, mesh: null, total: 0, top: 0, sown: false, seed: 7919 * (j * CELLS + i) + k * 104729 + 3 }));
       }
     }
   }
@@ -313,17 +356,25 @@ export class Zones {
   /** Confie un rocher isolé : il s'allège avec la distance, d'autant plus tard qu'il est gros. */
   addStaged(mesh: THREE.Mesh, levels: THREE.BufferGeometry[], radius: number, range: number): void {
     mesh.matrixAutoUpdate = false;
-    this.staged.push({ mesh, levels, x: mesh.position.x, z: mesh.position.z, radius, range, level: 0 });
+    this.staged.push({ mesh, levels, x: mesh.position.x, z: mesh.position.z, radius, range, level: 0, top: mesh.position.y + radius * 1.3 });
     this.group.add(mesh);
+  }
+
+  /** Derrière une colline ? Jamais pour ce qui est assez proche pour porter une ombre visible. */
+  private hidden(eye: THREE.Vector3, x: number, z: number, top: number, radius: number, near: number): boolean {
+    return Math.hypot(x - eye.x, z - eye.z) > near + radius && hiddenByRelief((a, b) => this.ground.at(a, b), eye, x, z, top, radius);
   }
 
   /** Suit le joueur. `budget` : zones semées au plus pendant cette image. */
   update(eye: THREE.Vector3, budget = 1): void {
     // Rien de neuf tant qu'on n'a pas bougé d'un pas, sauf s'il reste des zones à semer.
-    const moved = Math.hypot(eye.x - this.last.x, eye.z - this.last.z) > 1;
+    const moved = Math.hypot(eye.x - this.last.x, eye.z - this.last.z) + Math.abs(eye.y - this.last.y) > 1;
     if (moved) {
       this.last.copy(eye);
-      for (const s of this.staged) this.stage(s, eye);
+      for (const s of this.staged) {
+        this.stage(s, eye);
+        s.mesh.visible = !this.hidden(eye, s.x, s.z, s.top, s.radius, 40);
+      }
     }
     let waiting: Patch[] | null = null;
     for (const p of this.patches) {
@@ -333,7 +384,7 @@ export class Zones {
         continue;
       }
       if (!p.mesh || !moved) continue;
-      p.mesh.visible = d < p.crop.range;
+      p.mesh.visible = d < p.crop.range && !this.hidden(eye, p.x, p.z, p.top, CELL * 0.71, 18);
       p.mesh.castShadow = p.crop.shadow && d < 20;
       // Même courbe que le shader : les touffes effacées ne coûtent plus rien.
       const share = 1 - ease(0.16, 1, d / p.crop.range);
@@ -400,6 +451,7 @@ export class Zones {
     g.instanceCount = 0;
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(p.x, (low + high) / 2, p.z), Math.hypot(CELL * 0.71, (high - low) / 2) + 1.2);
     p.total = n;
+    p.top = high + 1.2;
     p.mesh = new THREE.Mesh(g, p.crop.material);
     p.mesh.receiveShadow = true;
     p.mesh.layers.set(DETAIL);

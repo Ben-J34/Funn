@@ -24,6 +24,8 @@ MATTERS = {
     'lin': ('rough_linen', 0.0),
     'chaume': ('thatch_roof_angled', 0.6),
     'torchis': ('brown_mud_dry', 0.6),
+    'falaise': ('rock_face_03', 0.55),
+    'humus': ('forest_leaves_03', 0.85),
 }
 
 
@@ -60,7 +62,7 @@ def matter(name):
     lo, hi = np.percentile(height, (1, 99))
     height = np.clip((height - lo) / max(hi - lo, 1e-3), 0, 1)
     save(color, f'{name}.c', 78)
-    if name != 'herbe':
+    if name not in ('herbe', 'humus'):
         save(np.dstack([normal[..., 0], normal[..., 1], height]), f'{name}.d', 82)
 
 

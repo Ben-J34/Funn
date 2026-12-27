@@ -8,6 +8,7 @@ import { DETAIL } from '../core/renderer';
 import { drape, gain, rockMaterial, sway, woodMaterial } from './materials';
 import { rockGeometry } from './rocks';
 import { heightAt, shoreZ } from './terrain';
+import type { Trunk } from './forest';
 import { TREES } from './plants';
 import { WRECK, deckAt } from './wreck';
 import { scanMaterial, type Model, type Models } from './models';
@@ -278,7 +279,7 @@ export class Items {
   private readonly rocks: MeshBVH;
   private readonly fetched: { object: THREE.Object3D; from: THREE.Vector3; t: number }[] = [];
 
-  constructor(tex: Textures, models: Models, rockCollider: THREE.Mesh) {
+  constructor(tex: Textures, models: Models, rockCollider: THREE.Mesh, private readonly trunks: readonly Trunk[]) {
     this.looks = buildLooks(tex, models);
     this.rocks = new MeshBVH(rockCollider.geometry.clone());
     this.scatter();
@@ -526,7 +527,7 @@ export class Items {
         const [x, z] = spot();
         const ground = heightAt(x, z);
         const buried = this.groundAt(x, z) > ground + 0.05;
-        if (ground < 0.12 || buried || this.pickups.some((p) => Math.hypot(p.home.x - x, p.home.z - z) < 1.1)) continue;
+        if (ground < 0.12 || buried || this.trunks.some((t) => Math.hypot(t.x - x, t.z - z) < t.radius + 0.12) || this.pickups.some((p) => Math.hypot(p.home.x - x, p.home.z - z) < 1.1)) continue;
         this.drop(BASES[id], x, z, true);
         i++;
       }
@@ -553,6 +554,17 @@ export class Items {
     fill('algue', 9, beach(2, 5));
     // Les lianes poussent au pied des arbres.
     fill('liane', 13, byTree(0.7, 3));
+    // Et sous la jungle, où l'on trouve de quoi bâtir sans redescendre à la plage.
+    const wild = this.trunks.filter((t) => t.species !== 'pin' && t.species !== 'palmier');
+    const deep = (near: number, far: number) => (): [number, number] => {
+      const t = wild[Math.floor(rand() * wild.length)], a = rand() * 6.28, d = near + rand() * (far - near);
+      return [t.x + Math.cos(a) * d, t.z + Math.sin(a) * d];
+    };
+    if (!wild.length) return;
+    fill('liane', 14, deep(0.6, 2));
+    fill('bois', 12, deep(0.7, 3));
+    fill('fougere', 12, deep(0.6, 3));
+    fill('baies', 12, deep(1, 3.5));
   }
 
   /** Ce que l'épave a lâché, retenu contre la coque par le ressac. */

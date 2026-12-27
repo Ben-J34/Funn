@@ -21,10 +21,11 @@ import { FALL, type Animal, type Animals } from './world/animals';
 import type { Camp, Structure } from './world/camp';
 import type { Effects } from './world/effects';
 import { ROD, type Items, type Pickup } from './world/items';
-import { TREES, settleTrees, shakeTree, treeAt } from './world/plants';
+import type { Forest, Trunk } from './world/forest';
+import { settleTrees } from './world/plants';
 import type { Raft } from './world/raft';
 import type { Tackle } from './world/tackle';
-import { heightAt, slopeAt } from './world/terrain';
+import { heightAt, jungle, slopeAt } from './world/terrain';
 import { LADDER, SPOTS, WRECK, deckAt, type SpotId } from './world/wreck';
 import { walker } from './world/zones';
 
@@ -32,8 +33,13 @@ const SAVE_KEY = 'funn.bag';
 const STATE_KEY = 'funn.state';
 /** Aptitude minimale pour qu'un geste soit proposé. */
 const ABLE = 0.25;
-/** Bois qu'un arbre peut donner avant de se reposer. */
-const TREE_WOOD = 5;
+/** Bois qu'un arbre peut donner avant de se reposer, et ce qui tombe avec. */
+const TREE_GIFT: Record<Trunk['species'], { wood: number; extra: BaseId }> = {
+  pin: { wood: 5, extra: 'resine' },
+  geant: { wood: 6, extra: 'liane' },
+  arborescente: { wood: 2, extra: 'fougere' },
+  palmier: { wood: 3, extra: 'fougere' },
+};
 const FIRE_REACH = 3.6;
 const HEARTH = 3;
 const TORCH_SECONDS = 240;
@@ -60,6 +66,7 @@ interface World {
   raft: Raft;
   animals: Animals;
   camp: Camp;
+  forest: Forest;
   tackle: Tackle;
   camera: THREE.PerspectiveCamera;
   spawn: THREE.Vector3;
@@ -97,6 +104,15 @@ function label(button: HTMLButtonElement, key: string, text: string): void {
   button.dataset.text = text;
   button.innerHTML = `<kbd>${key}</kbd> `;
   button.append(text);
+}
+
+/** Où se trouvent les ouvrages sauvegardés : aucun arbre n'y pousse. Lu avant même que l'île soit dressée. */
+export function builtPlaces(): { x: number; z: number }[] {
+  try {
+    return (JSON.parse(read(STATE_KEY) ?? 'null')?.camp ?? []).filter((s: { x: unknown; z: unknown }) => Number.isFinite(s?.x) && Number.isFinite(s?.z));
+  } catch {
+    return [];
+  }
 }
 
 /** Relie le joueur, le sac, l'atelier et le monde. */
@@ -221,6 +237,7 @@ export class Game {
     });
     // Un clic dans la scène reprend la souris ; pendant l'atelier, il ne doit rien capturer.
     this.player.setActive(false);
+    this.animals.onFlush = (at) => this.started && this.sound.flush(1 - Math.min(0.7, at.distanceTo(this.eye) / 30));
   }
 
   start(): void {
@@ -353,13 +370,15 @@ export class Game {
     };
     const fire = this.effects.fireNear(p, 14), at = fire?.mesh.position;
     sound.update({
-      sea: 1 / (1 + Math.max(0, h - 0.6) * 0.3),
+      // Le feuillage étouffe le ressac.
+      sea: (1 - 0.45 * jungle(p.x, p.z, h)) / (1 + Math.max(0, h - 0.6) * 0.3),
       seaPan: side(p.x, p.z),
       wind: 0.35 + Math.min(0.35, Math.max(0, h) * 0.03) + 0.6 * climate.clouds,
       rain: climate.rain * (this.sheltered ? 0.6 : 1),
       fire: at ? 1 / (1 + (Math.hypot(at.x - p.x, at.z - p.z) / 2.2) ** 2) : 0,
       firePan: at ? side(at.x - p.x, at.z - p.z) : 0,
       night: climate.night,
+      jungle: jungle(p.x, p.z, h),
     });
   }
 
@@ -646,7 +665,7 @@ export class Game {
     };
     const bite = (m: Matter) => Math.max(usesOf(m).trancher, usesOf(m).frapper * 0.6);
     if (this.animals.within(this.eye, this.forward, 2.6)) return best((m) => bite(m) * (m.plan === 'lance' ? 2 : 1));
-    if (treeAt(this.eye, this.forward) >= 0) return best((m) => bite(m) * (m.plan === 'hache' ? 2 : 1));
+    if (this.world.forest.at(this.eye, this.forward) >= 0) return best((m) => bite(m) * (m.plan === 'hache' ? 2 : 1));
     const home = this.camp.shelterNear(this.eye.x, this.eye.z, 2.8);
     const fit = home && best((m) => (placeFor(home.matter, home.parts ?? [], m) ? 1 : 0));
     if (fit) return fit;
@@ -696,7 +715,7 @@ export class Game {
         return { label: 'Nourrir le feu', motion: 'poser', run: () => this.spend(m) && this.effects.feed(fire, burnTime(m) * this.shielded(fire.mesh.position.x, fire.mesh.position.z)) };
       }
     }
-    const tree = treeAt(this.eye, this.forward);
+    const tree = this.world.forest.at(this.eye, this.forward);
     if (tree >= 0 && bite > ABLE) return { label: 'Entailler l’arbre', motion: 'frapper', run: () => this.chop(tree, m.plan === 'hache' ? bite * 1.8 : bite) };
 
     if (ashore) {
@@ -782,7 +801,7 @@ export class Game {
       const px = x + i * 0.75, pz = z + j * 0.75;
       if (this.items.groundAt(px, pz, 2.5) > heightAt(px, pz) + 0.35) return false;
     }
-    return !TREES.some((t) => Math.hypot(t.x - x, t.z - z) < 1.9);
+    return !this.world.forest.near(x, z, 1.6);
   }
 
   private build(m: Matter): void {
@@ -816,6 +835,10 @@ export class Game {
     const { x, z } = a.object.position;
     this.items.drop(BASES.chair, x, z);
     if (a.species === 'crabe') return;
+    if (a.species === 'rale') {
+      this.items.drop(BASES.os, x + 0.25, z - 0.2);
+      return;
+    }
     if (!this.bag.list().some((s) => usesOf(s.matter).trancher >= 0.4)) {
       return this.toast('Sans lame, tu ne sauves qu’un peu de chair.');
     }
@@ -877,12 +900,13 @@ export class Game {
   }
 
   private chop(tree: number, bite: number): void {
-    const w = this.work.get(tree) ?? { done: 0, left: TREE_WOOD };
+    const t = this.world.forest.trunks[tree], gift = TREE_GIFT[t.species];
+    const w = this.work.get(tree) ?? { done: 0, left: gift.wood };
     this.work.set(tree, w);
     if (w.left === 0) return this.toast('Cet arbre n’a plus rien à céder.');
     this.sound.play('entailler');
-    shakeTree(tree);
-    const t = TREES[tree], cut = new THREE.Vector3(t.x, this.eye.y - 0.35, t.z), toward = this.eye.clone().sub(cut).setY(0).normalize();
+    this.world.forest.shake(tree);
+    const cut = new THREE.Vector3(t.x, this.eye.y - 0.35, t.z), toward = this.eye.clone().sub(cut).setY(0).normalize();
     this.effects.particles.burst('copeau', cut.addScaledVector(toward, 0.28), 11, toward);
     w.done += bite * 0.6;
     if (w.done < 1) return;
@@ -890,8 +914,8 @@ export class Game {
     w.left--;
     const [x, z] = this.ahead(1.1, (w.left % 2 ? 1 : -1) * 0.9);
     // La branche tombe du houppier.
-    this.items.drop(BASES.bois, x, z, false, false, new THREE.Vector3(t.x, heightAt(t.x, t.z) + 3.4, t.z));
-    if (w.left % 2) this.items.drop(BASES.resine, x + 0.4, z + 0.3, false, false, cut);
+    this.items.drop(BASES.bois, x, z, false, false, new THREE.Vector3(t.x, t.y + 3.4, t.z));
+    if (w.left % 2) this.items.drop(BASES[gift.extra], x + 0.4, z + 0.3, false, false, cut);
   }
 
   private eat(m: Matter, nourishment: number): void {
