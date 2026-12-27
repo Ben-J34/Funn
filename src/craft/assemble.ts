@@ -111,7 +111,7 @@ export function cook(m: Matter): Matter | null {
   if (m.cooked || m.plan || uses.nourrir < 0.4 || m.props.vivant < 0.5) return null;
   const { props } = m;
   return {
-    ...m, key: `cuit(${m.key})`, name: m.name.replace(/ crue$/, '') + (/es$/.test(m.name) ? ' cuites' : ' cuite'), cooked: true,
+    ...m, key: `cuit(${m.key})`, name: m.name.replace(/ crue$/, '') + (m.masculine ? ' cuit' : /es$/.test(m.name) ? ' cuites' : ' cuite'), cooked: true,
     props: { ...props, vivant: props.vivant * 0.4, instabilite: props.instabilite * 0.15 },
     uses: { ...uses, nourrir: clamp01(uses.nourrir * 1.9), eclairer: 0 },
   };

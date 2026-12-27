@@ -5,7 +5,7 @@
 export type Ground = 'sable' | 'roche' | 'herbe' | 'eau' | 'bois';
 export type Cue =
   | 'prendre' | 'assembler' | 'entailler' | 'frapper' | 'lancer' | 'manger' | 'batir' | 'allumer' | 'cuire'
-  | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau';
+  | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'fouiller';
 
 export interface Ambience {
   /** Proximité de la mer, 0 à 1, et côté où elle se trouve (-1 gauche, 1 droite). */
@@ -217,6 +217,19 @@ export class Sound {
         break;
       case 'croissance':
         for (let i = 0; i < 7; i++) b({ type: 'bandpass', freq: 400 + Math.random() * 900, q: 4, dur: 0.09, gain: 0.3, at: i * 0.09 });
+        break;
+      case 'plouf':
+        b({ type: 'bandpass', freq: 500, to: 1300, q: 1, dur: 0.22, gain: 0.35, attack: 0.02 });
+        n({ freq: 260, to: 520, dur: 0.09, gain: 0.12, at: 0.03 });
+        break;
+      case 'fremit':
+        n({ freq: 420, to: 640, dur: 0.06, gain: 0.07 });
+        b({ type: 'bandpass', freq: 1500, q: 1.5, dur: 0.06, gain: 0.05 });
+        break;
+      case 'fouiller':
+        n({ wave: 'sawtooth', freq: 95, to: 130, dur: 0.45, gain: 0.05, attack: 0.15 });
+        b({ type: 'bandpass', freq: 600, to: 900, q: 3, dur: 0.4, gain: 0.12, attack: 0.1 });
+        b({ type: 'lowpass', freq: 420, dur: 0.12, gain: 0.35, at: 0.5 });
         break;
       case 'eau':
         b({ type: 'lowpass', freq: 300, to: 1600, dur: 0.6, gain: 0.7, attack: 0.04 });

@@ -19,6 +19,8 @@ export class Player {
   /** Pont sous les pieds (radeau) : tant qu'il est là, la marche est suspendue. */
   private deck: THREE.Object3D | null = null;
   canRun = true;
+  /** Debout sur l'épave : la mer est dessous, plus autour. */
+  private perch: ((x: number, z: number) => number | null) | null = null;
 
   constructor(private readonly camera: THREE.PerspectiveCamera, private readonly touch: boolean) {}
 
@@ -84,15 +86,29 @@ export class Player {
   }
 
   board(deck: THREE.Object3D): void {
+    this.perch = null;
     this.deck = deck;
   }
 
   /** Repose le joueur au sol, à l'endroit donné. */
   land(x: number, z: number): void {
-    this.deck = null;
+    this.deck = this.perch = null;
     const at = new THREE.Vector3(x, heightAt(x, z) + this.body.getCapsuleGroundHeight() + 0.15, z);
     this.body.reset(at);
     this.safe.copy(at);
+  }
+
+  /** Monte sur un plancher hors de l'eau, décrit par sa hauteur en tout point (null hors du bord). */
+  climb(at: THREE.Vector3, floor: (x: number, z: number) => number | null): void {
+    this.deck = null;
+    this.perch = floor;
+    const p = new THREE.Vector3(at.x, at.y + this.body.getCapsuleGroundHeight() + 0.15, at.z);
+    this.body.reset(p);
+    this.safe.copy(p);
+  }
+
+  get perched(): boolean {
+    return this.perch !== null;
   }
 
   get running(): boolean {
@@ -125,13 +141,20 @@ export class Player {
       return;
     }
     const p = this.position;
-    const depth = Math.max(0, -heightAt(p.x, p.z));
+    const depth = this.perch ? 0 : Math.max(0, -heightAt(p.x, p.z));
     const drag = 1 - 0.6 * Math.min(1, depth / MAX_DEPTH);
     this.body.setPlayerSpeed((WALK * drag) / SCALE);
     this.body.setPlayerRunSpeed(((this.canRun ? RUN : WALK) * drag) / SCALE);
     void this.body.update(dt);
 
     const after = this.position;
+    if (this.perch) {
+      // Passé par-dessus bord, ou à travers une planche : on se rattrape là où l'on tenait.
+      const floor = this.perch(after.x, after.z);
+      if (floor === null || after.y < floor) this.body.reset(this.safe);
+      else if (after.y < floor + this.body.getCapsuleGroundHeight() + 0.4) this.safe.copy(after).setY(after.y + 0.05);
+      return;
+    }
     if (-heightAt(after.x, after.z) > MAX_DEPTH) this.body.reset(this.safe);
     else this.safe.copy(after);
   }

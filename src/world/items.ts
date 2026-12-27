@@ -8,7 +8,7 @@ import { rockMaterial, sway, woodMaterial } from './materials';
 import { rockGeometry } from './rocks';
 import { heightAt, shoreZ } from './terrain';
 import { TREES } from './plants';
-import { WRECK } from './wreck';
+import { WRECK, deckAt } from './wreck';
 import type { Textures } from './textures';
 import type { N } from './tsl';
 
@@ -142,7 +142,37 @@ function buildLooks(tex: Textures): Record<BaseId, Look> {
     ...[[-0.175, 0.012], [-0.175, -0.012], [0.175, 0.013], [0.175, -0.013]].map(([x, z]) => new THREE.SphereGeometry(0.02, 9, 7).translate(x, 0.031, z)),
   ]);
 
+  // Poisson : un fuseau aplati, une queue et des nageoires fines.
+  const fish = (long: number, tall: number) => {
+    const body = new THREE.SphereGeometry(1, 16, 12), p = body.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), slim = x < 0 ? 1 - 0.78 * (-x) ** 1.5 : 1 - 0.25 * x * x;
+      p.setXYZ(i, x * long, p.getY(i) * tall * slim + 0.045, p.getZ(i) * 0.026 * slim);
+    }
+    body.computeVertexNormals();
+    const fin = (pts: [number, number][]) => {
+      const shape = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y + 0.045)));
+      return new THREE.ShapeGeometry(shape).toNonIndexed();
+    };
+    const all = [body.toNonIndexed(), fin([[-long * 0.9, 0], [-long * 1.4, tall * 1.25], [-long * 1.2, 0], [-long * 1.4, -tall * 1.25]]), fin([[-long * 0.35, tall * 0.7], [-long * 0.2, tall * 1.6], [long * 0.35, tall * 0.8]]), fin([[0, -tall * 0.75], [-long * 0.25, -tall * 1.45], [-long * 0.3, -tall * 0.65]])];
+    return uvs(mergeGeometries(all), 9).rotateX(1.35);
+  };
+  const scales = plain([0.12, 0.16, 0.18], [0.5, 0.53, 0.52], 0.28, 2.2);
+  scales.metalness = 0.25;
+  const abyss = new THREE.MeshStandardNodeMaterial({ roughness: 0.3, side: THREE.DoubleSide, color: 0x0c1418 });
+  const spots: N = smoothstep(0.56, 0.66, (texture(tex.noise, uv().mul(1.3)) as N).g);
+  abyss.emissiveNode = vec3(0.1, 0.8, 0.62).mul(spots.mul(1.3).add(0.05));
+  const nails = mergeGeometries([0, 1, 2, 3, 4].flatMap((i) => {
+    const turn = i * 1.3, x = (i - 2) * 0.035;
+    return [new THREE.CylinderGeometry(0.004, 0.0075, 0.15, 5), new THREE.CylinderGeometry(0.016, 0.014, 0.01, 6).translate(0, -0.078, 0)].map((g) => g.rotateZ(Math.PI / 2).rotateY(turn).translate(x, 0.015 + (i % 2) * 0.012, (i % 3) * 0.02 - 0.02));
+  }));
+  const iron = plain([0.05, 0.042, 0.038], [0.2, 0.1, 0.055], 0.7, 6);
+  iron.metalness = 0.55;
+
   return {
+    poisson: { geo: fish(0.15, 0.042), mat: scales },
+    lanterne: { geo: fish(0.11, 0.055), mat: abyss },
+    fer: { geo: nails, mat: iron },
     silex: { geo: uvs(flint), mat: flintMat },
     fougere: { geo: mergeGeometries(fronds), mat: plain([0.16, 0.09, 0.035], [0.32, 0.22, 0.09], 0.9) },
     resine: { geo: rounds([[0, 0.03, 0, 0.045], [0.05, 0.02, 0.02, 0.03], [-0.045, 0.018, -0.02, 0.026], [0.01, 0.055, 0.01, 0.028]], 0.8), mat: amber },
@@ -171,6 +201,15 @@ const POLE = new THREE.CylinderGeometry(0.02, 0.025, 1, 9, 14).rotateZ(-Math.PI 
   }
   POLE.computeVertexNormals();
 }
+
+/** Longueur d'une canne : le fil part de son extrémité. */
+export const ROD = 1.9;
+
+/** Pointe recourbée et son ardillon. */
+const HOOK = mergeGeometries([
+  tube([[0.1, 0.03, 0], [0, 0.03, 0.005], [-0.07, 0.03, -0.01], [-0.095, 0.03, -0.045], [-0.06, 0.03, -0.075], [-0.015, 0.03, -0.07]], 0.009, 22, 6),
+  new THREE.ConeGeometry(0.012, 0.035, 6).rotateZ(-Math.PI / 2).translate(0, 0.03, -0.069),
+]);
 
 export class Items {
   readonly group = new THREE.Group();
@@ -203,7 +242,7 @@ export class Items {
       return group;
     }
     if (matter.plan && this.shape(matter, add)) return group;
-    for (const id of ['silex', 'os', 'argile', 'resine', 'fougere', 'peau', 'chair', 'baies'] as BaseId[]) {
+    for (const id of ['silex', 'os', 'argile', 'resine', 'fougere', 'peau', 'chair', 'poisson', 'lanterne', 'fer', 'baies'] as BaseId[]) {
       for (let i = 0; i < count(id); i++) {
         const m = add(id);
         m.position.set((rand() - 0.5) * 0.4, 0.02 + rand() * 0.06, (rand() - 0.5) * 0.2);
@@ -266,7 +305,7 @@ export class Items {
       w.position.set(x + 0.04, 0.045, 0);
     };
     const head = (x: number, sx: number, sy: number, sz: number) => {
-      const h = add(pick('silex', 'cuivre', 'pierre'));
+      const h = add(pick('silex', 'cuivre', 'pierre', 'fer'));
       h.scale.set(sx, sy, sz);
       h.position.set(x, 0.01, 0);
       return h;
@@ -302,6 +341,20 @@ export class Items {
         wrap(0.9, 0.17);
         wrap(-0.03, 0.17);
         return true;
+      case 'hamecon': {
+        const h = add(pick('os', 'bois'));
+        h.geometry = HOOK;
+        return true;
+      }
+      case 'canne': {
+        const rod = shaft(ROD);
+        rod.scale.y *= 0.55;
+        rod.scale.z *= 0.55;
+        rod.position.y = 0.014;
+        wrap(-ROD / 2 + 0.1, 0.17);
+        wrap(ROD / 2 - 0.05, 0.1);
+        return true;
+      }
       case 'torche': {
         shaft(0.7);
         const r = add('resine');
@@ -343,8 +396,10 @@ export class Items {
     return p;
   }
 
-  /** Sol ou dessus de rocher ; `above` : hauteur d'où l'on sonde. */
+  /** Sol, dessus de rocher ou pont de l'épave ; `above` : hauteur d'où l'on sonde. */
   groundAt(x: number, z: number, above = 1.6): number {
+    const deck = deckAt(x, z);
+    if (deck !== null) return deck;
     const ground = heightAt(x, z);
     const hit = this.rocks.raycastFirst(new THREE.Ray(new THREE.Vector3(x, ground + above, z), new THREE.Vector3(0, -1, 0)), THREE.DoubleSide);
     return hit ? Math.max(ground, hit.point.y) : ground;
@@ -390,7 +445,7 @@ export class Items {
   private flotsam(): void {
     const ids: BaseId[] = ['toile', 'cuivre', 'toile', 'cuivre', 'bois'];
     for (let i = 0; i < 15; i++) {
-      const a = (i / 15) * Math.PI * 2, side = Math.cos(a) * 8.3, along = Math.sin(a) * 20;
+      const a = (i / 15) * Math.PI * 2, side = Math.cos(a) * 7.7 - 1.7, along = Math.sin(a) * 20;
       const c = Math.cos(WRECK.yaw), s = Math.sin(WRECK.yaw);
       const p = this.drop(BASES[ids[i % ids.length]], WRECK.x + side * c + along * s, WRECK.z - side * s + along * c, true);
       p.afloat = true;

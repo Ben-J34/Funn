@@ -16,13 +16,12 @@ function* mixes(max: number): Generator<Matter[]> {
 
 describe('assemblage', () => {
   it('reste borné et déterministe pour tous les mélanges de 2 à 4 matières', () => {
+    // Des dizaines de milliers de mélanges : on compare d'abord, `expect` ne sert qu'à signaler l'écart.
     for (const parts of mixes(4)) {
       const r = assemble(parts);
-      for (const k of PROPERTIES) {
-        expect(r.item.props[k]).toBeGreaterThanOrEqual(0);
-        expect(r.item.props[k]).toBeLessThanOrEqual(1);
-      }
-      expect(assemble(parts)).toEqual(r);
+      const bounded = PROPERTIES.every((k) => r.item.props[k] >= 0 && r.item.props[k] <= 1);
+      if (!bounded) expect.fail(`hors bornes : ${r.item.key}`);
+      if (JSON.stringify(assemble(parts)) !== JSON.stringify(r)) expect.fail(`changeant : ${r.item.key}`);
     }
   });
 

@@ -14,7 +14,7 @@ export const PROPERTY_LABELS: Record<Property, string> = {
 };
 
 export type BaseId = 'pierre' | 'bois' | 'liane' | 'algue' | 'silex' | 'fougere' | 'resine' | 'argile' | 'baies'
-  | 'chair' | 'peau' | 'os' | 'toile' | 'cuivre';
+  | 'chair' | 'peau' | 'os' | 'toile' | 'cuivre' | 'fer' | 'poisson' | 'lanterne';
 
 export interface Matter {
   /** Identité d'empilement : deux matières de même clé sont interchangeables. */
@@ -30,6 +30,8 @@ export interface Matter {
   /** Plan reconnu à la fabrication (voir plans.ts). */
   plan?: PlanId;
   cooked?: boolean;
+  /** Accord du nom, pour « cuit » ou « cuite ». */
+  masculine?: boolean;
 }
 
 export const USES = ['frapper', 'trancher', 'lier', 'bruler', 'eclairer', 'nourrir'] as const;
@@ -77,12 +79,22 @@ export const BASES: Record<BaseId, Matter> = {
   os: base('os', 'Os', 0.3, {
     durete: 0.62, inflammabilite: 0.06, souplesse: 0.08, vivant: 0.08, instabilite: 0.05,
   }),
-  // Ces deux-là ne se trouvent qu'à l'épave.
+  // La pêche. Le second ne monte que la nuit, au large.
+  poisson: { ...base('poisson', 'Poisson', 0.5, {
+    durete: 0.14, inflammabilite: 0.08, souplesse: 0.5, vivant: 0.54, instabilite: 0.14,
+  }), masculine: true },
+  lanterne: { ...base('lanterne', 'Poisson-lanterne', 0.4, {
+    durete: 0.1, inflammabilite: 0.1, souplesse: 0.52, vivant: 0.76, instabilite: 0.74,
+  }), masculine: true },
+  // Ces trois-là ne se trouvent qu'à l'épave.
   toile: base('toile', 'Toile à voile', 0.4, {
     durete: 0.08, inflammabilite: 0.85, souplesse: 0.88, vivant: 0, instabilite: 0.03,
   }),
   cuivre: base('cuivre', 'Cuivre', 0.8, {
     durete: 0.7, inflammabilite: 0, souplesse: 0.42, vivant: 0, instabilite: 0.36,
+  }),
+  fer: base('fer', 'Clous de forge', 0.4, {
+    durete: 0.95, inflammabilite: 0, souplesse: 0.12, vivant: 0, instabilite: 0.05,
   }),
 };
 

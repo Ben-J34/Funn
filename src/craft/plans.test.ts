@@ -5,10 +5,11 @@ import { BASES, type Matter } from './matter';
 import { BRANCHES, PLANS, insight, type DiscoveryId } from './plans';
 import { fitsRaft, raftState } from './raft';
 
-const { pierre, silex, bois, os, liane, fougere, peau, toile, resine, argile, algue, chair, cuivre, baies } = BASES;
+const { pierre, silex, bois, os, liane, fougere, peau, toile, resine, argile, algue, chair, cuivre, baies, fer, poisson, lanterne } = BASES;
 const make = (...p: Matter[]) => assemble(p);
 const eclat = make(pierre, silex).item;
 const corde = make(liane, liane).item;
+const hamecon = make(eclat, os).item;
 
 it('mène des matières brutes à la lance et au radeau, étape par étape', () => {
   const cases: [string, Matter[]][] = [
@@ -16,7 +17,8 @@ it('mène des matières brutes à la lance et au radeau, étape par étape', () 
     ['hache', [eclat, bois, liane]], ['hache', [corde, os, eclat]], ['masse', [pierre, bois, corde]],
     ['lance', [bois, bois, eclat, corde]], ['torche', [bois, resine]], ['foyer', [pierre, pierre, argile]],
     ['abri', [fougere, bois, bois, liane]], ['manteau', [peau, peau, liane]], ['flotteur', [bois, bois, bois, corde]],
-    ['voile', [toile, toile, bois, corde]],
+    ['voile', [toile, toile, bois, corde]], ['hamecon', [eclat, os]], ['hamecon', [bois, eclat]], ['eclat', [fer, pierre]],
+    ['canne', [hamecon, bois, liane]], ['canne', [corde, make(eclat, bois).item, os]],
   ];
   for (const [id, parts] of cases) {
     const r = make(...parts);
@@ -45,6 +47,14 @@ it('cuit ce qui se mange, et apaise l’instable', () => {
   expect(cook(algue)!.props.instabilite).toBeLessThan(0.2);
   expect(cook(cook(baies)!)).toBeNull();
   expect(cook(pierre)).toBeNull();
+  expect(cook(poisson)!.name).toBe('Poisson cuit');
+  expect(cook(lanterne)!.props.instabilite).toBeLessThan(0.2);
+});
+
+it('dit vrai dans les pages du journal', () => {
+  // « Liées au cuivre, elles ont chanté » ; « ceux qui en ont mangé marchent plus légers » (seuil de Game.eat).
+  expect(make(cuivre, algue).effect?.kind).toBe('resonance');
+  expect(algue.props.instabilite * algue.props.vivant).toBeGreaterThan(0.4);
 });
 
 it('ouvre l’arbre de proche en proche, sans impasse', () => {

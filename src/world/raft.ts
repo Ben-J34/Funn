@@ -8,8 +8,8 @@ import { WRECK } from './wreck';
 /** Tirant d'eau minimal, et distance au centre de l'île où le courant ramène le radeau. */
 const MIN_DEPTH = 0.35;
 const FAR = 165;
-/** Demi-axes de la coque échouée, dans son repère. */
-export const HULL = { side: 6.8, length: 18 };
+/** Demi-axes de la coque échouée, dans son repère ; `lean` : décalage dû à son inclinaison. */
+export const HULL = { side: 6.2, length: 18, lean: -1.7 };
 
 export class Raft {
   readonly group = new THREE.Group();
@@ -123,6 +123,6 @@ export class Raft {
   private blocked(x: number, z: number): boolean {
     if (this.items.groundAt(x, z, 5) > -MIN_DEPTH) return true;
     const dx = x - WRECK.x, dz = z - WRECK.z, c = Math.cos(WRECK.yaw), s = Math.sin(WRECK.yaw);
-    return ((dx * c - dz * s) / HULL.side) ** 2 + ((dx * s + dz * c) / HULL.length) ** 2 < 1;
+    return ((dx * c - dz * s - HULL.lean) / HULL.side) ** 2 + ((dx * s + dz * c) / HULL.length) ** 2 < 1;
   }
 }

@@ -17,6 +17,7 @@ import { Camp } from './world/camp';
 import { Effects } from './world/effects';
 import { Items } from './world/items';
 import { Raft } from './world/raft';
+import { Tackle } from './world/tackle';
 import { createGrass, createTrees } from './world/plants';
 import { createRocks } from './world/rocks';
 import { createDebris, createWreck } from './world/wreck';
@@ -72,7 +73,8 @@ async function boot(): Promise<void> {
 
   const rocks = createRocks(q, rockMaterial(tex));
   const debris = createDebris(woodMaterial(tex, 0x5b4c3e, 0.4));
-  scene.add(rocks.group, debris, createGrass(q), createWreck(woodMaterial(tex, 0x2c2622, 0.6)));
+  const wreck = createWreck(woodMaterial(tex, 0x2c2622, 0.6));
+  scene.add(rocks.group, debris, createGrass(q), wreck.group);
   const trees = await createTrees(q);
   scene.add(trees.group);
 
@@ -82,7 +84,7 @@ async function boot(): Promise<void> {
   const spawnZ = shoreZ(0) - 9;
   const spawn = new THREE.Vector3(0, heightAt(0, spawnZ) + 1.7, spawnZ);
   const player = new Player(camera, isTouch);
-  await player.init(scene, canvas, [terrain, rocks.collider, debris, ...trees.collider], spawn, -0.25);
+  await player.init(scene, canvas, [terrain, rocks.collider, debris, wreck.collider, ...trees.collider], spawn, -0.25);
   if (isTouch) bindTouch(player.body);
 
   const items = new Items(tex, rocks.collider);
@@ -92,8 +94,9 @@ async function boot(): Promise<void> {
   // La caméra porte l'objet tenu : elle doit appartenir à la scène.
   const animals = new Animals(items);
   const camp = new Camp(items);
-  scene.add(raft.group, animals.group, camp.group);
-  const game = new Game({ player, items, effects, raft, animals, camp, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
+  const tackle = new Tackle(items);
+  scene.add(raft.group, animals.group, camp.group, tackle.group);
+  const game = new Game({ player, items, effects, raft, animals, camp, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
 
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
@@ -135,7 +138,7 @@ async function boot(): Promise<void> {
     hud.tick();
   });
 
-  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, game, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
+  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
 
   start.disabled = false;
   start.textContent = 'Commencer';
