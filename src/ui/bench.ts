@@ -88,6 +88,8 @@ export class Bench {
   private sort: Property | null = null;
   /** Question en attente avant un mélange sans nom ; tout autre toucher l'efface. */
   private doubt = false;
+  /** Catégories et trouvailles dépliées dans le carnet. */
+  private unfolded: Set<string> | null = null;
   /** Combien de fois on a réfléchi à chaque pressentiment. */
   private readonly pondered = new Map<DiscoveryId, number>();
   /** Arrivés depuis la dernière ouverture. */
@@ -213,7 +215,7 @@ export class Bench {
     const felt = new Set(BRANCHES.flatMap((b) => b.items).map((d) => d.id).filter((id) => insight(id, this.known) === 'pressenti'));
     const started = !right && begins(this.parts, felt, usesOf);
     this.doubt = false;
-    const line = el('p', this.parts.length < 2 ? 'Choisis au moins deux pièces. La première, le cœur, compte davantage.' : right ? 'Les pièces s’accordent.' : started && mood === 'calme' ? 'Un début d’idée. Il manque encore quelque chose.' : OMENS[mood], mood);
+    const line = el('p', this.parts.length < 2 ? 'Deux pièces au moins. La première, le cœur, pèse plus.' : right ? 'Les pièces s’accordent.' : started && mood === 'calme' ? 'Un début d’idée. Il manque encore quelque chose.' : OMENS[mood], mood);
     line.id = 'omen';
     const build = () => {
       const result = this.actions.assemble(this.parts);
@@ -232,7 +234,7 @@ export class Bench {
         button('Essayer quand même', () => performance.now() - since > 400 && build()),
       );
       ask.append(el('p', started ? 'Il manque une pièce à cette idée. Assemblées ainsi, celles-ci seront consommées.' : 'Cela ne ressemble à aucune création du carnet. Les pièces seront consommées.'), row);
-      box.append(slots, line, ask);
+      box.append(slots, ask);
       return box;
     }
     const make = button('Assembler', () => {
@@ -242,13 +244,13 @@ export class Bench {
     });
     make.id = 'make';
     make.disabled = !canAssemble(this.parts);
-    box.append(slots, line, make);
+    box.append(slots, make, line);
     return box;
   }
 
   /** Classe les pièces selon la qualité recherchée. */
   private sorter(): HTMLElement {
-    const row = el('div', '', 'chips');
+    const row = el('div', '', 'chips sorter');
     for (const k of [null, ...(Object.keys(SORTS) as Property[])]) {
       const b = button(k ? SORTS[k] : 'Tout', () => {
         this.sort = k;
@@ -334,35 +336,56 @@ export class Bench {
     const both = Bag.of(this.bag.list());
     for (const s of this.chest?.list() ?? []) both.add(s.matter, s.count);
     const stacks = both.list();
+    const felt = (b: (typeof BRANCHES)[number]) => b.items.filter((d) => insight(d.id, this.known) === 'pressenti').length;
+    // Au premier regard, la première catégorie où il reste une idée à creuser.
+    this.unfolded ??= new Set([(BRANCHES.find(felt) ?? BRANCHES[0]).name]);
     return BRANCHES.map((branch) => {
-      const box = el('section', '', 'branch');
-      box.append(el('h3', branch.name));
+      const box = el('section', '', 'branch'), found = branch.items.filter((d) => this.known.has(d.id)).length, ideas = felt(branch);
+      const head = this.fold(branch.name, branch.name, 'fold');
+      if (ideas) head.append(el('em', ideas > 1 ? `${ideas} idées` : '1 idée'));
+      head.append(el('b', `${found}/${branch.items.length}`));
+      box.append(head);
+      if (!this.unfolded!.has(branch.name)) return box;
       for (const d of branch.items) {
         const state = insight(d.id, this.known);
+        if (state === 'inconnu') continue;
         const node = el('div', '', `node ${state}`);
-        node.append(el('strong', state === 'trouve' ? d.name : '?'));
-        node.append(el('p', state === 'trouve' ? d.note : state === 'pressenti' ? d.hint : 'Rien ne te vient encore.'));
-        if (state === 'pressenti') node.append(...this.musing(d.id, node, stacks));
-        // Ce qu'on a compris une fois, on sait le refaire.
-        const plan = state === 'trouve' && PLANS.find((p) => p.id === d.id);
-        if (plan) {
-          node.append(this.recipe(plan.roles, stacks));
-          if (plan.or) node.append(el('p', 'ou bien', 'or'), this.recipe(plan.or, stacks));
-          const parts = gather(d.id as PlanId, stacks, usesOf);
-          const again = button(parts ? 'Réunir les pièces' : 'Il manque une pièce', () => {
-            for (const p of new Set(parts)) this.actions.stow(p, parts!.filter((x) => x === p).length - this.bag.count(p.key), false);
-            this.parts = parts!;
-            this.page = 'atelier';
-            this.last = null;
-            this.render();
-          }, 'again');
-          again.disabled = !parts;
-          node.append(again);
-        }
         box.append(node);
+        if (state === 'pressenti') {
+          node.append(el('strong', '?'), el('p', d.hint), ...this.musing(d.id, node, stacks));
+          continue;
+        }
+        // Ce qui est trouvé tient sur une ligne ; on l'ouvre pour le relire ou le refaire.
+        node.append(this.fold(d.id, d.name, 'found'));
+        if (!this.unfolded!.has(d.id)) continue;
+        node.append(el('p', d.note));
+        const plan = PLANS.find((p) => p.id === d.id);
+        if (!plan) continue;
+        node.append(this.recipe(plan.roles, stacks));
+        if (plan.or) node.append(el('p', 'ou bien', 'or'), this.recipe(plan.or, stacks));
+        const parts = gather(d.id as PlanId, stacks, usesOf);
+        const again = button(parts ? 'Réunir les pièces' : 'Il manque une pièce', () => {
+          for (const p of new Set(parts)) this.actions.stow(p, parts!.filter((x) => x === p).length - this.bag.count(p.key), false);
+          this.parts = parts!;
+          this.page = 'atelier';
+          this.last = null;
+          this.render();
+        }, 'again');
+        again.disabled = !parts;
+        node.append(again);
       }
+      const dark = branch.items.length - found - ideas;
+      if (dark) box.append(el('p', dark > 1 ? `${dark} autres, encore dans l’ombre` : 'Une autre, encore dans l’ombre', 'dark'));
       return box;
     });
+  }
+
+  /** Titre qui déplie ou replie ce qui le suit. */
+  private fold(key: string, label: string, className: string): HTMLButtonElement {
+    const open = this.unfolded!, b = button('', () => this.after(() => open.delete(key) || open.add(key)), className);
+    b.append(el('span', label));
+    b.setAttribute('aria-expanded', String(open.has(key)));
+    return b;
   }
 
   /** Un pressentiment, éclairé pas à pas : à chaque réflexion, une pièce de plus, et où la chercher. */
