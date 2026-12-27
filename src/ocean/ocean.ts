@@ -180,7 +180,8 @@ export class Ocean {
       const foamLit: Node = mix(vec3(0.62, 0.66, 0.7), sunColor.mul(1.1), 0.25).mul(light);
       surface.assign(mix(surface, foamLit, foam.mul(0.9)));
 
-      const clear: Node = exp(max(column, 0).mul(-1.5));
+      // Longueur d'eau traversée par le regard, bien plus grande que la profondeur en vue rasante.
+      const clear: Node = exp(max(column, 0).div(max(V.y, 0.12)).mul(-0.85));
       const alpha: Node = max(max(float(1).sub(clear), fresnel), foam).mul(smoothstep(0, 0.05, column));
       return vec4(surface, alpha);
     })() as Node;

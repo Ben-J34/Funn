@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { isTouch, pickQuality } from './core/quality';
 import { createView } from './core/renderer';
+import { Game } from './game';
 import { Ocean } from './ocean/ocean';
 import { Player } from './player/player';
 import { bindTouch } from './player/touch';
@@ -8,6 +9,8 @@ import { Hud } from './ui/hud';
 import { SUN_COLOR, SUN_DIR, bakeEnvironment, createSky } from './world/sky';
 import { WORLD_SIZE, heightAt, shoreZ } from './world/terrain';
 import { rockMaterial, terrainMaterial, woodMaterial } from './world/materials';
+import { Effects } from './world/effects';
+import { Items } from './world/items';
 import { createGrass, createTrees } from './world/plants';
 import { createRocks } from './world/rocks';
 import { createDebris, createWreck } from './world/wreck';
@@ -66,15 +69,31 @@ async function boot(): Promise<void> {
 
   const spawnZ = shoreZ(0) - 9;
   const spawn = new THREE.Vector3(0, heightAt(0, spawnZ) + 1.7, spawnZ);
-  const player = new Player(camera);
+  const player = new Player(camera, isTouch);
   await player.init(scene, canvas, [terrain, rocks.collider, debris, ...trees.collider], spawn, -0.25);
   if (isTouch) bindTouch(player.body);
+
+  const items = new Items(tex, rocks.collider);
+  const effects = new Effects(q, tex);
+  scene.add(items.group, effects.group);
+  const game = new Game(player, items, effects, isTouch);
 
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight, false);
   });
+
+  // GPU perdu (pilote redémarré, mémoire saturée) : le sac est déjà sauvegardé, on propose de relancer.
+  renderer.onDeviceLost = (info) => {
+    console.error('Périphérique graphique perdu', info);
+    renderer.setAnimationLoop(null);
+    player.setActive(false);
+    document.getElementById('intro')!.classList.remove('gone');
+    document.getElementById('intro-text')!.textContent = 'La carte graphique a décroché. Ton sac est sauvegardé.';
+    start.textContent = 'Relancer';
+    start.onclick = () => location.reload();
+  };
 
   const eye = new THREE.Vector3();
   const clock = new THREE.Timer();
@@ -87,23 +106,26 @@ async function boot(): Promise<void> {
     // L'ombre suit le joueur par pas entiers, sinon ses bords scintillent.
     sun.target.position.set(Math.round(eye.x / 4) * 4, 0, Math.round(eye.z / 4) * 4);
     sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 110);
+    game.update(dt, clock.getElapsed(), camera);
     ocean.update(renderer, camera, eye, clock.getElapsed());
     view.render(scene, camera);
     hud.tick();
   });
 
-  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, player, camera, scene, ocean, renderer, view } });
+  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, game, items, effects, player, camera, scene, ocean, renderer, view } });
 
   start.disabled = false;
   start.textContent = 'Commencer';
   document.getElementById('keys')!.textContent = isTouch
     ? 'Pouce gauche : marcher (pousser loin pour courir). Pouce droit : regarder.'
     : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : ramasser · Tab : atelier';
-  start.addEventListener('click', () => {
+  start.onclick = () => {
     document.getElementById('intro')!.classList.add('gone');
     document.getElementById('game')!.hidden = false;
+    game.start();
+    game.toast('Fouille la plage : pierres, bois flotté, lianes au pied des arbres… et cette algue, au bord de l’eau.');
     if (!isTouch) canvas.requestPointerLock()?.catch?.(() => {});
-  });
+  };
 }
 
 boot().catch((err: unknown) => {

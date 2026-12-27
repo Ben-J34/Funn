@@ -17,7 +17,7 @@ export class Player {
   private readonly safe = new THREE.Vector3();
   private lift = 0;
 
-  constructor(private readonly camera: THREE.PerspectiveCamera) {}
+  constructor(private readonly camera: THREE.PerspectiveCamera, private readonly touch: boolean) {}
 
   async init(scene: THREE.Scene, canvas: HTMLElement, colliders: THREE.Object3D[], spawn: THREE.Vector3, yaw: number) {
     // Vue subjective : la bibliothèque exige un modèle, on lui donne un gabarit invisible.
@@ -33,6 +33,7 @@ export class Player {
       controls: new OrbitControls(this.camera, canvas),
       initPos: spawn,
       isFirstPerson: true,
+      bindLookEvents: !this.touch,
       isShowMobileControls: false, // sa détection rate l'iPad ; voir touch.ts
       mouseSensitivity: 4,
       keyMap: { toggleView: null, toggleFly: null, toggleVehicle: null },
@@ -65,7 +66,8 @@ export class Player {
   setActive(active: boolean): void {
     this.body.setInput({ moveX: 0, moveY: 0, jump: false, shift: false });
     this.body.setBindKeyboardEvents(active);
-    this.body.setBindLookEvents(active);
+    // Au tactile, ce mode réclamerait la capture de la souris et bloquerait joystick et boutons.
+    this.body.setBindLookEvents(active && !this.touch);
     if (!active && document.pointerLockElement) document.exitPointerLock();
   }
 
@@ -73,6 +75,11 @@ export class Player {
   levitate(seconds: number): void {
     this.lift = Math.max(this.lift, seconds);
     this.body.setGravity((GRAVITY * 0.22) / SCALE);
+  }
+
+  /** Souffle : projette le joueur le long de `dir`, avec un petit envol. */
+  push(dir: THREE.Vector3, force: number): void {
+    this.body.playerVelocity.add(new THREE.Vector3(dir.x * force, Math.abs(force) * 0.6, dir.z * force));
   }
 
   update(dt: number): void {
