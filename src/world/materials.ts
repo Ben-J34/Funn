@@ -74,7 +74,7 @@ export function woodMaterial(tex: Textures, tint: THREE.ColorRepresentation, wet
   const grain: N = texture(tex.noise, attribute('uv', 'vec2').yx.mul(vec2(0.25, 1))).a;
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0, side: THREE.DoubleSide });
   const c = new THREE.Color(tint);
-  m.colorNode = vec3(c.r, c.g, c.b).mul(grain.mul(1.3).add(0.35));
+  m.colorNode = vec3(c.r, c.g, c.b).mul(smoothstep(0.25, 0.75, grain).mul(1.5).add(0.3));
   m.roughnessNode = mix(float(0.9), float(0.45), wet).sub(grain.mul(0.1));
   return m;
 }

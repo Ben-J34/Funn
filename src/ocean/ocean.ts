@@ -143,7 +143,7 @@ export class Ocean {
 
       // --- Écume : crêtes qui se replient (jacobien), rouleaux, lisière.
       const column: Node = p.y.sub(seabed(tex, p.xz)).toVar();
-      const crest: Node = clamp(float(0.62).sub(J).mul(1.5), 0, 1).mul(smoothstep(0.5, 3, depth));
+      const crest: Node = clamp(float(0.74).sub(J).mul(1.6), 0, 1).mul(smoothstep(0.5, 3, depth));
       const front: Node = smoothstep(0.5, 0.12, roll.phase).mul(smoothstep(0.02, 0.1, roll.phase)).mul(smoothstep(3.6, 1.3, depth)).mul(smoothstep(0.05, 0.4, depth));
       const wash: Node = smoothstep(1.3, 0.05, depth).mul(0.42);
       const lip: Node = smoothstep(0.16, 0.03, column).mul(0.55);

@@ -7,7 +7,10 @@ import { bindTouch } from './player/touch';
 import { Hud } from './ui/hud';
 import { SUN_COLOR, SUN_DIR, bakeEnvironment, createSky } from './world/sky';
 import { WORLD_SIZE, heightAt, shoreZ } from './world/terrain';
-import { terrainMaterial } from './world/materials';
+import { rockMaterial, terrainMaterial, woodMaterial } from './world/materials';
+import { createGrass, createTrees } from './world/plants';
+import { createRocks } from './world/rocks';
+import { createDebris, createWreck } from './world/wreck';
 import { createTextures } from './world/textures';
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -52,13 +55,19 @@ async function boot(): Promise<void> {
   const terrain = buildTerrain(q.terrainSegments, terrainMaterial(tex));
   scene.add(terrain);
 
+  const rocks = createRocks(q, rockMaterial(tex));
+  const debris = createDebris(woodMaterial(tex, 0x5b4c3e, 0.4));
+  scene.add(rocks.group, debris, createGrass(q), createWreck(woodMaterial(tex, 0x2c2622, 0.6)));
+  const trees = await createTrees(q);
+  scene.add(trees.group);
+
   const ocean = new Ocean(q, view.backend === 'WebGPU', tex, sky.skyColor);
   scene.add(ocean.mesh);
 
   const spawnZ = shoreZ(0) - 9;
   const spawn = new THREE.Vector3(0, heightAt(0, spawnZ) + 1.7, spawnZ);
   const player = new Player(camera);
-  await player.init(scene, canvas, [terrain], spawn, -0.25);
+  await player.init(scene, canvas, [terrain, rocks.collider, debris, ...trees.collider], spawn, -0.25);
   if (isTouch) bindTouch(player.body);
 
   addEventListener('resize', () => {
@@ -83,7 +92,7 @@ async function boot(): Promise<void> {
     hud.tick();
   });
 
-  if (import.meta.env.DEV) Object.assign(window, { funn: { player, camera, scene, ocean, renderer, view } });
+  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, player, camera, scene, ocean, renderer, view } });
 
   start.disabled = false;
   start.textContent = 'Commencer';

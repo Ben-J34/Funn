@@ -35,7 +35,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     oceanPatch: 32,
     oceanMinSpacing: 0.25,
     terrainSegments: 256,
-    boulderDetail: 20,
+    boulderDetail: 14,
     treeDetail: 1,
     pebbles: 2600,
     grass: 5200,

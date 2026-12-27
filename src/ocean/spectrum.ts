@@ -22,7 +22,7 @@ export interface Sea {
 
 /** Mer agitée qui déferle vers la plage sud (les vagues vont vers -z). */
 export const ROUGH_SEA: Sea = {
-  windSpeed: 12.5, windDir: -Math.PI / 2 - 0.35, fetch: 80_000,
+  windSpeed: 14, windDir: -Math.PI / 2 - 0.35, fetch: 80_000,
   swellHeight: 1.1, swellDir: -Math.PI / 2 + 0.2, swellPeriod: 8.5,
 };
 
