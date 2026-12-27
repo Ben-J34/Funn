@@ -352,7 +352,8 @@ export class Bench {
         const node = el('div', '', `node ${state}`);
         box.append(node);
         if (state === 'pressenti') {
-          node.append(el('strong', '?'), el('p', d.hint), ...this.musing(d.id, node, stacks));
+          const title = el('strong', '?');
+          node.append(title, el('p', d.hint), ...this.musing(d.id, title, stacks));
           continue;
         }
         // Ce qui est trouvé tient sur une ligne ; on l'ouvre pour le relire ou le refaire.
@@ -389,7 +390,7 @@ export class Bench {
   }
 
   /** Un pressentiment, éclairé pas à pas : à chaque réflexion, une pièce de plus, et où la chercher. */
-  private musing(id: DiscoveryId, node: HTMLElement, stacks: readonly Stack[]): HTMLElement[] {
+  private musing(id: DiscoveryId, title: HTMLElement, stacks: readonly Stack[]): HTMLElement[] {
     const steps = this.pondered.get(id) ?? 0, { thoughts, left, aid } = ponder(id, steps, stacks.map((s) => s.matter), usesOf), out: HTMLElement[] = [];
     if (aid) out.push(el('p', aid, 'aid'));
     if (thoughts.length) {
@@ -403,7 +404,7 @@ export class Bench {
       if (left) list.append(el('li', left > 1 ? `… et ${left} autres pièces` : '… et une autre pièce', 'rest'));
       out.push(list);
     }
-    if (steps && !left) node.querySelector('strong')!.textContent = discovery(id).name;
+    if (steps && !left) title.textContent = discovery(id).name;
     if (!steps || left) out.push(button(steps ? 'Réfléchir encore' : 'Réfléchir', () => this.after(() => this.pondered.set(id, steps + 1)), 'again'));
     return out;
   }
