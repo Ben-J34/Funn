@@ -1,7 +1,7 @@
 import { MAX_PARTS, canAssemble, omen, usesOf, type Assembly, type EffectKind } from '../craft/assemble';
 import type { Bag, Stack } from '../craft/bag';
 import type { Belt } from '../craft/belt';
-import { BRANCHES, PLANS, gather, insight, type DiscoveryId, type PlanId } from '../craft/plans';
+import { BRANCHES, PLANS, gather, insight, planOf, type DiscoveryId, type PlanId } from '../craft/plans';
 import { PROPERTIES, PROPERTY_LABELS, USES, type Matter, type Property, type Use } from '../craft/matter';
 import { FAMILIES, FAMILY_LABELS, byProperty, familyOf, sorted } from '../craft/sort';
 import type { Thumbs } from './thumbs';
@@ -65,6 +65,8 @@ export class Bench {
   /** Objet dont on lit le détail, par sa clé. */
   private chosen: string | null = null;
   private sort: Property | null = null;
+  /** Question en attente avant un mélange sans nom ; tout autre toucher l'efface. */
+  private doubt = false;
   /** Arrivés depuis la dernière ouverture. */
   private readonly fresh = new Set<string>();
 
@@ -153,16 +155,34 @@ export class Bench {
       }
       slots.append(b);
     }
-    const mood = omen(this.parts);
+    const mood = omen(this.parts), asking = this.doubt;
+    this.doubt = false;
     const line = el('p', this.parts.length < 2 ? 'Choisis au moins deux pièces. La première, le cœur, compte davantage.' : OMENS[mood], mood);
     line.id = 'omen';
-    const make = button('Assembler', () => {
+    const build = () => {
       const result = this.actions.assemble(this.parts);
       if (!result) return;
       this.last = result;
       this.parts = [];
       this.render();
       this.root.querySelector('.scroll')!.scrollTop = 0;
+    };
+    if (asking) {
+      const ask = el('div', '', 'doubt'), row = el('div', '', 'actions'), since = performance.now();
+      ask.setAttribute('role', 'alert');
+      row.append(
+        button('Garder les pièces', () => this.render(), 'main'),
+        // Un double toucher sur « Assembler » ne vaut pas une réponse.
+        button('Essayer quand même', () => performance.now() - since > 400 && build()),
+      );
+      ask.append(el('p', 'Cela ne ressemble à aucune création du carnet. Les pièces seront consommées.'), row);
+      box.append(slots, line, ask);
+      return box;
+    }
+    const make = button('Assembler', () => {
+      if (planOf(this.parts, usesOf)) return build();
+      this.doubt = true;
+      this.render();
     });
     make.id = 'make';
     make.disabled = !canAssemble(this.parts);

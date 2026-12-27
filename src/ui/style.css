@@ -134,6 +134,8 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 3px 6px; border: 1px so
 .actions button { flex: 1 1 auto; padding: 8px 10px; font-size: 14px; }
 .actions .main, #make { background: var(--ember); color: #21160c; border: 0; }
 #make { width: 100%; }
+.doubt p { margin: 0 0 8px; }
+.doubt .actions button { flex-basis: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 12px 0 10px; }
 .chips button { min-height: 34px; padding: 4px 10px; font-size: 13px; background: none; }
 .chips button[aria-pressed='true'] { border-color: var(--ember); color: var(--ember); }
@@ -168,6 +170,7 @@ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 3px 6px; border: 1px so
   .detail .title .thumb { height: 40px; }
   .table { display: grid; grid-template-columns: 1fr 150px; column-gap: 12px; }
   .table #slots { grid-row: span 2; }
+  .table .doubt { grid-column: 1 / -1; margin-top: 8px; }
   .table #slots button { min-height: 78px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
