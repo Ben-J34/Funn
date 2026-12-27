@@ -57,8 +57,8 @@ function hairOf(tex: Textures, look: Look): THREE.MeshStandardNodeMaterial {
   /** Un sourcil laisse voir la peau : ses poils sont plus clairs que la chevelure. */
   const brow: N = smoothstep(0.35, 0.45, k.y).mul(float(1).sub(lash));
   const tone: N = mix(vec3(...look.hair), vec3(...look.hair).mul(0.55).add(vec3(...look.skin).mul(0.3)), brow).mul(mix(float(0.55), float(1.5), strand)).mul(k.x.mul(0.5).add(0.75));
-  m.colorNode = mix(tone, vec3(0.012), lash).mul(smoothstep(0, 0.6, k.w).mul(0.75).add(0.25));
-  m.aoNode = k.w;
+  m.colorNode = mix(tone, vec3(0.012), lash).mul(smoothstep(0, 0.5, k.w).mul(0.6).add(0.4));
+  m.aoNode = k.w.mul(0.75).add(0.25);
   m.roughnessNode = mix(float(0.62), float(0.4), strand);
   return m;
 }

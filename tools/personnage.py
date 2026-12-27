@@ -10,6 +10,8 @@ chacun est façonné, mis debout bras le long du corps, puis habillé : le tissu
 import json, os, struct, subprocess, sys, tempfile
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
+from scipy.interpolate import CubicSpline
+from scipy.ndimage import gaussian_filter
 from scipy.spatial import ConvexHull, cKDTree
 
 HOME = os.path.join(os.environ.get('MAKEHUMAN', 'makehuman'), 'makehuman', 'data')
@@ -478,12 +480,17 @@ def hair(name, skin, base, heads, rand):
         return np.stack(path, 1), np.stack(ns, 1)
 
     if name == 'pecheur':
-        p, n, _ = skin.scatter(roots, 1150, rand)
-        curl = rand.normal(0, 0.42, p.shape)
-        swirl = np.cross(unit(p - crown), [0, 1, 0])
-        away = lambda q, m, t: unit(q - crown) * 0.75 + swirl * 0.35 + m * (0.12 - t * 0.5) + curl * (1 - t * 0.6)
-        path, ns = grow(p, n, 5, rand.uniform(0.026, 0.045, len(p)), away, rand.uniform(0.002, 0.012, len(p)), lambda t: 0.35)
-        parts.append(ribbons(path, ns, rand.uniform(0.006, 0.011, len(p)), rand))
+        # Des boucles serrées : chaque mèche s'enroule près du crâne au lieu de pointer.
+        p, n, _ = skin.scatter(roots, 1250, rand)
+        u = unit(np.cross(n, rand.normal(0, 1, n.shape)))
+        w, t = np.cross(n, u), np.linspace(0, 1, 7)
+        turn = rand.choice([-1, 1], (len(p), 1)) * t * rand.uniform(4.2, 7.0, (len(p), 1)) + rand.uniform(0, 6.3, (len(p), 1))
+        r = rand.uniform(0.004, 0.0075, (len(p), 1)) * (0.5 + 0.5 * t)
+        rise = rand.uniform(0.008, 0.021, (len(p), 1)) * np.sin(t * 1.9)
+        path = p[:, None] + (np.cos(turn) * r)[..., None] * u[:, None] + (np.sin(turn) * r)[..., None] * w[:, None] + rise[..., None] * n[:, None]
+        path -= path[:, :1] - p[:, None]
+        path[..., 1] -= 0.004 * t ** 2
+        parts.append(ribbons(path, unit(path - (p - n * 0.004)[:, None]), rand.uniform(0.0055, 0.009, len(p)), rand, 0.7))
         p, n, _ = skin.scatter(beard(base), 760, rand)
         down = lambda q, m, t: np.array([0, -1, 0]) + m * 0.22 + rand.normal(0, 0.2, q.shape)
         path, ns = grow(p, n, 3, rand.uniform(0.007, 0.014, len(p)), down, 0.001, lambda t: 0.3)
@@ -492,7 +499,7 @@ def hair(name, skin, base, heads, rand):
         many = 620 if name == 'ancienne' else 560
         p, n, b = skin.scatter(np.where(roots > 0, 0.35 + roots, 0), many, rand)
         part = np.where(p[:, 0:1] > 0.012, 1, -1)                       # raie, un peu décalée
-        lift = rand.uniform(0.002, 0.013, many)
+        lift = rand.uniform(0.002, 0.007, many)
         if name == 'ancienne':
             knot = at('head') + [0, 0.012, -0.108]
             def back(q, m, t):
@@ -508,12 +515,35 @@ def hair(name, skin, base, heads, rand):
             ball = np.stack([np.cos(a) * np.sqrt(1 - h ** 2), np.sin(a) * np.sqrt(1 - h ** 2), h * 0.72], -1)
             parts.append(ribbons(knot + [0, 0, -0.006] + ball * r[..., None], unit(ball), rand.uniform(0.008, 0.014, m), rand, 0.8))
         else:
-            def over(q, m, t):
-                # Vers l'arrière et les côtés, derrière l'oreille, puis droit vers le bas.
-                return part * np.array([0.8, 0, 0]) * max(0, 0.45 - t) * 2 * np.clip((q[:, 2:] - at('head')[2]) / 0.05 + 0.3, 0.05, 1) + np.array([0, -0.3, -0.8]) * max(0, 0.42 - t) * 2.4 + rand.normal(0, 0.06, q.shape)
-            low = at('spine01')[1] - 0.02
-            path, ns = grow(p, n, 13, np.clip((p[:, 1] - low) * rand.uniform(0.95, 1.2, many) + 0.03, 0.12, 0.5), over, lift, lambda t: 0.3 + 2.2 * t)
-            parts.append(ribbons(path, ns, rand.uniform(0.011, 0.019, many), rand))
+            # Une tresse, ramenée sur l'épaule gauche.
+            knot = at('head') + [0.022, -0.052, -0.07]
+            def back(q, m, t):
+                return unit(knot - q) + part * np.array([0.35, 0, 0]) * max(0, 0.5 - t * 2) + rand.normal(0, 0.03, q.shape)
+            far = np.linalg.norm(knot - p, axis=1)
+            path, ns = grow(p, n, 9, np.clip(far * 1.13, 0.03, 0.32), back, lift * 0.7, lambda t: 0.12)
+            # Aucune ne retombe sur le front.
+            up = ~((path[..., 2] > at('head')[2] + 0.06) & (path[..., 1] < p[:, 1:2] - 0.012)).any(1)
+            path, ns, many = path[up], ns[up], up.sum()
+            parts.append(ribbons(path, ns, rand.uniform(0.009, 0.015, many), rand, 0.6))
+            way = at('head') + np.array([[0.022, -0.05, -0.072], [0.066, -0.085, -0.052], [0.092, -0.125, -0.008], [0.098, -0.17, 0.045], [0.094, -0.235, 0.085], [0.09, -0.31, 0.1], [0.088, -0.385, 0.1]])
+            spine = CubicSpline(np.linspace(0, 1, len(way)), way)(np.linspace(0, 1, 61))
+            spine, face = skin.push(spine, 0.021)
+            for _ in range(6): spine[1:-1] = spine[1:-1] * 0.5 + (spine[:-2] + spine[2:]) * 0.25
+            t = np.linspace(0, 1, 61)
+            along = unit(np.gradient(spine, axis=0))
+            side = unit(np.cross(along, face))
+            face = np.cross(side, along)
+            thick = np.interp(t, [0, 0.12, 0.8, 0.9, 1], [0.8, 1, 0.8, 0.5, 0.75])
+            for k in range(3):
+                f = t * 2 * np.pi * 4.6 + k * 2 * np.pi / 3
+                core = spine + side * (np.sin(f) * 0.0125 * thick)[:, None] + face * (np.sin(2 * f) * 0.0062 * thick)[:, None]
+                lean = unit(np.gradient(core, axis=0))
+                u = unit(np.cross(lean, face))
+                w = np.cross(u, lean)
+                m = 13
+                g = np.linspace(0, 2 * np.pi, m, endpoint=False)[:, None] + rand.uniform(-0.2, 0.2, (m, 1)) + t[None] * 2.5
+                out = np.cos(g)[..., None] * u[None] + np.sin(g)[..., None] * w[None]
+                parts.append(ribbons(core[None] + out * (0.0088 * thick)[None, :, None], out, rand.uniform(0.0055, 0.0075, m), rand, 0.9))
     # Sourcils : de petits traits couchés le long de l'arcade.
     m = 150 if name == 'pecheur' else 105
     for s in (1, -1):
@@ -754,12 +784,24 @@ def dress(name, v, heads, rig, body):
         return made
     old = name == 'ancienne'
     made['bandeau'] = wrap(b, body, trunk & (b[:, 1] < chest + 0.09), chest + 0.015, waist - 0.01, 0.0, 1.04, 7, rows=36, start=-2.4, tucked=True)
-    under = points(made['bandeau'])
+    # Une étoffe épaisse, tendue d'un relief à l'autre : elle n'épouse pas le corps.
+    c = made['bandeau']
+    mid = (c.max((0, 1)) + c.min((0, 1))) / 2 * [1, 0, 1]
+    r = np.hypot(*(c - mid)[..., [0, 2]].transpose(2, 0, 1))
+    wide = r
+    for _ in range(3): wide = np.maximum(wide, gaussian_filter(wide, (6, 9), mode='nearest'))
+    wide = np.maximum(gaussian_filter(wide, (5, 7), mode='nearest') + 0.003, r - 0.006)
+    # Des plis remontent de la ceinture, où elle est serrée.
+    row, col = np.linspace(0, 1, r.shape[0])[:, None], np.linspace(0, 2 * np.pi, r.shape[1])[None]
+    pleat = sum(np.sin(col * f + g + row * 0.6) * a for f, g, a in ((11, 0.4, 1), (17, 2.1, 0.8), (26, 4.0, 0.5))) * 0.0032 * np.interp(row, [0, 0.35, 0.9, 1], [0.1, 0.55, 1, 0.3])
+    wide = gaussian_filter(wide, (1.5, 2), mode='nearest') + pleat
+    c = made['bandeau'] = c + (c - mid) * [1, 0, 1] * ((wide / r - 1) * np.interp(row, [0, 0.15, 0.5, 0.95, 1], [0.7, 1, 1, 0.15, 0]))[..., None]
+    under = points(c)
     made['cloth'] = wrap(b, body, trunk, waist + 0.035, ankle + (0.1 if old else 0.24), 0.07, 1.14, 5, gap=0.003, start=0.35 if old else -0.9, over_points=under)
     made['sash'] = sash(made['cloth'][1])
     if old:
         below = tuple(np.concatenate(x) for x in zip(under, points(made['cloth'][:30]), points(made['sash'])))
-        made['shawl'] = wrap(b, body, b[:, 1] < heads[at['neck03'], 1] + 0.02, heads[at['neck01'], 1] + 0.035, waist, 0.02, 1.04, 9, cols=112, rows=40, span=5.75, start=0.27, long=0.44, gap=0.004, over_points=below)
+        made['shawl'] = wrap(b, body, b[:, 1] < heads[at['neck03'], 1] + 0.02, heads[at['neck01'], 1] + 0.028, waist, 0.02, 1.06, 9, cols=132, rows=44, span=2 * np.pi + 0.62, start=-0.2, long=0.4, gap=0.004, over_points=below)
     return made
 
 
