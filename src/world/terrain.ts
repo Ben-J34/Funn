@@ -75,6 +75,13 @@ export function meadow(x: number, z: number, h: number): number {
 /** L'île déborde partout de ce rayon : inutile de chercher la mer plus près. */
 const HEART = 39;
 
+/** Eau douce : la rivière, avant que le lagon ne la sale. */
+export function freshAt(x: number, z: number): boolean {
+  if (!far() || heightAt(x, z) > -0.04) return false;
+  const [away, along] = grande.river(x, z);
+  return away < 6 && along < 0.9;
+}
+
 /** Avance vers le sud depuis l'intérieur jusqu'au trait de côte. */
 export function shoreZ(x: number): number {
   if (far()) return grande.shoreZ(x);

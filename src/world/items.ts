@@ -15,6 +15,7 @@ import { WRECK, WRECKED, deckAt } from './wreck';
 import { scanMaterial, type Model, type Models } from './models';
 import type { Photo, Textures } from './textures';
 import type { N } from './tsl';
+import { BRICK, CAST, FILL, MOULD, POT, workLooks, type Work } from './pottery';
 
 export interface Pickup {
   matter: Matter;
@@ -217,7 +218,12 @@ function buildLooks(tex: Textures, models: Models): Record<BaseId, Look> {
   const glass = new THREE.MeshPhysicalNodeMaterial({ color: 0x07070a, roughness: 0.07, clearcoat: 1, clearcoatRoughness: 0.05 });
   glass.flatShading = true;
 
+  // Pierre verte : une gangue grise, mangée de coulures.
+  const ore = new THREE.MeshStandardNodeMaterial({ roughness: 0.62 }), vein: N = (texture(tex.noise, drape().mul(1.7)) as N).toVar();
+  ore.colorNode = mix(vec3(0.2, 0.17, 0.14), mix(vec3(0.03, 0.2, 0.13), vec3(0.16, 0.5, 0.36), vein.r), smoothstep(0.4, 0.56, vein.g));
+
   return {
+    minerai: { geo: rockGeometry(15, 5).scale(0.13, 0.1, 0.11).translate(0, 0.06, 0), mat: ore },
     bambou: { geo: mergeGeometries([CANE.clone().scale(0.95, 1, 1), ...[0.3, 0.62, 0.9].map((k) => CANE.clone().scale(0.16, 0.22, 0.22).rotateY(k * 3).translate(0.2 + k * 0.2, 0.035, 0.05 * Math.sin(k * 9)))]), mat: reed },
     sel: { geo: grains, mat: salt },
     nacre: { geo: shell, mat: pearl },
@@ -330,11 +336,14 @@ export class Items {
   readonly group = new THREE.Group();
   readonly pickups: Pickup[] = [];
   readonly looks: Record<BaseId, Look>;
+  /** Matières nées du feu et de la houe. */
+  readonly works: Record<Work, THREE.MeshStandardNodeMaterial>;
   private readonly rocks: MeshBVH;
   private readonly fetched: { object: THREE.Object3D; from: THREE.Vector3; t: number }[] = [];
 
   constructor(readonly tex: Textures, models: Models, rockCollider: THREE.Mesh, private readonly trunks: readonly Trunk[]) {
     this.looks = buildLooks(tex, models);
+    this.works = workLooks(tex);
     this.rocks = new MeshBVH(rockCollider.geometry.clone());
     if (WRECKED) {
       this.scatter();
@@ -355,7 +364,12 @@ export class Items {
       group.add(m);
       return m;
     };
-    if (alone) {
+    if (alone && !matter.plan) {
+      if (matter.fired) {
+        const b = add(Object.keys(matter.content)[0] as BaseId);
+        [b.geometry, b.material] = [BRICK, this.works.cuite];
+        return group;
+      }
       add(Object.keys(matter.content)[0] as BaseId);
       return group;
     }
@@ -562,6 +576,59 @@ export class Items {
           c.rotation.y = i * 2.1;
         }
         return true;
+      case 'potcru':
+      case 'pot':
+      case 'eau':
+      case 'potage': {
+        const id = Object.keys(m.content)[0] as BaseId, raw = m.plan === 'potcru', pot = add(id);
+        [pot.geometry, pot.material] = [POT, raw ? this.looks.argile.mat : this.works.cuite];
+        if (m.plan === 'eau' || m.plan === 'potage') {
+          const fill = add(id);
+          [fill.geometry, fill.material] = [FILL, m.plan === 'eau' ? this.looks.obsidienne.mat : this.looks.resine.mat];
+        }
+        return true;
+      }
+      case 'moulecru':
+      case 'moule':
+      case 'coulee': {
+        const block = add('argile'), metal = pick('fer', 'cuivre');
+        block.geometry = MOULD;
+        if (m.plan !== 'moulecru') block.material = this.works.cuite;
+        if (m.plan === 'coulee') for (let i = 0; i < 3; i++) {
+          const bit = add(metal);
+          bit.scale.setScalar(metal === 'fer' ? 0.9 : 0.3);
+          bit.position.set((i - 1) * 0.02, 0.035 + i * 0.012, 0.06 - i * 0.07);
+          bit.rotation.y = i * 1.9;
+        }
+        return true;
+      }
+      case 'fonte': {
+        const blade = add(pick('fer', 'cuivre'));
+        [blade.geometry, blade.material] = [CAST, m.content.fer ? this.works.acier : this.works.lingot];
+        blade.rotation.x = -Math.PI / 2;
+        blade.position.y = 0.014;
+        return true;
+      }
+      case 'cognee': {
+        shaft(0.82);
+        const blade = add(pick('fer', 'cuivre'));
+        [blade.geometry, blade.material] = [CAST, m.content.fer ? this.works.acier : this.works.lingot];
+        blade.scale.setScalar(1.25);
+        blade.position.set(0.33, 0.055, 0);
+        wrap(0.29, 0.21);
+        return true;
+      }
+      case 'houe': {
+        shaft(0.95);
+        // Deux lames de travers, côte à côte, tournées vers le sol.
+        for (const side of [-1, 1]) {
+          const blade = head(0.42, 0.3, 1.5, 0.75);
+          blade.rotation.z = -0.25;
+          blade.position.set(0.41, 0.06, side * 0.045);
+        }
+        wrap(0.38, 0.2);
+        return true;
+      }
       case 'nasse':
         add(pick('bambou', 'bois')).geometry = BASKET;
         return true;
@@ -698,6 +765,9 @@ export class Items {
     fill('nacre', 14, round(LAGOON, 8, LAGOON.wide), (h, x, z) => h < -0.3 && Math.abs(z - LAGOON.z) < LAGOON.deep && Math.abs(x) < LAGOON.wide, -1.25, 3);
     fill('obsidienne', 9, round(VOLCANO, 1, VOLCANO.rim), undefined, 12, 2.5);
     fill('obsidienne', 7, round(VOLCANO, VOLCANO.rim, 44), (h) => h > 5, 5, 4);
+    // Pierres vertes : ce que la montagne a laissé suinter, autour du cône.
+    fill('minerai', 9, round(VOLCANO, VOLCANO.rim, 40), (h) => h > 7, 7, 4);
+    fill('minerai', 7, round(VOLCANO, 40, 66), (h) => h > 2, 2, 5);
     fill('igname', 20, round(PLAIN, 6, PLAIN.radius), (h, x, z) => h > 1.6 && h < 9 && Math.hypot(x - HEARTH.x, z - HEARTH.z) > 7, 1.6, 3);
     fill('bambou', 14, foot(['bambou'], 0.7, 2.2));
     fill('argile', 14, bank, (h, x, z) => h < 1.1 && river(x, z)[0] < 11);

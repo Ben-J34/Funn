@@ -31,6 +31,11 @@ export class Vitals {
     this.food = clamp(this.food + nourishment * 0.45);
   }
 
+  /** Quelque chose de chaud, avalé. */
+  warm(by: number): void {
+    this.warmth = clamp(this.warmth + by);
+  }
+
   get canRun(): boolean {
     return this.warmth > 0.2 && this.food > 0.08;
   }

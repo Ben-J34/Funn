@@ -40,6 +40,7 @@ import { createTrees, loadTrees } from './world/plants';
 import { createRocks, rockGeometry } from './world/rocks';
 import { createDebris, createWreck } from './world/wreck';
 import { forgeTextures, rootShade } from './world/textures';
+import { sprig } from './world/plot';
 import { Ground, Zones, groundMesh } from './world/zones';
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -248,6 +249,12 @@ function warmUp(scene: THREE.Scene, items: Items, extra: THREE.Object3D[], shy: 
   const palette = new THREE.Group(), hidden: THREE.Object3D[] = [];
   for (const { geo, mat } of Object.values(items.looks)) {
     const m = new THREE.Mesh(geo, mat);
+    m.castShadow = m.receiveShadow = true;
+    palette.add(m);
+  }
+  // Matières qui n'apparaissent qu'une fois fabriquées ; les pousses demandent leur propre forme.
+  for (const [k, mat] of Object.entries(items.works)) {
+    const m = new THREE.Mesh(k === 'pousse' ? sprig() : items.looks.argile.geo, mat);
     m.castShadow = m.receiveShadow = true;
     palette.add(m);
   }
