@@ -1,46 +1,107 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, cameraPosition, clamp, exp, float, fog, max, mix, normalize, positionWorld, pow, smoothstep, texture, time, uniform, vec2, vec3,
+  Fn, cameraPosition, clamp, exp, float, floor, fog, fract, max, mix, normalize, positionWorld, pow, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
+import type { Climate } from '../survival/climate';
 import type { Textures } from './textures';
 import type { N } from './tsl';
 
-/** Petit matin : soleil bas au-dessus de la mer, voilé par la brume. */
-export const SUN_DIR = new THREE.Vector3(-0.48, 0.2, 0.85).normalize();
-export const SUN_COLOR = new THREE.Color(1.0, 0.72, 0.46);
+type RGB = [number, number, number];
 
-export const sunDir: N = uniform(SUN_DIR);
-export const sunColor: N = uniform(SUN_COLOR);
-export const fogDensity: N = uniform(0.0085);
+/** Teintes du ciel pour une hauteur de soleil donnée (sinus). Les heures intermédiaires sont interpolées. */
+interface Hour {
+  at: number;
+  /** Horizon, halo autour de l'astre, zénith. */
+  base: RGB; glow: RGB; zenith: RGB;
+  /** Nuages : face éclairée, face à l'ombre, lisière dorée. */
+  lit: RGB; shade: RGB; rim: RGB;
+  /** Lumière directe : teinte, force sur les matières, éclat dans le ciel et l'eau. */
+  tint: RGB; power: number; disc: number;
+  /** Clarté générale, 1 au petit matin : sert à ce qui n'est pas éclairé par la scène. */
+  daylight: number;
+  fog: number;
+}
+
+/** L'astre éclairant change (soleil ou lune) quand le soleil passe ici : tout ce qui dépend de lui y est nul. */
+const HANDOVER = -0.12;
+
+const HOURS: Hour[] = [
+  { at: -0.45, base: [0.017, 0.027, 0.047], glow: [0.045, 0.062, 0.09], zenith: [0.0045, 0.008, 0.019], lit: [0.05, 0.06, 0.08], shade: [0.01, 0.014, 0.024], rim: [0.045, 0.06, 0.085], tint: [0.55, 0.7, 1], power: 1.05, disc: 0.16, daylight: 0.1, fog: 0.0075 },
+  { at: HANDOVER, base: [0.036, 0.048, 0.08], glow: [0, 0, 0], zenith: [0.009, 0.016, 0.04], lit: [0.07, 0.066, 0.085], shade: [0.022, 0.028, 0.046], rim: [0, 0, 0], tint: [0.8, 0.7, 0.75], power: 0, disc: 0, daylight: 0.19, fog: 0.007 },
+  { at: -0.03, base: [0.085, 0.1, 0.145], glow: [0.52, 0.2, 0.1], zenith: [0.024, 0.04, 0.09], lit: [0.2, 0.15, 0.17], shade: [0.062, 0.07, 0.1], rim: [0.7, 0.22, 0.1], tint: [1, 0.45, 0.22], power: 0.5, disc: 0.55, daylight: 0.48, fog: 0.007 },
+  { at: 0.07, base: [0.145, 0.175, 0.23], glow: [1.0, 0.45, 0.2], zenith: [0.05, 0.085, 0.16], lit: [0.35, 0.3, 0.31], shade: [0.11, 0.13, 0.175], rim: [1.05, 0.42, 0.17], tint: [1, 0.6, 0.34], power: 5.2, disc: 0.95, daylight: 0.76, fog: 0.008 },
+  { at: 0.2, base: [0.2, 0.255, 0.32], glow: [1.0, 0.56, 0.29], zenith: [0.075, 0.125, 0.21], lit: [0.44, 0.42, 0.43], shade: [0.16, 0.19, 0.245], rim: [1.0, 0.5, 0.24], tint: [1, 0.72, 0.46], power: 6.8, disc: 1, daylight: 1, fog: 0.0085 },
+  { at: 0.65, base: [0.31, 0.4, 0.49], glow: [0.5, 0.44, 0.36], zenith: [0.085, 0.17, 0.32], lit: [0.72, 0.73, 0.75], shade: [0.33, 0.37, 0.43], rim: [0.4, 0.36, 0.3], tint: [1, 0.93, 0.82], power: 4.6, disc: 1.05, daylight: 1.55, fog: 0.0048 },
+];
+
+const now: Hour = structuredClone(HOURS[4]);
+const COLORS = ['base', 'glow', 'zenith', 'lit', 'shade', 'rim', 'tint'] as const;
+const NUMBERS = ['power', 'disc', 'daylight', 'fog'] as const;
+
+/** Mélange les deux heures voisines dans `now`. */
+function readHour(h: number): Hour {
+  let i = 0;
+  while (i < HOURS.length - 2 && h > HOURS[i + 1].at) i++;
+  const a = HOURS[i], b = HOURS[i + 1], t = Math.min(1, Math.max(0, (h - a.at) / (b.at - a.at)));
+  for (const k of COLORS) for (let c = 0; c < 3; c++) now[k][c] = a[k][c] + (b[k][c] - a[k][c]) * t;
+  for (const k of NUMBERS) now[k] = a[k] + (b[k] - a[k]) * t;
+  return now;
+}
+
+const color = (c: RGB): N => uniform(new THREE.Vector3(...c));
+
+/** Direction et éclat de l'astre qui éclaire la scène : soleil le jour, lune la nuit. */
+export const sunDir: N = uniform(new THREE.Vector3(-0.48, 0.2, 0.85).normalize());
+export const sunColor: N = color(HOURS[4].tint);
+export const hazeBase: N = color(HOURS[4].base);
+export const zenith: N = color(HOURS[4].zenith);
+export const daylight: N = uniform(1);
+const glow: N = color(HOURS[4].glow);
+const cloudLit: N = color(HOURS[4].lit);
+const cloudShade: N = color(HOURS[4].shade);
+const cloudRim: N = color(HOURS[4].rim);
+const overcast: N = uniform(0);
+const stars: N = uniform(0);
+const fogDensity: N = uniform(HOURS[4].fog);
+/** Part de la lueur que reçoit la brume de l'île : pleine quand l'astre est côté mer. */
+const behind: N = uniform(1);
 
 /** Lumière diffusée par la brume : l'horizon, sans nuages. Sert aussi de couleur de brouillard. */
 export const hazeColor: N = Fn(([dir]: N[]) => {
   const s = clamp(dir.dot(sunDir), 0, 1).toVar();
-  const base = vec3(0.2, 0.255, 0.32);
-  const glow = vec3(1.0, 0.56, 0.29).mul(pow(s, 4).mul(0.42).add(pow(s, 24).mul(0.7)));
-  return base.add(glow);
+  return hazeBase.add(glow.mul(pow(s, 4).mul(0.42).add(pow(s, 24).mul(0.7))));
 });
 
 export function createSky(tex: Textures) {
-  /** Ciel complet ; `detail` coupe les nuages pour les reflets lointains. */
+  /** Ciel complet ; l'alpha donne la part cachée par les nuages. */
   const skyColor: N = Fn(([dir]: N[]) => {
     const up = max(dir.y, 0).toVar();
     const s = clamp(dir.dot(sunDir), 0, 1).toVar();
-    const zenith = vec3(0.075, 0.125, 0.21);
     const col = mix(hazeColor(dir), zenith, smoothstep(0.0, 0.75, pow(up, 0.75))).toVar();
     // Nuages projetés sur un plan, qui dérivent lentement ; bords dorés là où la lumière les traverse.
     const p = dir.xz.div(up.add(0.13)).mul(0.06).add(vec2(time.mul(0.0006), 0)).toVar();
     const puff = (at: N): N => texture(tex.noise, at).r.mul(0.58).add(texture(tex.noise, at.mul(vec2(2.3, 2.9)).add(0.31)).r.mul(0.28)).add(texture(tex.noise, at.mul(7.1)).r.mul(0.14));
     const n = puff(p).toVar();
-    const cover = smoothstep(0.43, 0.62, n).mul(smoothstep(0.015, 0.2, up)).toVar();
+    const cover = smoothstep(float(0.43).sub(overcast.mul(0.4)), float(0.62).sub(overcast.mul(0.3)), n).mul(smoothstep(float(0.015).sub(overcast.mul(0.1)), float(0.2).sub(overcast.mul(0.15)), up)).toVar();
     // Plus dense vers le soleil : ce côté du nuage est à l'ombre.
     const shade = clamp(puff(p.add(sunDir.xz.mul(0.02))).sub(n).mul(5).add(0.5), 0, 1);
-    const lit = mix(vec3(0.44, 0.42, 0.43), vec3(0.16, 0.19, 0.245), shade.mul(0.6).add(cover.mul(0.4)))
-      .add(vec3(1.0, 0.5, 0.24).mul(pow(s, 3)).mul(float(1.25).sub(cover.mul(0.85))));
+    const lit = mix(cloudLit, cloudShade, shade.mul(0.6).add(cover.mul(0.4)))
+      .add(cloudRim.mul(pow(s, 3)).mul(float(1.25).sub(cover.mul(0.85))));
     col.assign(mix(col, lit, cover.mul(0.85)));
-    // Disque solaire voilé.
+    // Disque voilé de l'astre.
     const disc = smoothstep(0.9993, 0.9998, s).mul(9).add(pow(s, 350).mul(1.6));
-    return col.add(sunColor.mul(disc).mul(float(1).sub(cover.mul(0.75))));
+    return vec4(col.add(sunColor.mul(disc).mul(float(1).sub(cover.mul(0.75)))), cover as N);
+  });
+
+  /** Étoiles : une chance sur cent par case d'une grille traversée par le regard. */
+  const starField: N = Fn(([dir]: N[]) => {
+    const p: N = dir.mul(75).toVar();
+    const cell: N = (floor as (x: N) => N)(p).toVar();
+    const pick = (a: number, b: number, c: number): N => fract(sin(cell.dot(vec3(a, b, c))).mul(43758.5453));
+    const h: N = pick(12.99, 78.23, 37.72).toVar();
+    const away: N = (fract(p) as N).sub(0.5).sub(vec3(pick(39.3, 11.1, 83.2), pick(73.2, 52.2, 9.15), pick(26.7, 61.3, 47.9)).sub(0.5).mul(0.6)).length();
+    const twinkle = sin(time.mul(h.mul(3).add(1)).add(h.mul(900))).mul(0.25).add(0.75);
+    return smoothstep(0.15, 0.02, away).mul(smoothstep(0.97, 1, h).pow(2).mul(1.8).add(0.22)).mul(smoothstep(0.969, 0.97, h)).mul(twinkle).mul(smoothstep(0.04, 0.4, dir.y));
   });
 
   // Brume : plus dense au ras de l'eau, avec des bancs qui passent.
@@ -50,25 +111,108 @@ export function createSky(tex: Textures) {
   const height: N = max(positionWorld.y.add(cameraPosition.y).mul(0.5), 0);
   const density: N = fogDensity.mul(exp(height.mul(-0.05))).mul(smoothstep(0.25, 0.8, bank).mul(1.1).add(0.5));
   const factor: N = float(1).sub(exp(dist.mul(density).negate()));
-  const fogNode: N = fog(hazeColor(normalize(toFrag)), factor);
+  // Au couchant le soleil passe derrière la montagne : sa lueur ne doit pas baigner l'île à travers elle.
+  const open: N = max(behind, smoothstep(75, 130, positionWorld.xz.length()));
+  const fogNode: N = fog(hazeBase.add(hazeColor(normalize(toFrag)).sub(hazeBase).mul(open)), factor);
 
-  const domeMaterial = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
-  domeMaterial.colorNode = skyColor(normalize(positionWorld.sub(cameraPosition)));
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), domeMaterial);
+  const material = (withStars: boolean) => {
+    const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
+    const dir: N = normalize(positionWorld.sub(cameraPosition)).toVar();
+    const sky: N = skyColor(dir).toVar();
+    m.colorNode = withStars ? sky.rgb.add(vec3(0.8, 0.9, 1).mul(starField(dir)).mul(stars).mul(float(1).sub(sky.a))) : sky.rgb;
+    return m;
+  };
+  const sphere = new THREE.SphereGeometry(1, 32, 24);
+  const dome = new THREE.Mesh(sphere, material(true));
   dome.scale.setScalar(900);
   dome.frustumCulled = false;
   dome.renderOrder = -10;
 
-  return { dome, skyColor, fogNode };
+  const bakeDome = new THREE.Mesh(sphere, material(false));
+  bakeDome.scale.setScalar(900);
+  const bakeScene = new THREE.Scene();
+  bakeScene.add(bakeDome);
+
+  return { dome, skyColor, fogNode, bakeScene };
 }
 
-/** Éclairage d'ambiance dérivé du ciel lui-même, donc toujours cohérent avec lui. */
-export function bakeEnvironment(renderer: THREE.WebGPURenderer, dome: THREE.Mesh): THREE.Texture {
-  const scene = new THREE.Scene();
-  const parent = dome.parent;
-  scene.add(dome);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const env = pmrem.fromScene(scene, 0.02, 0.1, 1000).texture;
-  if (parent) parent.add(dome);
-  return env;
+const AMBIENT = 0.75;
+/** Secondes au moins entre deux calculs de l'éclairage d'ambiance. */
+const BAKE_PAUSE = 2;
+
+/** Fait vivre le ciel : teintes, astre éclairant, éclairs, et éclairage d'ambiance dérivé du ciel lui-même. */
+export class SkyCycle {
+  /** Appelé quand un éclair part, avec son éloignement (0 proche, 1 lointain). */
+  onLightning: (far: number) => void = () => {};
+  private readonly pmrem: THREE.PMREMGenerator;
+  private target: THREE.CubeRenderTarget | null = null;
+  private baked = [9, 9];
+  private pause = 0;
+  private flash = 0;
+  private tick = 0;
+  private nextFlash = 12;
+
+  /** `step` : écart de hauteur du soleil qui justifie de recalculer l'ambiance. */
+  constructor(renderer: THREE.WebGPURenderer, private readonly scene: THREE.Scene, private readonly bakeScene: THREE.Scene, private readonly light: THREE.DirectionalLight, private readonly step: number) {
+    this.pmrem = new THREE.PMREMGenerator(renderer);
+  }
+
+  update(climate: Climate, dt: number): void {
+    const sun = climate.sun, h = readHour(sun[1]), grey = climate.clouds, rain = climate.rain;
+    const side = sun[1] > HANDOVER ? 1 : -1;
+    sunDir.value.set(sun[0] * side, sun[1] * side, sun[2] * side);
+
+    // Sous la dépression, tout tend vers un gris qui garde la clarté de l'heure.
+    const veil = (out: THREE.Vector3, c: RGB, keep: number, dim: number) => {
+      const l = (c[0] + c[1] + c[2]) / 3;
+      out.set(l + (c[0] - l) * keep, l + (c[1] - l) * keep, l * 1.04 + (c[2] - l) * keep).multiplyScalar(dim);
+    };
+    const keep = 1 - 0.65 * grey;
+    veil(hazeBase.value, h.base, keep, 1 - 0.42 * grey);
+    veil(zenith.value, h.zenith, keep, 1 + 0.15 * grey);
+    veil(glow.value, h.glow, keep, 1 - 0.9 * grey);
+    veil(cloudLit.value, h.lit, keep, 1 - 0.58 * grey);
+    veil(cloudShade.value, h.shade, keep, 1 - 0.36 * grey);
+    veil(cloudRim.value, h.rim, keep, 1 - 0.92 * grey);
+    veil(sunColor.value, h.tint, 1, h.disc * (1 - 0.95 * grey));
+    overcast.value = grey;
+    behind.value = Math.min(1, Math.max(0.2, 0.6 + 2 * sunDir.value.z));
+    stars.value = Math.min(1, Math.max(0, (-0.08 - sun[1]) / 0.2)) * (1 - grey);
+    daylight.value = h.daylight * (1 - 0.35 * grey);
+    fogDensity.value = h.fog * (1 + 0.5 * grey + 0.7 * rain);
+
+    this.light.color.setRGB(h.tint[0], h.tint[1], h.tint[2]);
+    this.light.intensity = h.power * (1 - 0.93 * grey);
+
+    this.storm(climate, dt);
+    // Three ne rafraîchit un matériau sans nœud (écorce, animaux) que si cette intensité change :
+    // un écart invisible suffit à lui faire relire soleil, brume et ambiance.
+    this.tick = (this.tick + 1) % 1000;
+    this.scene.environmentIntensity = AMBIENT * (1 + this.flash * (sun[1] < 0 ? 9 : 1.2)) + this.tick * 1e-7;
+    if (this.flash > 0.01) {
+      const add = this.flash * 0.22;
+      hazeBase.value.addScalar(add);
+      cloudLit.value.addScalar(add * 1.6);
+    }
+
+    this.pause -= dt;
+    const moved = Math.abs(sun[1] - this.baked[0]) + Math.abs(grey - this.baked[1]) * 0.4;
+    // Près de l'horizon les teintes filent plus vite : on recalcule plus souvent.
+    if (this.target && (moved < this.step * (Math.abs(sun[1]) < 0.15 ? 0.6 : 1.6) || this.pause > 0 || this.flash > 0.01)) return;
+    this.baked = [sun[1], grey];
+    this.pause = BAKE_PAUSE;
+    // Toujours la même texture : en changer ferait recompiler tous les matériaux.
+    this.target = this.pmrem.fromScene(this.bakeScene, 0.02, 0.1, 1000, { renderTarget: this.target }) as THREE.CubeRenderTarget;
+    this.scene.environment = this.target.texture;
+  }
+
+  /** Éclairs rares et doux, au plus fort de la dépression. */
+  private storm(climate: Climate, dt: number): void {
+    this.flash = this.flash < 0.01 ? 0 : this.flash * Math.exp(-dt * 4.5);
+    if (climate.rain < 0.6 || (this.nextFlash -= dt) > 0) return;
+    this.nextFlash = 14 + Math.random() * 26;
+    const far = Math.random();
+    this.flash = 1 - far * 0.6;
+    this.onLightning(far);
+  }
 }

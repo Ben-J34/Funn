@@ -1,5 +1,5 @@
 /** Survie douce : elle pousse à faire un feu et à manger, sans jamais détruire la progression. */
-export interface Surroundings { depth: number; nearFire: boolean; /** Part du froid qui passe : 1 à découvert, moins sous un abri ou un manteau. */ exposure: number }
+export interface Surroundings { depth: number; nearFire: boolean; /** Part du froid qui passe : 1 à découvert à l'aube, moins sous un abri ou un manteau, plus la nuit ou sous la pluie. */ exposure: number }
 
 const COOLING = 1 / 480;
 const HUNGER = 1 / 720;

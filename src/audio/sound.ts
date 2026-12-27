@@ -1,0 +1,270 @@
+/**
+ * Paysage sonore entièrement synthétisé : du bruit filtré et quelques oscillateurs, aucun fichier.
+ * `update` règle les nappes continues d'après le lieu et le temps ; `play` déclenche un son bref.
+ */
+export type Ground = 'sable' | 'roche' | 'herbe' | 'eau' | 'bois';
+export type Cue =
+  | 'prendre' | 'assembler' | 'entailler' | 'frapper' | 'lancer' | 'manger' | 'batir' | 'allumer' | 'cuire'
+  | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau';
+
+export interface Ambience {
+  /** Proximité de la mer, 0 à 1, et côté où elle se trouve (-1 gauche, 1 droite). */
+  sea: number;
+  seaPan: number;
+  wind: number;
+  rain: number;
+  /** Proximité et côté du feu le plus proche. */
+  fire: number;
+  firePan: number;
+  night: boolean;
+}
+
+interface Layer { filter: BiquadFilterNode; gain: GainNode; pan: StereoPannerNode }
+interface Burst { type: BiquadFilterType; freq: number; to?: number; q?: number; dur: number; gain: number; attack?: number; pan?: number; at?: number }
+interface Tone { wave?: OscillatorType; freq: number; to?: number; dur: number; gain: number; attack?: number; pan?: number; at?: number }
+
+const VOLUME = 1.5;
+/** Un bruit filtré perd l'essentiel de son énergie : on la lui rend, pour passer au-dessus du ressac. */
+const BURST_GAIN = 3.2;
+const KEY = 'funn.sound';
+
+export class Sound {
+  muted = false;
+  private ctx: BaseAudioContext | null = null;
+  private master!: GainNode;
+  private noise!: AudioBuffer;
+  private layers!: Record<'grondement' | 'vague1' | 'vague2' | 'vent' | 'pluie' | 'feu', Layer>;
+  private nextGull = 5;
+  private last = 0;
+
+  constructor() {
+    try {
+      this.muted = localStorage.getItem(KEY) === '0';
+    } catch {
+      /* stockage bloqué : le son reste actif */
+    }
+  }
+
+  /** À appeler depuis un geste du joueur : les navigateurs interdisent le son avant. */
+  start(ctx: BaseAudioContext = new AudioContext({ latencyHint: 'interactive' })): void {
+    if (this.ctx) return;
+    this.ctx = ctx;
+    this.noise = ctx.createBuffer(1, ctx.sampleRate * 5, ctx.sampleRate);
+    const data = this.noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -14;
+    limiter.ratio.value = 8;
+    limiter.connect(ctx.destination);
+    this.master = ctx.createGain();
+    this.master.gain.value = this.muted ? 0 : VOLUME;
+    this.master.connect(limiter);
+
+    const layer = (type: BiquadFilterType, freq: number, q: number, rate: number): Layer => {
+      const source = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain(), pan = ctx.createStereoPanner();
+      source.buffer = this.noise;
+      source.loop = true;
+      source.playbackRate.value = rate;
+      filter.type = type;
+      filter.frequency.value = freq;
+      filter.Q.value = q;
+      gain.gain.value = 0;
+      source.connect(filter).connect(gain).connect(pan).connect(this.master);
+      source.start(0, Math.random() * 4);
+      return { filter, gain, pan };
+    };
+    this.layers = {
+      grondement: layer('lowpass', 170, 0.4, 0.8),
+      vague1: layer('bandpass', 620, 0.35, 1),
+      vague2: layer('bandpass', 1150, 0.4, 0.93),
+      vent: layer('bandpass', 330, 1.1, 0.71),
+      pluie: layer('highpass', 2200, 0.2, 0.97),
+      feu: layer('bandpass', 190, 0.7, 0.6),
+    };
+    // Une fois en arrière-plan, le jeu se tait et ne vide pas la batterie.
+    if (ctx instanceof AudioContext) {
+      const follow = () => void (document.hidden ? ctx.suspend() : ctx.resume()).catch(() => {});
+      document.addEventListener('visibilitychange', follow);
+      // iOS coupe parfois le son après un appel : le prochain toucher le relance.
+      addEventListener('pointerdown', () => ctx.state !== 'running' && follow());
+      follow();
+    }
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    try {
+      localStorage.setItem(KEY, muted ? '0' : '1');
+    } catch {
+      /* idem */
+    }
+    if (this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : VOLUME, this.ctx.currentTime, 0.05);
+  }
+
+  update(a: Ambience): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, dt = Math.min(0.25, t - this.last);
+    this.last = t;
+    const L = this.layers;
+    const set = (l: Layer, gain: number, freq?: number, pan?: number) => {
+      l.gain.gain.setTargetAtTime(gain, t, 0.12);
+      if (freq !== undefined) l.filter.frequency.setTargetAtTime(freq, t, 0.15);
+      if (pan !== undefined) l.pan.pan.setTargetAtTime(pan, t, 0.12);
+    };
+    // Deux trains de vagues : montée brève et sourde, longue retombée chuintante.
+    const wave = (period: number, shift: number) => {
+      const p = (((t + shift) / period) % 1 + 1) % 1;
+      return p < 0.28 ? (p / 0.28) ** 2 : ((1 - p) / 0.72) ** 1.7;
+    };
+    const w1 = wave(7.3, 0), w2 = wave(11.9, 4);
+    set(L.grondement, a.sea * (0.3 + 0.2 * w1), undefined, a.seaPan * 0.4);
+    set(L.vague1, a.sea * (0.03 + 0.2 * w1), 380 + 700 * w1, a.seaPan * 0.7);
+    set(L.vague2, a.sea * (0.015 + 0.11 * w2), 800 + 1100 * w2, a.seaPan * 0.7);
+    const gust = 0.6 + 0.25 * Math.sin(t * 0.37) + 0.15 * Math.sin(t * 1.13 + 2);
+    set(L.vent, a.wind * gust * 0.2, 230 + 260 * gust * a.wind);
+    set(L.pluie, a.rain * 0.11);
+    set(L.feu, a.fire * 0.16, 170 + 60 * Math.sin(t * 5), a.firePan * 0.7);
+    if (Math.random() < a.fire * dt * 13) {
+      const snap = Math.random();
+      this.burst({ type: 'bandpass', freq: 900 + snap * 3600, q: 2, dur: 0.015 + snap * 0.03, gain: a.fire * (0.04 + snap * snap * 0.17), pan: a.firePan * 0.7 });
+    }
+    if (!a.night && a.rain < 0.1 && (this.nextGull -= dt) <= 0) {
+      this.nextGull = 14 + Math.random() * 30;
+      this.gull(0.022 * (0.4 + a.sea));
+    }
+  }
+
+  step(ground: Ground, running: boolean): void {
+    const k = (running ? 1.35 : 1) * (0.85 + Math.random() * 0.3), v = 0.9 + Math.random() * 0.2, pan = (Math.random() - 0.5) * 0.2;
+    if (ground === 'sable') {
+      this.burst({ type: 'lowpass', freq: 420 * v, dur: 0.13, gain: 0.3 * k, attack: 0.02, pan });
+      this.burst({ type: 'bandpass', freq: 2600 * v, q: 0.6, dur: 0.16, gain: 0.05 * k, attack: 0.05, pan });
+    } else if (ground === 'roche') {
+      this.burst({ type: 'bandpass', freq: 1500 * v, q: 1.2, dur: 0.05, gain: 0.3 * k, pan });
+      this.burst({ type: 'lowpass', freq: 260 * v, dur: 0.08, gain: 0.35 * k, pan });
+    } else if (ground === 'herbe') {
+      this.burst({ type: 'bandpass', freq: 3400 * v, q: 0.7, dur: 0.17, gain: 0.08 * k, attack: 0.04, pan });
+      this.burst({ type: 'lowpass', freq: 330 * v, dur: 0.1, gain: 0.25 * k, pan });
+    } else if (ground === 'eau') {
+      this.burst({ type: 'bandpass', freq: 700 * v, to: 1500, q: 0.8, dur: 0.3, gain: 0.3 * k, attack: 0.05, pan });
+    } else {
+      this.tone({ freq: 125 * v, to: 85, dur: 0.1, gain: 0.25 * k, pan });
+      this.burst({ type: 'bandpass', freq: 800 * v, q: 1.5, dur: 0.05, gain: 0.2 * k, pan });
+    }
+  }
+
+  /** Le tonnerre suit l'éclair avec un retard proportionnel à la distance. */
+  thunder(far: number): void {
+    const at = 0.5 + far * 4, gain = 1 - far * 0.6;
+    if (far < 0.4) this.burst({ type: 'bandpass', freq: 900, to: 200, q: 0.5, dur: 0.5, gain: 0.5 * gain, at });
+    for (let i = 0; i < 5; i++) {
+      this.burst({ type: 'lowpass', freq: 210 - far * 90, to: 70, dur: 1.4 + Math.random() * 1.6, gain: gain * (1 - i * 0.16), attack: 0.08 + i * 0.05, at: at + i * (0.35 + Math.random() * 0.4), pan: Math.random() - 0.5 });
+    }
+  }
+
+  play(cue: Cue): void {
+    const b = (o: Burst) => this.burst(o), n = (o: Tone) => this.tone(o);
+    switch (cue) {
+      case 'prendre':
+        b({ type: 'bandpass', freq: 1300, q: 1, dur: 0.07, gain: 0.22 });
+        b({ type: 'lowpass', freq: 380, dur: 0.1, gain: 0.3, at: 0.05 });
+        break;
+      case 'assembler':
+        for (let i = 0; i < 3; i++) b({ type: 'bandpass', freq: 700 + i * 450, q: 2.5, dur: 0.06, gain: 0.4, at: i * 0.13 });
+        b({ type: 'bandpass', freq: 2400, q: 1, dur: 0.22, gain: 0.08, attack: 0.08, at: 0.1 });
+        break;
+      case 'entailler':
+        n({ freq: 190, to: 110, dur: 0.12, gain: 0.5, at: 0.12 });
+        b({ type: 'bandpass', freq: 1100, q: 1.4, dur: 0.07, gain: 0.6, at: 0.12 });
+        break;
+      case 'frapper':
+        b({ type: 'lowpass', freq: 500, dur: 0.12, gain: 0.7, at: 0.1 });
+        break;
+      case 'lancer':
+        b({ type: 'bandpass', freq: 500, to: 1700, q: 1.6, dur: 0.24, gain: 0.25, attack: 0.09 });
+        break;
+      case 'manger':
+        for (let i = 0; i < 3; i++) b({ type: 'bandpass', freq: 850 - i * 90, q: 1.2, dur: 0.07, gain: 0.25, at: i * 0.2 });
+        break;
+      case 'batir':
+        for (let i = 0; i < 4; i++) {
+          n({ freq: 130 + i * 14, to: 80, dur: 0.12, gain: 0.35, at: i * 0.19 });
+          b({ type: 'bandpass', freq: 900 + i * 130, q: 1.3, dur: 0.06, gain: 0.3, at: i * 0.19 });
+        }
+        break;
+      case 'allumer':
+        for (let i = 0; i < 2; i++) b({ type: 'highpass', freq: 3800, dur: 0.04, gain: 0.13, at: i * 0.22 });
+        b({ type: 'lowpass', freq: 200, to: 900, dur: 0.9, gain: 0.5, attack: 0.3, at: 0.35 });
+        break;
+      case 'cuire':
+        b({ type: 'highpass', freq: 3200, dur: 1.3, gain: 0.04, attack: 0.05 });
+        break;
+      case 'decouverte':
+        // Trois notes graves et lentes, à peine posées sur le ressac.
+        [220, 330, 495].forEach((freq, i) => n({ freq, dur: 2.2 - i * 0.3, gain: 0.075, attack: 0.05, at: i * 0.2 }));
+        break;
+      case 'detonation':
+        b({ type: 'lowpass', freq: 1400, to: 60, dur: 1.6, gain: 0.9 });
+        n({ freq: 90, to: 28, dur: 0.9, gain: 0.9 });
+        break;
+      case 'resonance':
+        [196, 197.6, 588].forEach((freq, i) => n({ freq, dur: 5, gain: i < 2 ? 0.13 : 0.03, attack: 0.6 }));
+        break;
+      case 'levitation':
+        n({ freq: 140, to: 420, dur: 2.4, gain: 0.12, attack: 0.5 });
+        n({ freq: 211, to: 634, dur: 2.4, gain: 0.06, attack: 0.7 });
+        break;
+      case 'croissance':
+        for (let i = 0; i < 7; i++) b({ type: 'bandpass', freq: 400 + Math.random() * 900, q: 4, dur: 0.09, gain: 0.3, at: i * 0.09 });
+        break;
+      case 'eau':
+        b({ type: 'lowpass', freq: 300, to: 1600, dur: 0.6, gain: 0.7, attack: 0.04 });
+        break;
+    }
+  }
+
+  private gull(gain: number): void {
+    const pan = Math.random() * 1.6 - 0.8, pitch = 0.9 + Math.random() * 0.25, cries = 2 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < cries; i++) {
+      this.tone({ wave: 'sawtooth', freq: 1450 * pitch, to: 880 * pitch, dur: 0.34 - i * 0.02, gain: gain * (1 - i * 0.13), attack: 0.07, pan, at: i * 0.42 });
+    }
+  }
+
+  private envelope(at: number, dur: number, gain: number, attack: number, pan: number): { input: GainNode; from: number } {
+    const ctx = this.ctx!, from = ctx.currentTime + at, g = ctx.createGain(), p = ctx.createStereoPanner();
+    g.gain.setValueAtTime(0.0001, from);
+    g.gain.exponentialRampToValueAtTime(Math.max(gain, 0.0002), from + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, from + attack + dur);
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    g.connect(p).connect(this.master);
+    return { input: g, from };
+  }
+
+  private burst({ type, freq, to, q = 0.7, dur, gain, attack = 0.004, pan = 0, at = 0 }: Burst): void {
+    if (!this.ctx || this.muted) return;
+    const { input, from } = this.envelope(at, dur, gain * BURST_GAIN, attack, pan);
+    const source = this.ctx.createBufferSource(), filter = this.ctx.createBiquadFilter();
+    source.buffer = this.noise;
+    source.loop = true;
+    filter.type = type;
+    filter.Q.value = q;
+    filter.frequency.setValueAtTime(freq, from);
+    if (to) filter.frequency.exponentialRampToValueAtTime(to, from + attack + dur);
+    source.connect(filter).connect(input);
+    source.start(from, Math.random() * 4);
+    source.stop(from + attack + dur + 0.02);
+  }
+
+  private tone({ wave = 'sine', freq, to, dur, gain, attack = 0.005, pan = 0, at = 0 }: Tone): void {
+    if (!this.ctx || this.muted) return;
+    const { input, from } = this.envelope(at, dur, gain, attack, pan);
+    const o = this.ctx.createOscillator();
+    o.type = wave;
+    o.frequency.setValueAtTime(freq, from);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, from + attack + dur);
+    o.connect(input);
+    o.start(from);
+    o.stop(from + attack + dur + 0.02);
+  }
+}

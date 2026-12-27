@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  attribute, cameraPosition, cameraViewMatrix, float, max, mix, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, vec2, vec3, vec4,
+  attribute, cameraPosition, cameraViewMatrix, float, max, mix, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import type { Textures } from './textures';
 import type { N } from './tsl';
@@ -38,13 +38,18 @@ function rockLayers(tex: Textures) {
   };
 }
 
+/** Sol trempé par la pluie, 0 à 1. */
+export const soaked: N = uniform(0);
+/** Le vent forcit avec la dépression. */
+export const windForce: N = uniform(1);
+
 /** Noircit et lustre ce que la mer mouille ; renvoie 1 au ras de l'eau, 0 au sec. */
 const wetness = (p: N, tex: Textures, top: number): N =>
   float(1).sub(smoothstep(top * 0.35, top, p.y.sub(texture(tex.noise, p.xz.mul(0.06)).r.sub(0.5).mul(0.7))));
 
 export function rockMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   const { albedo, bump, cavity, n, p } = rockLayers(tex);
-  const wet = wetness(p, tex, 1.05);
+  const wet: N = max(wetness(p, tex, 1.05), soaked.mul(0.75));
   // Mousse sur les faces tournées vers le ciel, hors de portée des embruns.
   const moss = smoothstep(0.55, 0.9, n.y.add(texture(tex.noise, p.xz.mul(0.17)).g.sub(0.5))).mul(smoothstep(2.2, 4.5, p.y));
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
@@ -78,7 +83,7 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   // Le relief fin de la roche décide où le sable s'accumule : transitions nettes, pas de fondu mou.
   const steep: N = smoothstep(0.80, 0.90, n.y.sub(relief.sub(0.5).mul(0.3)).sub(smoothstep(3, 7, p.y).mul(0.06))).toVar();
   const green: N = smoothstep(1.9, 3.4, p.y.add(blotch.sub(0.5).mul(3)).add(blade.sub(0.5).mul(1.4))).mul(steep);
-  const wet: N = wetness(p, tex, 0.75);
+  const wet: N = max(wetness(p, tex, 0.75), soaked.mul(0.6).mul(blotch.mul(0.5).add(0.6)));
 
   const dry: N = mix(albedo.mul(cavity), mix(sand, grass, green), steep);
   // Les rides ne marquent que par endroits ; ailleurs le sable est lisse, piétiné par la mer.
@@ -116,6 +121,6 @@ export function sway(weight: N, amount: number, phase: N): N {
   const p: N = positionGeometry;
   const gust: N = sin(time.mul(0.7).add(phase)).mul(0.5).add(0.6);
   const flutter: N = sin(time.mul(3.1).add(phase.mul(7)).add(p.x.mul(1.7)).add(p.z.mul(1.3)));
-  const push: N = gust.add(flutter.mul(0.25)).mul(amount).mul(max(weight, 0));
+  const push: N = gust.add(flutter.mul(0.25).mul(windForce)).mul(amount).mul(windForce).mul(max(weight, 0));
   return positionLocal.add(vec3(push.mul(0.6), push.mul(-0.15), push.mul(-0.8)));
 }

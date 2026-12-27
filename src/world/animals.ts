@@ -174,9 +174,11 @@ export class Animals {
     return true;
   }
 
-  update(dt: number, now: number, eye: THREE.Vector3, running: boolean): void {
+  update(dt: number, now: number, eye: THREE.Vector3, running: boolean, gullsOut: boolean): void {
     for (const a of this.list) this.live(a, dt, eye, running);
     for (const g of this.gulls) {
+      g.object.visible = gullsOut;
+      if (!gullsOut) continue;
       const t = now * 0.16 + g.phase, wide = g.radius;
       const x = g.x + Math.cos(t) * wide * 1.6, z = g.z + Math.sin(t) * wide;
       g.object.position.set(x, g.height + Math.sin(now * 0.4 + g.phase) * 1.5, z);

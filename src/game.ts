@@ -4,6 +4,8 @@ import { Bag } from './craft/bag';
 import { BASES, type Matter } from './craft/matter';
 import { BRANCHES, discovery, type DiscoveryId } from './craft/plans';
 import { FLOATS_NEEDED, fitsRaft } from './craft/raft';
+import type { Ground, Sound } from './audio/sound';
+import { DAWN, type Climate } from './survival/climate';
 import { Vitals } from './survival/vitals';
 import type { Player } from './player/player';
 import { Bench } from './ui/bench';
@@ -25,6 +27,11 @@ const TREE_WOOD = 5;
 const FIRE_REACH = 3.6;
 const HEARTH = 3;
 const TORCH_SECONDS = 240;
+/** Un toit protège le joueur, et un feu juste devant. */
+const ROOF = 2.2;
+const ROOF_FIRE = 3.6;
+/** Mètres entre deux bruits de pas. */
+const STRIDE = { marche: 0.78, course: 1.25 };
 
 interface World {
   player: Player;
@@ -36,6 +43,8 @@ interface World {
   camera: THREE.PerspectiveCamera;
   spawn: THREE.Vector3;
   sea: (x: number, z: number) => number;
+  climate: Climate;
+  sound: Sound;
 }
 
 /** Objet lancé, en vol. */
@@ -100,9 +109,15 @@ export class Game {
   private swing = 0;
   private readonly work = new Map<number, { done: number; left: number }>();
   private saveIn = 5;
+  private readonly climate: Climate;
+  private readonly sound: Sound;
+  private readonly lastStep = new THREE.Vector2();
+  private sky = { night: false, clouds: false };
+  /** À l'abri de la pluie. */
+  sheltered = false;
 
   constructor(private readonly world: World, private readonly touch: boolean) {
-    ({ player: this.player, items: this.items, effects: this.effects, raft: this.raft, animals: this.animals, camp: this.camp } = world);
+    ({ player: this.player, items: this.items, effects: this.effects, raft: this.raft, animals: this.animals, camp: this.camp, climate: this.climate, sound: this.sound } = world);
     this.wake = new THREE.Vector2(world.spawn.x, world.spawn.z);
     this.bag = Bag.restore(read(SAVE_KEY));
     this.restoreState();
@@ -186,11 +201,60 @@ export class Game {
     this.hand.position.set((this.touch ? 0.17 : 0.34) - s * 0.12, (this.touch ? -0.24 : -0.3) + Math.sin(now * 1.6) * 0.006 - s * 0.05, -0.62 - s * 0.16);
     this.hand.rotation.set(0.35 - s * 1.1, 0.9, 0.15);
 
-    if (this.started) this.live(dt);
+    if (this.started) {
+      this.live(dt);
+      this.weather(dt);
+      this.listen();
+    }
     this.fly(dt);
-    this.animals.update(dt, now, this.eye, this.player.running);
+    this.animals.update(dt, now, this.eye, this.player.running, !this.climate.night && this.climate.rain < 0.3);
     this.items.update(dt, this.eye, this.target, now, sea);
-    this.effects.update(dt, now, this.eye, camera);
+    this.effects.update(dt, now, this.eye, camera, (x, z) => this.wear(x, z));
+  }
+
+  /** Un feu à découvert se consume bien plus vite sous la pluie ; un toit proche l'en protège. */
+  private wear(x: number, z: number): number {
+    return this.camp.near('abri', x, z, ROOF_FIRE) ? 1 : 1 + 3 * this.climate.rain;
+  }
+
+  /** Fait passer le temps, et prévient sobrement quand le ciel tourne. */
+  private weather(dt: number): void {
+    const c = this.climate;
+    c.update(dt);
+    const p = this.player.position;
+    this.sheltered = !this.player.aboard && !!this.camp.near('abri', p.x, p.z, ROOF);
+    const dusk = c.sun[1] < 0.12 && c.days % 1 > 0.5, clouds = c.clouds > 0.3;
+    if (dusk && !this.sky.night) this.toast('Le jour baisse. La nuit sera froide.');
+    else if (clouds && !this.sky.clouds) this.toast('Le vent tourne. Ça sent la pluie.');
+    this.sky = { night: dusk, clouds };
+  }
+
+  /** Règle le paysage sonore d'après le lieu, et fait entendre les pas. */
+  private listen(): void {
+    const p = this.player.position, h = heightAt(p.x, p.z), { climate, sound } = this;
+    const side = (x: number, z: number) => {
+      const d = Math.hypot(x, z) * Math.hypot(this.forward.x, this.forward.z) || 1;
+      return (this.forward.x * z - this.forward.z * x) / d;
+    };
+    const fire = this.effects.fireNear(p, 14), at = fire?.mesh.position;
+    sound.update({
+      sea: 1 / (1 + Math.max(0, h - 0.6) * 0.3),
+      seaPan: side(p.x, p.z),
+      wind: 0.35 + Math.min(0.35, Math.max(0, h) * 0.03) + 0.6 * climate.clouds,
+      rain: climate.rain * (this.sheltered ? 0.6 : 1),
+      fire: at ? 1 / (1 + (Math.hypot(at.x - p.x, at.z - p.z) / 2.2) ** 2) : 0,
+      firePan: at ? side(at.x - p.x, at.z - p.z) : 0,
+      night: climate.night,
+    });
+
+    const gone = Math.hypot(p.x - this.lastStep.x, p.z - this.lastStep.y), { running } = this.player;
+    if (gone < (running ? STRIDE.course : STRIDE.marche)) return;
+    this.lastStep.set(p.x, p.z);
+    const floor = this.items.groundAt(p.x, p.z);
+    // Porté par le radeau, en l'air, ou déplacé d'un bond : pas de bruit de pas.
+    if (gone > 3 || this.player.aboard || this.eye.y - floor > 2.1) return;
+    const ground: Ground = h < -0.05 ? 'eau' : floor > h + 0.1 || slopeAt(p.x, p.z) > 0.7 ? 'roche' : h > 2.6 ? 'herbe' : 'sable';
+    sound.step(ground, running);
   }
 
   /** Froid, faim, et ce qu'on en voit. */
@@ -199,9 +263,9 @@ export class Game {
     const depth = this.player.aboard ? 0 : Math.max(0, -heightAt(p.x, p.z));
     const v = this.vitals;
     const torch = this.held?.plan === 'torche';
-    const exposure = (this.camp.near('abri', p.x, p.z, 2.2) ? 0.15 : 1) * (this.owns('manteau') ? 0.45 : 1) * (torch ? 0.5 : 1);
+    const exposure = (this.sheltered ? 0.15 : this.climate.chill) * (this.owns('manteau') ? 0.45 : 1) * (torch ? 0.5 : 1);
     const fainted = v.update(dt, { depth, exposure, nearFire: !!this.effects.fireNear(p, FIRE_REACH) });
-    if (torch && (this.torchLeft -= dt) <= 0) {
+    if (torch && (this.torchLeft -= dt * (this.sheltered ? 1 : 1 + 2 * this.climate.rain)) <= 0) {
       this.torchLeft = TORCH_SECONDS;
       this.spend(this.held!);
       this.toast('La torche s’éteint, consumée.');
@@ -215,6 +279,7 @@ export class Game {
     document.getElementById('cold')!.style.opacity = String(Math.max(0, 1 - v.warmth / 0.35).toFixed(2));
     if (fainted) {
       replay('faint');
+      this.climate.rest();
       this.raft.goHome();
       this.player.land(this.wake.x, this.wake.y);
       this.toast('Le froid t’a pris. Tu reprends conscience, transi.');
@@ -239,10 +304,12 @@ export class Game {
     const p = this.player.position, bed = this.camp.near('abri', p.x, p.z, 2.4);
     if (!bed) return;
     replay('faint');
+    const night = this.climate.sun[1] < 0.12;
     this.vitals.sleep();
+    this.climate.rest();
     this.wake.set(bed.x, bed.z);
     this.work.clear();
-    this.toast('Tu dors, à l’abri du vent. C’est ici que tu te réveilleras désormais.');
+    this.toast(night ? 'Tu dors jusqu’au matin. C’est ici que tu te réveilleras désormais.' : 'Tu te reposes un moment, à l’abri du vent. C’est ici que tu te réveilleras désormais.');
     this.saveState();
   }
 
@@ -256,11 +323,13 @@ export class Game {
     this.known.add(id);
     const d = discovery(id);
     this.toast(`Découverte : ${d.name}. ${d.note}`);
+    this.sound.play('decouverte');
     this.saveState();
   }
 
   /** Met au sac et l'annonce d'un mot. */
   private gain(m: Matter): void {
+    this.sound.play('prendre');
     this.bag.add(m);
     const el = document.getElementById('bag')!;
     el.textContent = `+ ${m.name} (${this.bag.count(m.key)})`;
@@ -370,11 +439,13 @@ export class Game {
     if (slopeAt(x, z) > 0.45) return this.toast('Le sol est trop pentu ici.');
     if (this.camp.near(m.plan as 'abri' | 'foyer', x, z, 2.5)) return this.toast('Il y en a déjà un ici.');
     if (!this.spend(m)) return;
+    this.sound.play('batir');
     this.camp.place({ matter: m, x, z, yaw: Math.atan2(this.eye.x - x, this.eye.z - z) });
     this.saveState();
   }
 
   private wound(a: Animal, damage: number): void {
+    this.sound.play('frapper');
     if (!this.animals.hurt(a, damage)) return;
     const { x, z } = a.object.position;
     this.items.drop(BASES.chair, x, z);
@@ -390,6 +461,7 @@ export class Game {
 
   private roast(raw: Matter, cooked: Matter): void {
     if (!this.spend(raw)) return;
+    this.sound.play('cuire');
     this.gain(cooked);
     this.hold(cooked);
     this.discover('cuisson');
@@ -397,6 +469,7 @@ export class Game {
 
   private hurl(m: Matter, damage: number, speed: number): void {
     if (!this.spend(m)) return;
+    this.sound.play('lancer');
     const object = this.items.mesh(m);
     object.position.copy(this.eye).addScaledVector(this.forward, 0.6);
     object.position.y -= 0.12;
@@ -441,6 +514,7 @@ export class Game {
     const w = this.work.get(tree) ?? { done: 0, left: TREE_WOOD };
     this.work.set(tree, w);
     if (w.left === 0) return this.toast('Cet arbre n’a plus rien à céder.');
+    this.sound.play('entailler');
     w.done += bite * 0.6;
     if (w.done < 1) return;
     w.done = 0;
@@ -453,6 +527,7 @@ export class Game {
   private eat(m: Matter, nourishment: number): void {
     if (!this.spend(m)) return;
     this.vitals.eat(nourishment);
+    this.sound.play('manger');
     // Le vivant instable continue de vivre, une fois avalé.
     if (m.props.instabilite * m.props.vivant < 0.4) return;
     this.player.levitate(7);
@@ -465,10 +540,12 @@ export class Game {
     const hearth = this.camp.near('foyer', x, z, 1.4);
     if (hearth) ({ x, z } = hearth);
     if (heightAt(x, z) < 0.35) return this.toast('Trop humide. La braise se noie.');
+    if (this.climate.rain > 0.3 && !this.camp.near('abri', x, z, ROOF_FIRE)) return this.toast('La pluie noie la braise. Il faudrait un toit.');
     // Une étincelle naît de deux choses dures ; le sac en contient-il ?
     const hard = this.bag.list().flatMap((s) => (s.count > 1 ? [s.matter, s.matter] : [s.matter])).map((k) => k.props.durete).sort((a, b) => b - a);
     if (!lit && (hard[0] ?? 0) * (hard[1] ?? 0) < 0.5) return this.toast('Rien à faire jaillir : il manque une étincelle.');
     if (!this.spend(m)) return;
+    this.sound.play('allumer');
     const p = this.items.drop(m, x, z);
     this.items.collect(p);
     this.effects.ignite(p.object, burnTime(m) * this.shielded(x, z), 0.55 + 0.3 * m.props.inflammabilite);
@@ -478,6 +555,7 @@ export class Game {
   private extendRaft(m: Matter): void {
     if (!this.raft.exists && !this.raft.launch(...this.ahead(1.5))) return this.toast('La mer brise trop fort ici.');
     if (!this.spend(m)) return;
+    this.sound.play('eau');
     const wasReady = this.raft.state.ready;
     this.raft.add(m);
     const { floats, ready } = this.raft.state;
@@ -494,7 +572,7 @@ export class Game {
     this.saveIn = 5;
     const { warmth, food } = this.vitals, { home, parts } = this.raft;
     write(STATE_KEY, JSON.stringify({
-      warmth, food, raft: { x: home.x, z: home.y, parts }, known: [...this.known], camp: this.camp.built, wake: this.wake.toArray(),
+      warmth, food, days: this.climate.days, raft: { x: home.x, z: home.y, parts }, known: [...this.known], camp: this.camp.built, wake: this.wake.toArray(),
     }));
   }
 
@@ -504,6 +582,7 @@ export class Game {
       if (!s) return;
       if (s.warmth > 0 && s.warmth <= 1) this.vitals.warmth = Math.max(0.3, s.warmth);
       if (s.food >= 0 && s.food <= 1) this.vitals.food = s.food;
+      if (s.days >= DAWN && s.days < 1e6) this.climate.days = s.days;
       const ids = new Set(BRANCHES.flatMap((b) => b.items.map((d) => d.id)));
       for (const id of s.known) if (ids.has(id)) this.known.add(id);
       for (const b of s.camp) this.camp.place(b);
@@ -536,6 +615,7 @@ export class Game {
   private assemble(parts: Matter[]): Assembly | null {
     if (!canAssemble(parts) || !this.bag.take(parts)) return null;
     const result = assemble(parts);
+    this.sound.play(result.effect ? CUES[result.effect.kind] : 'assembler');
     if (!result.effect) this.bag.add(result.item);
     else this.unleash(result.item, result.effect, parts);
     if (result.plan) this.discover(result.plan.id);
@@ -592,6 +672,8 @@ export class Game {
     this.toastTimer = window.setTimeout(() => el.classList.remove('on'), 5000);
   }
 }
+
+const CUES = { embrasement: 'allumer', detonation: 'detonation', croissance: 'croissance', resonance: 'resonance', levitation: 'levitation' } as const;
 
 /** Secondes de flamme que donne une matière. */
 const burnTime = (m: Matter) => 25 + 110 * usesOf(m).bruler * Math.sqrt(m.mass);

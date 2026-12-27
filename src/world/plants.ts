@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, float, hash, instanceIndex, mix, positionGeometry, texture, uv, vec3 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import { fbm, rng } from '../core/noise';
+import { daylight } from './sky';
 import { sway } from './materials';
 import { heightAt, shoreZ, slopeAt } from './terrain';
 import type { N } from './tsl';
@@ -62,7 +63,7 @@ export async function createTrees(q: Quality): Promise<{ group: THREE.Group; col
       const leaf: THREE.MeshPhongMaterial = tree.leavesMesh.material;
       const m = new THREE.MeshStandardNodeMaterial({ map: leaf.map, alphaTest: 0.45, side: THREE.DoubleSide, color: 0x8a9a68, roughness: 0.95 });
       // Lumière qui traverse les aiguilles à contre-jour.
-      m.emissiveNode = (texture(leaf.map!, uv()) as N).rgb.mul(vec3(0.07, 0.07, 0.022));
+      m.emissiveNode = (texture(leaf.map!, uv()) as N).rgb.mul(vec3(0.07, 0.07, 0.022)).mul(daylight);
       m.positionNode = sway((attribute('uv', 'vec2') as N).y.mul(0.5).add(0.5), 0.45, float(spot.seed % 7));
       const leaves = new THREE.Mesh(tree.leavesMesh.geometry, m);
       leaves.castShadow = leaves.receiveShadow = true;

@@ -119,7 +119,8 @@ export class Effects {
     el.classList.add('on');
   }
 
-  update(dt: number, now: number, eye: THREE.Vector3, camera: THREE.PerspectiveCamera): void {
+  /** `wear` : vitesse à laquelle un feu se consume à cet endroit (1 au sec, plus sous la pluie). */
+  update(dt: number, now: number, eye: THREE.Vector3, camera: THREE.PerspectiveCamera, wear: (x: number, z: number) => number): void {
     for (const g of this.glows) {
       if (g.owner) g.owner.getWorldPosition(g.light.position).y += 0.6;
       if (g.owner && (g.left -= dt) <= 0) g.owner = null;
@@ -128,12 +129,15 @@ export class Effects {
     }
     for (let i = this.fires.length - 1; i >= 0; i--) {
       const f = this.fires[i];
-      f.left -= dt;
+      f.left -= dt * wear(f.mesh.position.x, f.mesh.position.z);
+      const glow = this.glows.find((g) => g.owner === f.object);
+      if (glow) glow.left = f.left;
       f.mesh.rotation.y = Math.atan2(eye.x - f.mesh.position.x, eye.z - f.mesh.position.z);
       const life = Math.max(0, f.left / f.total);
       f.mesh.scale.y = f.mesh.scale.x * Math.min(1, life * 3);
       f.object.scale.setScalar(0.3 + 0.7 * life);
       if (f.left <= 0) {
+        this.unglow(f.object);
         this.group.remove(f.mesh, f.object);
         this.fires.splice(i, 1);
       }

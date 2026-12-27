@@ -5,7 +5,7 @@ import {
 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import type { Textures } from '../world/textures';
-import { hazeColor, sunColor, sunDir } from '../world/sky';
+import { daylight, hazeColor, sunColor, sunDir, zenith } from '../world/sky';
 import { WORLD_SIZE, heightAt } from '../world/terrain';
 import type { N as Node } from '../world/tsl';
 import { SHOAL_DEPTH, SHOAL_MIN, WaveProbe } from './probe';
@@ -167,7 +167,7 @@ export class Ocean {
       const facing: Node = normalize(normal.add(vec3(V.x, 0, V.z).mul(spread.mul(0.35)))).toVar();
       const R: Node = reflect(V.negate(), facing).toVar();
       R.y.assign(R.y.abs().add(spread.mul(0.25)));
-      const sky: Node = q.post ? skyColor(normalize(R)).min(vec3(2)) : mix(hazeColor(normalize(R)), vec3(0.2, 0.28, 0.39), smoothstep(0.05, 0.8, R.y));
+      const sky: Node = q.post ? skyColor(normalize(R)).rgb.min(vec3(2)) : mix(hazeColor(normalize(R)), zenith.mul(vec3(2.67, 2.24, 1.86)), smoothstep(0.05, 0.8, R.y));
       const grazing: Node = float(1).sub(clamp(normalize(mix(normal, vec3(0, 1, 0), 0.35)).dot(V), 0, 1));
       const fresnel: Node = pow(grazing, 5).mul(0.98).add(0.02).toVar();
 
@@ -183,11 +183,11 @@ export class Ocean {
       const water: Node = mix(vec3(0.012, 0.04, 0.047), vec3(0.075, 0.1, 0.085), shallow);
       const against: Node = pow(clamp(sunDir.dot(V.negate()), 0, 1), 3);
       const lift: Node = clamp(p.y.sub(0.2).div(1.8), 0, 1);
-      const body: Node = water.mul(1.25).add(vec3(0.05, 0.13, 0.1).mul(lift.mul(against.mul(1.2).add(0.25))));
+      const body: Node = water.mul(1.25).add(vec3(0.05, 0.13, 0.1).mul(lift.mul(against.mul(1.2).add(0.25)))).mul(daylight);
 
       const surface: Node = body.mul(float(1).sub(fresnel)).add(sky.mul(fresnel)).add(spec).toVar();
       const light: Node = max(normal.dot(sunDir), 0).mul(0.75).add(0.55);
-      const foamLit: Node = mix(vec3(0.62, 0.66, 0.7), sunColor.mul(1.1), 0.25).mul(light);
+      const foamLit: Node = mix(vec3(0.62, 0.66, 0.7).mul(daylight.min(1.25)), sunColor.mul(1.1), 0.25).mul(light);
       surface.assign(mix(surface, foamLit, foam.mul(0.9)));
 
       // Longueur d'eau traversée par le regard, bien plus grande que la profondeur en vue rasante.

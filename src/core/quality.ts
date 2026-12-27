@@ -26,6 +26,10 @@ export interface Quality {
   boulderDetail: number;
   treeDetail: number;
   pebbles: number;
+  /** Gouttes de pluie au plus fort. */
+  rain: number;
+  /** Écart de hauteur du soleil avant de recalculer l'éclairage d'ambiance. */
+  skyStep: number;
   grass: number;
 }
 
@@ -47,6 +51,8 @@ const QUALITIES: Record<QualityName, Quality> = {
     boulderDetail: 14,
     treeDetail: 1,
     pebbles: 2600,
+    rain: 5200,
+    skyStep: 0.012,
     grass: 26000,
   },
   mobile: {
@@ -66,6 +72,8 @@ const QUALITIES: Record<QualityName, Quality> = {
     boulderDetail: 9,
     treeDetail: 0.45,
     pebbles: 1100,
+    rain: 1800,
+    skyStep: 0.024,
     grass: 1200,
   },
 };

@@ -6,9 +6,12 @@ import { Ocean } from './ocean/ocean';
 import { Player } from './player/player';
 import { bindTouch } from './player/touch';
 import { Hud } from './ui/hud';
-import { SUN_COLOR, SUN_DIR, bakeEnvironment, createSky } from './world/sky';
+import { Sound } from './audio/sound';
+import { Climate } from './survival/climate';
+import { Rain } from './world/rain';
+import { SkyCycle, createSky, sunDir } from './world/sky';
 import { WORLD_SIZE, heightAt, shoreZ } from './world/terrain';
-import { rockMaterial, terrainMaterial, woodMaterial } from './world/materials';
+import { rockMaterial, soaked, terrainMaterial, windForce, woodMaterial } from './world/materials';
 import { Animals } from './world/animals';
 import { Camp } from './world/camp';
 import { Effects } from './world/effects';
@@ -37,7 +40,9 @@ async function boot(): Promise<void> {
   const q = pickQuality();
   const view = await createView(canvas, q);
   const { renderer } = view;
-  const hud = new Hud(q, view.backend, view.adapt);
+  const sound = new Sound();
+  const climate = new Climate();
+  const hud = new Hud(q, view.backend, sound, view.adapt);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 1200);
@@ -45,11 +50,9 @@ async function boot(): Promise<void> {
 
   const sky = createSky(tex);
   scene.add(sky.dome);
-  scene.environment = bakeEnvironment(renderer, sky.dome);
-  scene.environmentIntensity = 0.75;
   scene.fogNode = sky.fogNode;
 
-  const sun = new THREE.DirectionalLight(SUN_COLOR, 6.8);
+  const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(q.shadowSize);
   sun.shadow.camera.left = sun.shadow.camera.bottom = -38;
@@ -58,6 +61,11 @@ async function boot(): Promise<void> {
   sun.shadow.normalBias = 0.05;
   sun.shadow.radius = 1.6;
   scene.add(sun, sun.target);
+  const cycle = new SkyCycle(renderer, scene, sky.bakeScene, sun, q.skyStep);
+  cycle.onLightning = (far) => sound.thunder(far);
+  cycle.update(climate, 0);
+  const rain = new Rain(q);
+  scene.add(rain.mesh);
 
   const terrain = buildTerrain(q.terrainSegments, terrainMaterial(tex));
   scene.add(terrain);
@@ -85,7 +93,7 @@ async function boot(): Promise<void> {
   const animals = new Animals(items);
   const camp = new Camp(items);
   scene.add(raft.group, animals.group, camp.group);
-  const game = new Game({ player, items, effects, raft, animals, camp, camera, spawn, sea: ocean.surface }, isTouch);
+  const game = new Game({ player, items, effects, raft, animals, camp, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
 
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
@@ -115,24 +123,29 @@ async function boot(): Promise<void> {
     sky.dome.position.copy(eye);
     // L'ombre suit le joueur par pas entiers, sinon ses bords scintillent.
     sun.target.position.set(Math.round(eye.x / 4) * 4, 0, Math.round(eye.z / 4) * 4);
-    sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 110);
+    sun.position.copy(sun.target.position).addScaledVector(sunDir.value, 110);
     game.update(dt, clock.getElapsed());
+    cycle.update(climate, dt);
+    rain.update(climate.rain, eye, game.sheltered);
+    soaked.value = climate.soaked;
+    windForce.value = 1 + 0.9 * climate.clouds;
     if (raft.exists) ocean.calm.value.set(raft.group.position.x, raft.group.position.z);
     ocean.update(renderer, camera, eye, clock.getElapsed());
     view.render(scene, camera);
     hud.tick();
   });
 
-  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, game, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
+  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, game, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
 
   start.disabled = false;
   start.textContent = 'Commencer';
   document.getElementById('keys')!.textContent = isTouch
     ? 'Pouce gauche : marcher (pousser loin pour courir). Pouce droit : regarder.'
-    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser · R ou molette : changer d’objet · Tab : atelier';
+    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser · R ou molette : changer d’objet · Tab : atelier · M : son';
   start.onclick = () => {
     document.getElementById('intro')!.classList.add('gone');
     document.getElementById('game')!.hidden = false;
+    sound.start();
     game.start();
     game.toast('Le froid gagne. Fouille la plage et les pins, puis ouvre l’atelier : deux choses dures, pour commencer.');
     if (!isTouch) canvas.requestPointerLock()?.catch?.(() => {});

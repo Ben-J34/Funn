@@ -17,7 +17,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, plans, radeau, survie, houle, terrain, sac
+npm test           # règles d'assemblage, plans, radeau, survie, climat, houle, terrain, sac
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
@@ -51,7 +51,11 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Gestes** (`Game.findGesture()`) : un seul geste proposé à la fois, déduit de l'objet tenu et de ce qui est devant le joueur.
 - **Radeau** : règles dans `src/craft/raft.ts`, mouvement dans `src/world/raft.ts`. `src/ocean/probe.ts` calcule la hauteur des vagues sur le processeur, à partir du même spectre que la surface dessinée ; les coefficients de hauts-fonds sont partagés avec le shader.
 - **Animaux** (`src/world/animals.ts`) : géométrie et mouvements générés ; `lives()` borne leur milieu.
-- **Sauvegarde** : `localStorage`, clés `funn.bag` (sac) et `funn.state` (jauges, découvertes, constructions, radeau, lieu de réveil). Les objets posés au sol et les feux ne sont pas conservés.
+- **Temps et météo** (`src/survival/climate.ts`, sans Three.js) : tout découle de `days`, seul nombre sauvegardé. Cycle de 20 min, dont 64 % de jour ; dépressions déterministes, toujours annoncées par les nuages. Froid de la nuit et de la pluie dans `chill` ; un toit (`abri`) protège le joueur et le feu.
+- **Ciel** (`src/world/sky.ts`) : table `HOURS` de teintes par hauteur de soleil, interpolée dans des uniforms. Une seule lumière directionnelle, soleil puis lune ; elle change de direction à `HANDOVER`, où son éclat est nul. L'ambiance est recalculée dans la même texture quand le soleil a bougé de `skyStep`. Three ne rafraîchit un matériau sans nœud que si `environmentIntensity` change : `SkyCycle` la fait varier d'un écart infime, ne pas l'enlever.
+- **Pluie** (`src/world/rain.ts`) : traits calculés dans le vertex shader. `soaked` et `windForce` (`materials.ts`) mouillent le sol et forcent le vent.
+- **Son** (`src/audio/sound.ts`) : tout est synthétisé (Web Audio). `update` règle les nappes, `play` et `step` les sons brefs ; volume réglé pour que les pas passent au-dessus du ressac. Touche M ou bouton « Son », choix gardé dans `funn.sound`.
+- **Sauvegarde** : `localStorage`, clés `funn.bag` (sac) et `funn.state` (jauges, heure, découvertes, constructions, radeau, lieu de réveil). Les objets posés au sol et les feux ne sont pas conservés.
 
 ## Publication
 
@@ -61,4 +65,4 @@ WebGPU exige HTTPS ou `localhost` : par l'adresse IP du réseau local, un télé
 
 ## Suite envisagée
 
-Nuit et météo ; son ; pêche ; monter à bord de l'épave ; outils en cuivre et usure ; objets posés sauvegardés ; écume persistante.
+Pêche ; monter à bord de l'épave ; outils en cuivre et usure ; objets posés sauvegardés ; écume persistante.
