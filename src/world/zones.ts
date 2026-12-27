@@ -1,10 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cameraPosition, cos, cross, float, floor, fract, mix, normalLocal, positionGeometry, positionWorld, sin, smoothstep, uniform, vec3 } from 'three/tsl';
+import { Fn, attribute, cameraPosition, cos, cross, float, floor, fract, mix, normalLocal, positionGeometry, sin, smoothstep, uniform, vec3 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import { fbm, rng, smoothstep as ease } from '../core/noise';
 import { DETAIL } from '../core/renderer';
-import { toView, windSway } from './materials';
-import { sunColor, sunDir } from './sky';
+import { throughLight, toView, windSway } from './materials';
 import { WORLD_SIZE, beachMask, heightAt, meadow } from './terrain';
 import type { N } from './tsl';
 
@@ -151,16 +150,10 @@ function unpackSpot(range: number): { at: N; size: N; turn: N; thin: N } {
   return { at: spot.xyz, size: size.mul(shown), turn: fract(spot.x.mul(12.9).add(spot.z.mul(78.2))).mul(6.283), thin: mix(float(1), float(2.4), away.min(1)) };
 }
 
-/** Lumière qui traverse une feuille quand on regarde vers le soleil. */
-function throughLight(tone: N, tip: N): N {
-  const toward: N = (cameraPosition as N).sub(positionWorld).normalize().negate().dot(sunDir).max(0);
-  return tone.mul(sunColor).mul(toward.pow(3).mul(0.9).add(0.06)).mul(tip);
-}
-
 /** Buissons bas et drus au pied des falaises et sur les replats : verts, ou bruyère aux pointes fanées. */
 function shrubCrop(q: Quality, ground: Ground): Crop {
   const rand = rng(51), pos: number[] = [], nor: number[] = [], tint: number[] = [], index: number[] = [];
-  const STEMS = q.smallShadows ? 17 : 10, LEAVES = q.smallShadows ? 13 : 8;
+  const STEMS = q.smallShadows ? 17 : 10, LEAVES = q.smallShadows ? 20 : 11;
   const quad = (at: THREE.Vector3, along: THREE.Vector3, across: THREE.Vector3, long: number, wide: number, tone: number) => {
     const base = pos.length / 3;
     for (const [l, w] of [[0, 0.35], [0, -0.35], [0.55, 1], [0.55, -1], [1, 0.1], [1, -0.1]]) {
@@ -181,7 +174,7 @@ function shrubCrop(q: Quality, ground: Ground): Crop {
       const t = 0.25 + (0.75 * (i + rand())) / LEAVES, turn = i * 2.4 + rand();
       const out = side.clone().multiplyScalar(Math.cos(turn)).add(new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(Math.sin(turn)));
       const along = dir.clone().multiplyScalar(0.8).add(out).normalize();
-      quad(dir.clone().multiplyScalar(len * t), along, new THREE.Vector3().crossVectors(along, dir).normalize(), 0.075 + rand() * 0.05, 0.016 + rand() * 0.012, 0.25 + 0.75 * t);
+      quad(dir.clone().multiplyScalar(len * t), along, new THREE.Vector3().crossVectors(along, dir).normalize(), 0.045 + rand() * 0.035, 0.008 + rand() * 0.007, 0.25 + 0.75 * t);
     }
   }
   const geometry = new THREE.BufferGeometry();

@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import {
-  attribute, cameraPosition, cameraViewMatrix, float, max, mix, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4,
+  attribute, cameraPosition, cameraViewMatrix, float, max, mix, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4, normalGeometry, select,
 } from 'three/tsl';
+import { daylight, sunColor, sunDir } from './sky';
 import { WORLD_SIZE } from './terrain';
 import type { Textures } from './textures';
 import type { N } from './tsl';
@@ -17,25 +18,37 @@ function triplanar(tex: THREE.Texture, p: N, n: N, scale: number): { value: N; n
   return { value: x.mul(k.x).add(y.mul(k.y)).add(z.mul(k.z)), normal: bump };
 }
 
+/** Coordonnées en mètres qui épousent un pan d'ouvrage : `v` suit la pente, `u` la croise. À plat, le plan du sol. */
+export function drape(): N {
+  const p: N = positionGeometry, n: N = normalGeometry, a: N = n.abs().toVar();
+  const slope: N = select(a.x.greaterThan(a.z), vec2(p.z, p.y.sub(p.x.mul(n.x.sign()).mul(0.6))), vec2(p.x, p.y.sub(p.z.mul(n.z.sign()).mul(0.6))));
+  return select(a.y.greaterThan(0.94), p.xz, slope);
+}
+
+/** Couleur photographiée, centrée sur 1 : à multiplier par une teinte. */
+export const gain = (c: N): N => c.mul(2).pow(1.7);
+
 export const toView = (worldNormal: N): N => (cameraViewMatrix as N).mul(vec4(worldNormal, 0)).xyz.normalize();
 
 function rockLayers(tex: Textures) {
   const p: N = positionWorld, n: N = normalWorldGeometry;
   const big = triplanar(tex.rock, p, n, 0.13);
-  const fine = triplanar(tex.rock, p, n, 0.71);
-  const relief: N = big.value.a.mul(0.6).add(fine.value.a.mul(0.4)).toVar();
+  // Grain de vraie roche. Sur mobile, sa seule couleur ; le relief vient alors du motif calculé.
+  const shot: N = triplanar(tex.photo.roche.c, p, n, 0.46).value.rgb.toVar();
+  const fine = tex.rich ? triplanar(tex.photo.roche.d, p, n, 0.46) : null;
+  const relief: N = big.value.a.mul(0.6).add((fine ? fine.value.b : shot.g).mul(0.4)).toVar();
   const stain: N = texture(tex.noise, p.xz.mul(0.021).add(p.y.mul(0.03))).r;
   // Lits de couleur dans la falaise, ondulés comme les strates du relief.
   const bed: N = texture(tex.noise, vec2(p.x.add(p.z).mul(0.006), p.y.mul(0.11).add(stain.mul(0.25)))).r;
   const albedo: N = mix(vec3(0.05, 0.049, 0.05), vec3(0.235, 0.215, 0.195), smoothstep(0.24, 0.68, relief))
     .mul(mix(vec3(0.72, 0.78, 0.88), vec3(1.18, 1.0, 0.8), smoothstep(0.35, 0.65, bed)))
-    .mul(stain.mul(0.5).add(0.75));
+    .mul(stain.mul(0.5).add(0.75)).mul(gain(shot));
   // Lichen clair, par plaques.
   const lichen: N = smoothstep(0.6, 0.72, texture(tex.noise, p.xz.add(p.y).mul(0.23)).g).mul(smoothstep(0.45, 0.6, relief));
   const cavity: N = smoothstep(0.14, 0.56, relief).mul(0.82).add(0.18).toVar();
   return {
     albedo: mix(albedo, vec3(0.27, 0.27, 0.215), lichen.mul(0.4)), relief, cavity,
-    bump: big.normal.mul(1.9).add(fine.normal.mul(1.2)), n, p,
+    bump: fine ? big.normal.mul(1.5).add(fine.normal.mul(1.7)) : big.normal.mul(2.1), n, p,
   };
 }
 
@@ -43,6 +56,19 @@ function rockLayers(tex: Textures) {
 export const soaked: N = uniform(0);
 /** Le vent forcit avec la dépression. */
 export const windForce: N = uniform(1);
+
+/** Lumière qui traverse une feuille quand on regarde vers le soleil ; `tip` : finesse, 0 à 1. */
+export function throughLight(tone: N, tip: N): N {
+  const toward: N = (cameraPosition as N).sub(positionWorld).normalize().negate().dot(sunDir).max(0);
+  return tone.mul(sunColor).mul(toward.pow(3).mul(0.9).add(0.06)).mul(tip);
+}
+
+/** Réseau de lumière dansant au fond de l'eau : deux dentelles qui se croisent, effacées avec la profondeur. */
+function caustics(p: N, tex: Textures): N {
+  const drift: N = time.mul(0.018), lace = (at: N): N => texture(tex.noise, at).g;
+  const net: N = lace(p.xz.mul(0.16).add(vec2(drift, drift.mul(0.6)))).sub(lace(p.zx.mul(0.13).sub(vec2(drift.mul(0.7), drift)))).abs();
+  return smoothstep(0.17, 0, net).pow(2.4).mul(smoothstep(-0.02, -0.3, p.y)).mul(smoothstep(-4.5, -0.6, p.y)).mul(daylight);
+}
 
 /** Noircit et lustre ce que la mer mouille ; renvoie 1 au ras de l'eau, 0 au sec. */
 const wetness = (p: N, tex: Textures, top: number): N =>
@@ -54,7 +80,7 @@ export function rockMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   // Mousse sur les faces tournées vers le ciel, hors de portée des embruns.
   const moss = smoothstep(0.55, 0.9, n.y.add(texture(tex.noise, p.xz.mul(0.17)).g.sub(0.5))).mul(smoothstep(2.2, 4.5, p.y));
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
-  m.colorNode = mix(mix(albedo, vec3(0.075, 0.095, 0.035), moss.mul(0.8)), albedo.mul(0.42), wet).mul(cavity);
+  m.colorNode = mix(mix(albedo, vec3(0.075, 0.095, 0.035), moss.mul(0.8)), albedo.mul(0.42), wet).mul(cavity).mul(caustics(p, tex).add(1));
   m.aoNode = cavity;
   m.roughnessNode = mix(float(0.95), float(0.34), wet);
   m.normalNode = toView(n.add(bump).normalize());
@@ -71,36 +97,40 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   const rideA: N = texture(tex.sand, p.xz.mul(0.31)), rideB: N = texture(tex.sand, turned.mul(0.19).add(0.37));
   const which: N = smoothstep(0.42, 0.58, texture(tex.noise, p.xz.mul(0.031).add(0.6)).r);
   const ride: N = mix(rideA, rideB, which).toVar();
-  const grain: N = texture(tex.sand, turned.mul(1.9)).toVar();
+  const at: N = p.xz.mul(0.4), shotA: N = texture(tex.photo.sable.c, at).rgb;
+  const shot: N = gain(tex.rich ? mix(shotA, texture(tex.photo.sable.c, turned.mul(0.27).add(0.21)).rgb, which) : shotA).toVar();
+  const grain: N = (texture(tex.photo.sable.d, at) as N).toVar();
+  const sod: N = gain((texture(tex.sod, turned.mul(0.55)) as N).rgb).toVar();
   const speck: N = texture(tex.noise, p.xz.mul(5.3)).g;
   const sand: N = mix(vec3(0.24, 0.205, 0.16), vec3(0.4, 0.345, 0.27), blotch)
     .mul(smoothstep(0.2, 0.75, ride.a).mul(0.24).add(0.86))
-    .mul(mix(grain.a.mul(0.5).add(speck.mul(0.45)).add(0.52), float(1), far))
+    .mul(shot)
     // Laisses de mer : débris sombres déposés en lignes par les marées.
     .mul(float(1).sub(smoothstep(0.62, 0.74, texture(tex.noise, vec2(p.x.mul(0.09), p.y.mul(1.7))).g).mul(smoothstep(2.4, 1, p.y)).mul(0.13)));
   /** Herbe et ombre portée par les rochers, relevées à l'échelle de l'île. */
   const plan: N = (texture(tex.height, p.xz.div(WORLD_SIZE).add(0.5)) as N).level(0).toVar();
   const blade: N = texture(tex.noise, p.xz.mul(1.7)).g;
-  const grass: N = mix(vec3(0.05, 0.058, 0.02), vec3(0.19, 0.175, 0.07), texture(tex.noise, p.xz.mul(0.31)).g.mul(0.6).add(blade.mul(0.4)));
+  const grass: N = mix(vec3(0.05, 0.058, 0.02), vec3(0.19, 0.175, 0.07), texture(tex.noise, p.xz.mul(0.31)).g.mul(0.6).add(blade.mul(0.4))).mul(sod);
 
   // Le relief fin de la roche décide où le sable s'accumule : transitions nettes, pas de fondu mou.
   const steep: N = smoothstep(0.80, 0.90, n.y.sub(relief.sub(0.5).mul(0.3)).sub(smoothstep(3, 7, p.y).mul(0.06))).toVar();
   const green: N = smoothstep(1.9, 3.4, p.y.add(blotch.sub(0.5).mul(3)).add(blade.sub(0.5).mul(1.4))).mul(steep);
   // Sous l'herbe, un sol brun de racines et de brins morts, au bord rongé par le bruit.
   const turf: N = smoothstep(0.25, 0.75, plan.g.add(blade.sub(0.5).mul(0.7))).mul(steep).mul(float(1).sub(green)).toVar();
-  const litter: N = mix(vec3(0.085, 0.07, 0.036), vec3(0.2, 0.17, 0.085), speck.mul(0.5).add(blade.mul(0.5)));
+  const litter: N = mix(vec3(0.085, 0.07, 0.036), vec3(0.2, 0.17, 0.085), speck.mul(0.5).add(blade.mul(0.5))).mul(sod);
   const wet: N = max(wetness(p, tex, 0.75), soaked.mul(0.6).mul(blotch.mul(0.5).add(0.6)));
 
   const dry: N = mix(albedo.mul(cavity), mix(mix(sand, litter, turf.mul(0.85)), grass, green), steep).mul(float(1).sub(plan.b.mul(0.42)));
   // Les rides ne marquent que par endroits ; ailleurs le sable est lisse, piétiné par la mer.
   const ripples: N = smoothstep(0.38, 0.66, texture(tex.noise, p.xz.mul(0.052).add(0.2)).r).mul(0.42).add(0.1).toVar();
-  const waves: N = ride.xy.sub(0.5).mul(ripples).add(grain.xy.sub(0.5).mul(float(0.5).mul(float(1).sub(far))));
+  const waves: N = ride.xy.sub(0.5).mul(ripples).add(grain.xy.sub(0.5).mul(float(1.3).mul(float(1).sub(far.mul(0.7)))));
   const softBump: N = vec3(waves.x, 0, waves.y).mul(float(1).sub(wet.mul(0.85))).mul(float(1).sub(far.mul(0.45)));
 
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
-  m.colorNode = dry.mul(mix(float(1), float(0.4), wet));
+  m.colorNode = dry.mul(mix(float(1), float(0.4), wet)).mul(caustics(p, tex).mul(1.15).add(1));
   m.aoNode = mix(cavity, float(1), steep).mul(float(1).sub(plan.b.mul(0.6)));
-  m.roughnessNode = mix(float(0.97), float(0.17), wet.mul(mix(float(0.8), float(1), steep)));
+  // Les creux restent mats, les grains lavés accrochent un peu la lumière.
+  m.roughnessNode = mix(float(0.99).sub(grain.b.mul(0.13)), float(0.17), wet.mul(mix(float(0.8), float(1), steep)));
   m.normalNode = toView(n.add(mix(bump, softBump, steep)).normalize());
   return m;
 }

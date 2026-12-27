@@ -1,10 +1,11 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, positionGeometry, positionLocal, sin, texture, time, uniform, uv, vec3 } from 'three/tsl';
+import { attribute, float, normalMap, positionGeometry, positionLocal, sin, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import { DETAIL } from '../core/renderer';
 import { daylight } from './sky';
-import { sway, windForce } from './materials';
+import { gain, sway, throughLight, toView, windForce } from './materials';
 import { heightAt, shoreZ } from './terrain';
+import type { Textures } from './textures';
 import type { N } from './tsl';
 
 export interface TreeSpot { x: number; z: number; preset: string; seed: number; scale: number; bare?: boolean }
@@ -47,10 +48,10 @@ export function treeAt(eye: THREE.Vector3, forward: THREE.Vector3): number {
   });
 }
 
-/** ez-tree pèse 4 Mo (textures incluses) : chargé à part, pendant que l'île se calcule. */
+/** Chargé à part, pendant que l'île se calcule ; le build retire ses textures (`vite.config.ts`). */
 export const loadTrees = () => import('@dgreenheck/ez-tree');
 
-export function createTrees(q: Quality, { Tree }: Awaited<ReturnType<typeof loadTrees>>): { group: THREE.Group; collider: THREE.Mesh[] } {
+export function createTrees(q: Quality, tex: Textures, { Tree }: Awaited<ReturnType<typeof loadTrees>>): { group: THREE.Group; collider: THREE.Mesh[] } {
   const group = new THREE.Group();
   const collider: THREE.Mesh[] = [];
   for (const [i, spot] of TREES.entries()) {
@@ -61,6 +62,9 @@ export function createTrees(q: Quality, { Tree }: Awaited<ReturnType<typeof load
     o.seed = spot.seed;
     o.branch.force.direction = new THREE.Vector3(0.35, 0.75, -0.65).normalize();
     o.branch.force.strength *= 1.8;
+    // La branche photographiée porte déjà quinze rameaux : il en faut moins, et de plus grandes.
+    o.leaves.count = Math.round(o.leaves.count * 0.5);
+    o.leaves.size *= 1.9;
     if (q.treeDetail < 1) {
       for (const level of [0, 1, 2, 3]) {
         o.branch.sections[level] = Math.max(3, Math.round(o.branch.sections[level] * 0.6));
@@ -68,13 +72,15 @@ export function createTrees(q: Quality, { Tree }: Awaited<ReturnType<typeof load
       }
       // Moins de feuilles, mais plus grandes : la masse du houppier reste la même.
       o.leaves.count = Math.max(1, Math.round(o.leaves.count * q.treeDetail));
-      o.leaves.size *= 1.4;
+      o.leaves.size *= 1.25;
     }
     tree.generate();
 
     // Les matériaux d'origine passent par du GLSL injecté, ignoré par WebGPU : on les refait en nœuds.
-    const bark: THREE.MeshPhongMaterial = tree.branchesMesh.material;
-    const trunk = new THREE.MeshStandardNodeMaterial({ map: bark.map, normalMap: bark.normalMap, color: spot.bare ? 0x9a948a : 0x8d7f72, roughness: 0.95 });
+    const trunk = new THREE.MeshStandardNodeMaterial({ roughness: 0.95 }), rind: N = (uv() as N).mul(vec2(1, 0.5));
+    // Bois mort : gris argenté ; pin vivant : brun roux.
+    trunk.colorNode = (spot.bare ? vec3(0.24, 0.225, 0.2) : vec3(0.15, 0.105, 0.075)).mul(gain((texture(tex.photo.ecorce.c, rind) as N).rgb));
+    trunk.normalNode = normalMap(vec3((texture(tex.photo.ecorce.d, rind) as N).xy, 1), vec2(1.4));
     trunk.positionNode = (positionLocal as N).add(bend);
     const trunkMesh = new THREE.Mesh(tree.branchesMesh.geometry, trunk);
     trunkMesh.castShadow = trunkMesh.receiveShadow = true;
@@ -82,12 +88,24 @@ export function createTrees(q: Quality, { Tree }: Awaited<ReturnType<typeof load
     holder.add(trunkMesh);
 
     if (!spot.bare) {
-      const leaf: THREE.MeshPhongMaterial = tree.leavesMesh.material;
-      const m = new THREE.MeshStandardNodeMaterial({ map: leaf.map, alphaTest: 0.45, side: THREE.DoubleSide, color: 0x8a9a68, roughness: 0.95 });
+      const m = new THREE.MeshStandardNodeMaterial({ alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85 });
+      const foliage: THREE.BufferGeometry = tree.leavesMesh.geometry;
+      foliage.computeBoundingBox();
+      const { min, max } = foliage.boundingBox!, p: N = positionGeometry;
+      // Place dans le houppier, du tronc (0) au pourtour (1) : le cœur est sombre, le bord prend le ciel.
+      const reach: N = float(max.y).sub(p.y).div(max.y - min.y).mul((max.x - min.x + max.z - min.z) * 0.22).add(0.6);
+      const rim: N = (p.xz.length().div(reach).clamp(0, 1) as N).toVertexStage();
+      // Une finesse de moins que la normale : de loin, les aiguilles restent des aiguilles.
+      const bough: N = (texture(tex.pine, uv()) as N).bias(-1).toVar();
+      const clump: N = (texture(tex.noise, p.xz.add(p.y.mul(0.7)).mul(0.05)) as N).r.toVertexStage();
+      m.colorNode = vec4(bough.rgb.mul(vec3(0.62, 0.7, 0.56)).mul(rim.mul(rim).mul(1.1).add(0.3)).mul(clump.add(0.55)), bough.a);
+      // Normales du volume entier, et non de chaque carte : l'ombrage tourne autour de l'arbre.
+      m.normalNode = toView((vec3(p.x, p.xz.length().mul(0.45).add(0.4), p.z).normalize() as N).toVertexStage().normalize());
       // Lumière qui traverse les aiguilles à contre-jour.
-      m.emissiveNode = (texture(leaf.map!, uv()) as N).rgb.mul(vec3(0.07, 0.07, 0.022)).mul(daylight);
+      const needle: N = bough.rgb.mul(rim);
+      m.emissiveNode = needle.mul(vec3(0.05, 0.05, 0.022)).mul(daylight).add(throughLight(needle.mul(vec3(0.95, 0.9, 0.5)), float(0.42)));
       m.positionNode = sway((attribute('uv', 'vec2') as N).y.mul(0.5).add(0.5), 0.45, float(spot.seed % 7)).add(bend);
-      const leaves = new THREE.Mesh(tree.leavesMesh.geometry, m);
+      const leaves = new THREE.Mesh(foliage, m);
       leaves.castShadow = leaves.receiveShadow = true;
       leaves.layers.set(DETAIL);
       holder.add(leaves);

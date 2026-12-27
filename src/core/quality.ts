@@ -11,6 +11,8 @@ export interface Quality {
   shadowSize: number;
   /** Côté des textures de roche et de sable. */
   textureSize: number;
+  /** Côté des matières photographiées (deux jeux de fichiers dans `src/assets`). */
+  photoSize: 1024 | 512;
   /** Galets et herbe projettent aussi une ombre. */
   smallShadows: boolean;
   /** Lumières ponctuelles en réserve (feux, lueurs). */
@@ -36,6 +38,8 @@ export interface Quality {
   shadowEvery: number;
   /** Particules vivantes au plus (fumée, éclats, embruns). */
   particles: number;
+  /** Empreintes de pas gardées dans le sable. */
+  tracks: number;
   /** Gouttes de pluie au plus fort. */
   rain: number;
   /** Écart de hauteur du soleil avant de recalculer l'éclairage d'ambiance. */
@@ -50,6 +54,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     post: true,
     shadowSize: 4096,
     textureSize: 512,
+    photoSize: 1024,
     smallShadows: true,
     glows: 4,
     oceanN: 256,
@@ -65,7 +70,8 @@ const QUALITIES: Record<QualityName, Quality> = {
     detailRange: 58,
     lodRange: 34,
     shadowEvery: 2,
-    particles: 220,
+    particles: 260,
+    tracks: 90,
     rain: 5200,
     skyStep: 0.012,
   },
@@ -76,6 +82,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     post: false,
     shadowSize: 2048,
     textureSize: 256,
+    photoSize: 512,
     smallShadows: false,
     glows: 2,
     oceanN: 128,
@@ -91,7 +98,8 @@ const QUALITIES: Record<QualityName, Quality> = {
     detailRange: 34,
     lodRange: 20,
     shadowEvery: 2,
-    particles: 90,
+    particles: 100,
+    tracks: 40,
     rain: 1800,
     skyStep: 0.024,
   },

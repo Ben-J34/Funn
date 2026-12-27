@@ -50,8 +50,17 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Joueur** : `three-player-controller` en vue subjective. Il raisonne en centimètres (échelle 0,01) et ses `setPlayerSpeed`/`setGravity` attendent aussi des centimètres. Ses commandes tactiles sont remplacées par `src/player/touch.ts`, car sa détection rate l'iPad. Pas de bouton de saut au tactile : rien ne le demande pour le moment (Espace au clavier).
 - **Écran** (`src/ui/screen.ts`) : bouton « Plein écran » (touche P), qui verrouille le paysage sur Android. iOS ignore ce verrou et Safari sur iPhone refuse le plein écran : là, le jeu s'installe sur l'écran d'accueil (`public/manifest.webmanifest`). Toute mise à la taille passe par `onResize()`.
 - **Collisions** : maillages fusionnés confiés au contrôleur (`three-mesh-bvh`). Les rochers ont une version allégée.
-- **Arbres** : `@dgreenheck/ez-tree`, chargé à part (4 Mo, textures incluses). Ses matériaux sont refaits en nœuds.
-- **Aucun asset externe** (hors icônes de `public/`) : textures, rochers et épave sont générés au démarrage, avec des graines fixes.
+- **Arbres** : `@dgreenheck/ez-tree`, chargé à part. Le build vide ses 4 Mo de textures (`vite.config.ts`) : écorce et branches sont les nôtres. Les normales du feuillage sont celles du houppier entier, le cœur est assombri.
+- **Lumière** (`materials.ts`) : `throughLight()` éclaire les feuilles à contre-jour, `caustics()` fait danser la lumière au fond de l'eau.
+- **Feu** (`effects.ts`) : bûches et braises (`hearthGeometry()`), langues de flamme en fondu normal, pas additif, pour rester visibles de jour.
+- **Traces de pas** (`src/world/tracks.ts`) : empreintes instanciées, une réserve fixe (`q.tracks`), effacées en 90 s, seulement sur le sable sec.
+- **Photos et modèles scannés** (`src/assets/`, tous CC0, sources dans `CREDITS.md`) : préparés par `tools/matieres.py` et `tools/modeles.py`, à relancer plutôt que de retoucher les fichiers. Ajouter une photo : une ligne dans `MATTERS`, une dans `PHOTOS` (`textures.ts`), une dans `CREDITS.md`.
+  - Une photo est ramenée à une moyenne neutre et **module** une teinte (`gain()`) : la palette reste décidée par le shader. `.c` couleur, `.d` normale (RV) et relief (B).
+  - Deux tailles, 1024 et 512, selon `photoSize`. Sur mobile, le relief photographié de la roche n'est pas lu (`tex.rich`).
+  - `drape()` donne des coordonnées en mètres dans le sens de la pente : chaume, torchis, toile.
+  - Un fichier qui manque n'empêche pas de jouer (gris neutre, forme calculée). Garder ce repli.
+  - Poids au démarrage : environ 4,4 Mo sur PC, 1,8 Mo sur mobile. À surveiller.
+- **Le reste est calculé** au démarrage, avec des graines fixes : mer, ciel, relief, rochers, épave, herbe, animaux, main.
 - **Assemblage** : moyennes pondérées (la première pièce, le cœur, pèse plus), puis grandeurs émergentes par paire (cohésion, choc, contraste, levier), puis usages et effets.
 - **Arbre des créations** (`src/craft/plans.ts`) : un plan est une liste de rôles, un rôle un test sur les propriétés. Un plan reconnu fixe nom et silhouette, et annule l'effet imprévu sauf si une pièce est instable. Ajouter une création : le plan, son nœud dans `BRANCHES`, sa silhouette dans `Items.shape()`. `or` donne une seconde recette. Une pièce d'ouvrage (`PIECES`) ne tient plus aucun rôle générique : un toit ne redevient pas une nappe.
 - **Rôles expliqués** : `ROLE_INFO` les nomme, `rolesOf()` les affiche dans le sac, `formula()` détaille une création dans le carnet, seulement une fois trouvée.

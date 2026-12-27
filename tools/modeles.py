@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Télécharge des modèles CC0 de Poly Haven et les allège pour le jeu, dans src/assets/.
+
+Usage : python3 tools/modeles.py [nom…]     (demande npx ; dossier de travail : FUNN_CACHE)
+
+Géométrie simplifiée et compressée (Meshopt), couleur et normale en WebP dans un seul fichier .glb.
+"""
+import json, os, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from matieres import CACHE, OUT, fetch, files
+
+# nom dans le jeu : (modèle Poly Haven, part de triangles gardée, erreur admise, côté des textures)
+MODELS = {
+    'pierre': ('rock_07', 0.03, 0.02, 512),
+    'silex': ('rock_09', 0.03, 0.02, 256),
+    'coquillage': ('lambis_shell', 0.035, 0.04, 256),
+    'tronc': ('dead_tree_trunk', 0.025, 0.02, 512),
+}
+
+
+def model(name):
+    asset, ratio, error, side = MODELS[name]
+    pack = files(asset)['gltf']['1k']['gltf']
+    folder = os.path.join('modeles', asset)
+    os.makedirs(os.path.join(CACHE, folder, 'textures'), exist_ok=True)
+    doc = json.load(open(fetch(pack['url'], f'{folder}/{asset}.gltf')))
+    for path, part in pack['include'].items():
+        if '..' in path or path.startswith('/'):
+            raise ValueError(path)
+        if '_arm_' not in path:
+            fetch(part['url'], f'{folder}/{path}')
+    # Seulement la couleur et la normale : le reste se règle dans la matière.
+    for m in doc['materials']:
+        m['pbrMetallicRoughness'].pop('metallicRoughnessTexture', None)
+        m.pop('occlusionTexture', None)
+        kept = [m['pbrMetallicRoughness']['baseColorTexture'], m['normalTexture']]
+        doc['images'] = [doc['images'][doc['textures'][t['index']]['source']] for t in kept]
+        doc['textures'] = [{**{k: v for k, v in doc['textures'][t['index']].items() if k == 'sampler'}, 'source': i} for i, t in enumerate(kept)]
+        for i, t in enumerate(kept):
+            t['index'] = i
+    light = os.path.join(CACHE, folder, 'leger.gltf')
+    json.dump(doc, open(light, 'w'))
+    out = os.path.join(OUT, f'{name}.glb')
+    subprocess.run(['npx', '-y', '@gltf-transform/cli@4.5.1', 'optimize', light, out, '--compress', 'meshopt', '--texture-compress', 'webp',
+                    '--texture-size', str(side), '--simplify-ratio', str(ratio), '--simplify-error', str(error)], check=True, stdout=subprocess.DEVNULL)
+    return f'{name:14} {os.path.getsize(out) // 1024:5} Ko'
+
+
+if __name__ == '__main__':
+    for line in ThreadPoolExecutor(2).map(model, sys.argv[1:] or MODELS):
+        print(line)

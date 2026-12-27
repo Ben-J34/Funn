@@ -19,6 +19,8 @@ import { Animals } from './world/animals';
 import { Camp } from './world/camp';
 import { Effects } from './world/effects';
 import { Items } from './world/items';
+import { loadModels } from './world/models';
+import { createStrand } from './world/strand';
 import { Raft } from './world/raft';
 import { Tackle } from './world/tackle';
 import { TREES, createTrees, loadTrees } from './world/plants';
@@ -40,8 +42,9 @@ async function step(name: string, done: number): Promise<void> {
 async function boot(): Promise<void> {
   const q = pickQuality();
   // Le plus long part en premier, en parallèle : calculs dans des fils séparés, arbres par le réseau.
-  const forge = forgeTextures(q.textureSize, q.terrainSegments);
+  const forge = forgeTextures(q.textureSize, q.terrainSegments, q.photoSize, q.post);
   const wood = loadTrees();
+  const scans = loadModels();
   wood.catch(() => {}); // l'échec est traité là où l'on s'en sert
   const view = await createView(canvas, q);
   const { renderer } = view;
@@ -67,7 +70,8 @@ async function boot(): Promise<void> {
   sun.shadow.camera.right = sun.shadow.camera.top = 38;
   sun.shadow.camera.far = 220;
   sun.shadow.normalBias = 0.05;
-  sun.shadow.radius = 1.6;
+  // Le flou est tramé : trop large sur la carte plus grossière du mobile, sa trame se voit.
+  sun.shadow.radius = q.shadowSize < 4096 ? 0.7 : 1.6;
   // Ses propres calques : sinon elle prendrait ceux de la passe d'occlusion, qui ignore l'herbe.
   sun.shadow.camera.layers.enable(DETAIL);
   sun.shadow.autoUpdate = q.shadowEvery === 1;
@@ -81,8 +85,9 @@ async function boot(): Promise<void> {
   const rocks = createRocks(q, rockMaterial(tex));
   await step('Les vagues rejettent des débris', 0.35);
   const debris = createDebris(woodMaterial(tex, 0x5b4c3e, 0.4));
+  const models = await scans, strand = createStrand(q, models);
   const wreck = createWreck(woodMaterial(tex, 0x2c2622, 0.6));
-  scene.add(debris, wreck.group);
+  scene.add(debris, wreck.group, strand.group);
   await step('Le sol se dessine', 0.45);
   const ground = new Ground(await forge.ground, q.terrainSegments);
   const soil = groundMesh(ground);
@@ -90,7 +95,7 @@ async function boot(): Promise<void> {
   for (const b of rocks.boulders) zones.addStaged(b.mesh, b.levels, b.size, q.lodRange * Math.min(1.4, 0.35 + b.size / 3));
   scene.add(zones.group);
   await step('Les pins poussent', 0.55);
-  const trees = createTrees(q, await wood);
+  const trees = createTrees(q, tex, await wood);
   scene.add(trees.group);
 
   await step('La houle se lève', 0.7);
@@ -100,11 +105,11 @@ async function boot(): Promise<void> {
   const spawnZ = shoreZ(0) - 9;
   const spawn = new THREE.Vector3(0, heightAt(0, spawnZ) + 1.7, spawnZ);
   const player = new Player(camera, isTouch);
-  await player.init(scene, canvas, [soil, rocks.collider, debris, wreck.collider, ...trees.collider], spawn, -0.25);
+  await player.init(scene, canvas, [soil, rocks.collider, debris, wreck.collider, ...strand.collider, ...trees.collider], spawn, -0.25);
   if (isTouch) bindTouch(player.body);
 
   await step('Tu ouvres les yeux', 0.8);
-  const items = new Items(tex, rocks.collider);
+  const items = new Items(tex, models, rocks.collider);
   const effects = new Effects(q, tex);
   scene.add(items.group, effects.group);
   const raft = new Raft(items, ocean.surface);
@@ -146,7 +151,7 @@ async function boot(): Promise<void> {
   await step('Tu ouvres les yeux', 0.9);
   scene.updateMatrixWorld(true);
   ocean.update(renderer, camera, camera.getWorldPosition(eye), 0);
-  warmUp(scene, items, () => view.render(scene, camera));
+  warmUp(scene, items, effects.samples(), () => view.render(scene, camera));
   let frame = 0;
   renderer.setAnimationLoop((t) => {
     clock.update(t);
@@ -194,13 +199,14 @@ async function boot(): Promise<void> {
  * Une image où rien n'est écarté, derrière l'écran d'accueil : chaque matériau est compilé maintenant,
  * pas au premier regard en arrière.
  */
-function warmUp(scene: THREE.Scene, items: Items, render: () => void): void {
+function warmUp(scene: THREE.Scene, items: Items, extra: THREE.Object3D[], render: () => void): void {
   const palette = new THREE.Group(), hidden: THREE.Object3D[] = [];
   for (const { geo, mat } of Object.values(items.looks)) {
     const m = new THREE.Mesh(geo, mat);
     m.castShadow = m.receiveShadow = true;
     palette.add(m);
   }
+  palette.add(...extra);
   palette.position.y = -40;
   scene.add(palette);
   scene.traverse((o) => {

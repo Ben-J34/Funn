@@ -2,8 +2,23 @@ import * as THREE from 'three/webgpu';
 import { forge } from './generate';
 import { WORLD_SIZE } from './terrain';
 
-/** Textures calculées au démarrage : aucun fichier image à télécharger. */
+/** Matière photographiée (Poly Haven, CC0), raccordable. Préparée par `tools/matieres.py`. */
+export interface Photo {
+  /** Couleur ramenée à une moyenne neutre : elle module une teinte. */
+  c: THREE.Texture;
+  /** R, V : écart de normale ; B : relief. */
+  d: THREE.Texture;
+}
+export const PHOTOS = ['sable', 'roche', 'ecorce', 'lin', 'chaume', 'torchis'] as const;
+
 export interface Textures {
+  photo: Record<(typeof PHOTOS)[number], Photo>;
+  /** Tapis d'herbe rase : sa couleur seulement, le relief ne se verrait pas sous les brins. */
+  sod: THREE.Texture;
+  /** Branche de pin découpée, pour les feuillages. */
+  pine: THREE.Texture;
+  /** Assez de puissance pour le relief photographié et les mélanges contre la répétition. */
+  rich: boolean;
   /** R : fBm large, G : fBm fin, B : mousse alvéolée, A : traînées. Raccordable. */
   noise: THREE.DataTexture;
   /** RGB : normale de roche, A : relief. Raccordable. */
@@ -34,15 +49,47 @@ function tiling(size: number): THREE.DataTexture {
   return t;
 }
 
+const FILES = import.meta.glob('../assets/*.webp', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+
+/** Image du dossier `assets`, à la taille du niveau de qualité. Son absence n'empêche pas de jouer. */
+function picture(name: string, size: number, waiting: Promise<void>[]): THREE.Texture {
+  const t = new THREE.Texture();
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.anisotropy = 8;
+  t.flipY = false;
+  const load = async () => {
+    try {
+      const blob = await (await fetch(FILES[`../assets/${name}.${size}.webp`])).blob();
+      t.image = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    } catch {
+      const c = document.createElement('canvas'), g = c.getContext('2d')!;
+      c.width = c.height = 4;
+      // Sans la photo, un gris neutre ; et des pins nus plutôt que des cartes pleines.
+      g.fillStyle = name === 'pin' ? 'transparent' : '#808080';
+      g.fillRect(0, 0, 4, 4);
+      t.image = c;
+    }
+    t.needsUpdate = true;
+  };
+  waiting.push(load());
+  return t;
+}
+
 /** Lance le calcul des textures et du relevé du sol dans des fils séparés. */
-export function forgeTextures(detail: number, segments: number): Forge {
+export function forgeTextures(detail: number, segments: number, photoSize: number, rich: boolean): Forge {
+  const loads: Promise<void>[] = [];
+  const photo = Object.fromEntries(PHOTOS.map((n) => [n, { c: picture(`${n}.c`, photoSize, loads), d: picture(`${n}.d`, photoSize, loads) }])) as Textures['photo'];
+  const sod = picture('herbe.c', photoSize, loads), pine = picture('pin', photoSize, loads);
+  pine.colorSpace = THREE.SRGBColorSpace;
+  pine.wrapS = pine.wrapT = THREE.ClampToEdgeWrapping;
   const jobs = forge([
     { kind: 'ground', size: segments }, { kind: 'noise', size: NOISE }, { kind: 'rock', size: detail }, { kind: 'depth', size: DEPTH }, { kind: 'sand', size: detail },
   ]);
   // Demi-flottants : filtrables partout, y compris en WebGL2 sur mobile.
   const height = new THREE.DataTexture(new Uint16Array(DEPTH * DEPTH * 4), DEPTH, DEPTH, THREE.RGBAFormat, THREE.HalfFloatType);
   height.magFilter = height.minFilter = THREE.LinearFilter;
-  const tex: Textures = { noise: tiling(NOISE), rock: tiling(detail), sand: tiling(detail), height };
+  const tex: Textures = { noise: tiling(NOISE), rock: tiling(detail), sand: tiling(detail), height, photo, sod, pine, rich };
 
   const pour = async (t: THREE.DataTexture, data: Promise<Uint8Array | Float32Array>) => {
     (t.image.data as Uint8Array).set(await data);
@@ -56,7 +103,7 @@ export function forgeTextures(detail: number, segments: number): Forge {
     }
     height.needsUpdate = true;
   };
-  const ready = Promise.all([pour(tex.noise, jobs[1]), pour(tex.rock, jobs[2]), pour(tex.sand, jobs[4]), sound()]).then(() => {});
+  const ready = Promise.all([pour(tex.noise, jobs[1]), pour(tex.rock, jobs[2]), pour(tex.sand, jobs[4]), sound(), ...loads]).then(() => {});
   return { tex, ground: jobs[0] as Promise<Float32Array>, ready };
 }
 

@@ -1,16 +1,17 @@
 import * as THREE from 'three/webgpu';
-import { float, mix, positionGeometry, positionWorld, sin, smoothstep, texture, time, uv, vec3 } from 'three/tsl';
+import { float, mix, normalMap, positionGeometry, positionWorld, sin, smoothstep, texture, time, uv, vec2, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { BASES, type BaseId, type Matter } from '../craft/matter';
 import { rng } from '../core/noise';
 import { DETAIL } from '../core/renderer';
-import { rockMaterial, sway, woodMaterial } from './materials';
+import { drape, gain, rockMaterial, sway, woodMaterial } from './materials';
 import { rockGeometry } from './rocks';
 import { heightAt, shoreZ } from './terrain';
 import { TREES } from './plants';
 import { WRECK, deckAt } from './wreck';
-import type { Textures } from './textures';
+import { scanMaterial, type Model, type Models } from './models';
+import type { Photo, Textures } from './textures';
 import type { N } from './tsl';
 
 export interface Pickup {
@@ -44,7 +45,7 @@ function tube(points: [number, number, number][], radius: number, segments = 14,
   return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p))), segments, radius, sides);
 }
 
-function buildLooks(tex: Textures): Record<BaseId, Look> {
+function buildLooks(tex: Textures, models: Models): Record<BaseId, Look> {
   const rand = rng(31);
   const wood = mergeGeometries([
     tube([[-0.42, 0.05, 0], [-0.15, 0.07, 0.05], [0.12, 0.05, -0.02], [0.44, 0.09, 0.04]], 0.04, 14, 7),
@@ -93,7 +94,10 @@ function buildLooks(tex: Textures): Record<BaseId, Look> {
   }
   cloth.computeVertexNormals();
   const sail = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, side: THREE.DoubleSide });
-  sail.colorNode = mix(vec3(0.3, 0.27, 0.21), vec3(0.5, 0.46, 0.37), (texture(tex.noise, uv().mul(1.4)) as N).g);
+  // Vraie trame de lin, salie par grandes taches ; des coordonnées en mètres, pour tout morceau de toile.
+  const weave: N = drape().mul(2.6).toVar();
+  sail.colorNode = mix(vec3(0.27, 0.24, 0.185), vec3(0.47, 0.43, 0.345), (texture(tex.noise, weave.mul(0.12)) as N).r).mul(gain((texture(tex.photo.lin.c, weave) as N).rgb));
+  sail.normalNode = normalMap(vec3((texture(tex.photo.lin.d, weave) as N).xy, 1), vec2(1.2));
 
   // Cuivre : feuilles de doublage arrachées, tordues, mangées de vert-de-gris.
   const sheets = mergeGeometries([0, 1, 2].map((k) => {
@@ -110,6 +114,18 @@ function buildLooks(tex: Textures): Record<BaseId, Look> {
     const m = new THREE.MeshStandardNodeMaterial({ roughness, side: THREE.DoubleSide });
     m.colorNode = mix(vec3(...a), vec3(...b), speckle(scale));
     return m;
+  };
+  /** Même mélange de deux teintes, sur une photo drapée ; `size` : mètres couverts par la photo. */
+  const drawn = (photo: Photo, size: number, a: [number, number, number], b: [number, number, number], roughness: number, relief: number) => {
+    const m = new THREE.MeshStandardNodeMaterial({ roughness, side: THREE.DoubleSide }), at: N = drape().div(size).toVar();
+    m.colorNode = mix(vec3(...a), vec3(...b), (texture(tex.noise, at.mul(0.35)) as N).r).mul(gain((texture(photo.c, at) as N).rgb));
+    m.normalNode = normalMap(vec3((texture(photo.d, at) as N).xy, 1), vec2(relief));
+    return m;
+  };
+  // Pierres scannées, couchées en longueur sur x comme les formes calculées qu'elles remplacent.
+  const scan = (name: 'pierre' | 'silex', size: number, mat: (m: Model) => THREE.Material): Look | null => {
+    const m = models[name];
+    return m ? { geo: m.geo.clone().rotateY(Math.PI / 2).scale(size, size, size), mat: mat(m) } : null;
   };
   // Silex : un rognon cassé net, aux facettes luisantes.
   const flint = new THREE.IcosahedronGeometry(1, 1), fp = flint.attributes.position;
@@ -181,15 +197,15 @@ function buildLooks(tex: Textures): Record<BaseId, Look> {
     poisson: { geo: fish(0.15, 0.042), mat: scales },
     lanterne: { geo: fish(0.11, 0.055), mat: abyss },
     fer: { geo: nails, mat: iron },
-    silex: { geo: uvs(flint), mat: flintMat },
-    fougere: { geo: mergeGeometries(fronds), mat: plain([0.16, 0.09, 0.035], [0.32, 0.22, 0.09], 0.9) },
+    silex: scan('silex', 1.6, (m) => scanMaterial(m, [0.62, 0.6, 0.6], 0.35, 0.3)) ?? { geo: uvs(flint), mat: flintMat },
+    fougere: { geo: mergeGeometries(fronds), mat: drawn(tex.photo.chaume, 0.9, [0.15, 0.1, 0.045], [0.31, 0.225, 0.11], 0.95, 1.6) },
     resine: { geo: rounds([[0, 0.03, 0, 0.045], [0.05, 0.02, 0.02, 0.03], [-0.045, 0.018, -0.02, 0.026], [0.01, 0.055, 0.01, 0.028]], 0.8), mat: amber },
-    argile: { geo: uvs(lumpy(21, 0.15, 0.07, 0.12), 4), mat: plain([0.2, 0.115, 0.075], [0.34, 0.2, 0.13], 0.62) },
+    argile: { geo: uvs(lumpy(21, 0.15, 0.07, 0.12), 4), mat: drawn(tex.photo.torchis, 1.1, [0.3, 0.195, 0.12], [0.46, 0.32, 0.2], 0.92, 1.5) },
     baies: { geo: mergeGeometries([rounds(berries), tube([[0, 0, 0], [0.02, 0.06, 0.02], [0.08, 0.12, 0.05]], 0.004, 8, 5), tube([[0, 0, 0], [-0.03, 0.07, -0.02], [-0.09, 0.11, -0.05]], 0.004, 8, 5)]), mat: plain([0.16, 0.012, 0.03], [0.3, 0.03, 0.05], 0.25) },
     chair: { geo: uvs(lumpy(33, 0.11, 0.045, 0.07), 7), mat: plain([0.24, 0.06, 0.05], [0.4, 0.17, 0.14], 0.38) },
     peau: { geo: hide, mat: plain([0.17, 0.12, 0.08], [0.33, 0.25, 0.18], 0.95, 4) },
     os: { geo: boneGeo, mat: plain([0.5, 0.45, 0.35], [0.66, 0.61, 0.5], 0.6) },
-    pierre: { geo: rockGeometry(9, 4).scale(0.14, 0.1, 0.12).translate(0, 0.06, 0), mat: rockMaterial(tex) },
+    pierre: scan('pierre', 0.95, (m) => scanMaterial(m, [0.66, 0.68, 0.7], 0.25, 0.9)) ?? { geo: rockGeometry(9, 4).scale(0.14, 0.1, 0.12).translate(0, 0.06, 0), mat: rockMaterial(tex) },
     bois: { geo: wood, mat: woodMaterial(tex, 0x8a7560) },
     liane: { geo: tube(loops, 0.014, 130, 5), mat: vine },
     algue: { geo: mergeGeometries(ribbons), mat: weed },
@@ -262,8 +278,8 @@ export class Items {
   private readonly rocks: MeshBVH;
   private readonly fetched: { object: THREE.Object3D; from: THREE.Vector3; t: number }[] = [];
 
-  constructor(tex: Textures, rockCollider: THREE.Mesh) {
-    this.looks = buildLooks(tex);
+  constructor(tex: Textures, models: Models, rockCollider: THREE.Mesh) {
+    this.looks = buildLooks(tex, models);
     this.rocks = new MeshBVH(rockCollider.geometry.clone());
     this.scatter();
     this.flotsam();

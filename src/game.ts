@@ -279,7 +279,7 @@ export class Game {
     for (let i = this.soon.length - 1; i >= 0; i--) if ((this.soon[i].left -= dt) <= 0) this.soon.splice(i, 1)[0].run();
     if (!this.player.aboard && !this.player.perched) this.camp.block(this.player.position);
     this.camp.update(dt, this.chest);
-    this.walk(dt);
+    this.walk(dt, now);
     this.hand.update(dt, now, this.gait, this.forward);
     settleTrees(dt);
 
@@ -300,7 +300,7 @@ export class Game {
   }
 
   /** Pas, balancement de la tête, et traces dans l'herbe, l'eau ou le sable. */
-  private walk(dt: number): void {
+  private walk(dt: number, now: number): void {
     const p = this.player.position, { aboard, perched, running } = this.player, { gait } = this;
     const floor = this.items.groundAt(p.x, p.z), standing = !aboard && this.eye.y - floor - gait.bob < 2.1;
     const falling = gait.dip, step = gait.update(dt, p.x, p.z, this.player.body.playerVelocity.y, standing, running);
@@ -321,6 +321,7 @@ export class Game {
     if (!step && !landed) return;
     this.sound.step(ground, running || landed);
     const foot = new THREE.Vector3(p.x, wet ? 0.05 : floor + 0.04, p.z).addScaledVector(this.forward, 0.25);
+    if (ground === 'sable' && h > 0.12 && this.climate.rain < 0.3) this.effects.tracks.press(p.x, p.z, Math.atan2(this.forward.x, this.forward.z), now);
     if (wet) this.effects.particles.burst('embrun', foot, running || landed ? 12 : 5);
     else if (ground === 'sable' && (running || landed) && this.climate.soaked < 0.4) this.effects.particles.burst('sable', foot, landed ? 6 : 3);
   }

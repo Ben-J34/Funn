@@ -1,5 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { float, max, mix, smoothstep, texture, time, uv, vec2, vec3 } from 'three/tsl';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { attribute, float, max, mix, normalWorldGeometry, positionGeometry, positionWorld, smoothstep, texture, time, uv, vec2, vec3 } from 'three/tsl';
+import { rng } from '../core/noise';
+import { daylight } from './sky';
+import { Tracks } from './tracks';
 import type { Quality } from '../core/quality';
 import type { Textures } from './textures';
 import type { N } from './tsl';
@@ -9,7 +13,36 @@ import { Particles } from './particles';
 interface Glow { light: THREE.PointLight; owner: THREE.Object3D | null; base: number; flicker: number; left: number }
 const PLUME = new THREE.Vector3();
 
-export interface Fire { mesh: THREE.Mesh; object: THREE.Object3D; left: number; total: number }
+export interface Fire { mesh: THREE.Mesh; object: THREE.Object3D; hearth: THREE.Mesh; left: number; total: number }
+
+/** Langues de feu : des plans décalés, chacun avec sa hauteur et son rythme (`tongue`). */
+function tongues(list: [x: number, z: number, wide: number, tall: number][]): THREE.BufferGeometry {
+  return mergeGeometries(list.map(([x, z, w, h], i) => {
+    const g = new THREE.PlaneGeometry(w, h, 1, 6).translate(x, h * 0.45, z), n = g.attributes.position.count;
+    g.setAttribute('tongue', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => i * 0.37 + 0.11), 1));
+    return g;
+  }));
+}
+
+/** Bûches croisées et lit de braises. */
+function hearthGeometry(): THREE.BufferGeometry {
+  const rand = rng(77), parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + rand() * 0.5, len = 0.42 + rand() * 0.16, thick = 0.028 + rand() * 0.018, g = new THREE.CylinderGeometry(thick * 0.8, thick, len, 8, 5), p = g.attributes.position;
+    for (let k = 0; k < p.count; k++) {
+      const bump = 1 + 0.16 * Math.sin(p.getY(k) * 31 + i * 2 + Math.atan2(p.getZ(k), p.getX(k)) * 3);
+      p.setXYZ(k, p.getX(k) * bump, p.getY(k), p.getZ(k) * bump);
+    }
+    g.computeVertexNormals();
+    // Appuyées les unes sur les autres : un bout au sol, l'autre au milieu, plus haut.
+    parts.push(g.rotateZ(Math.PI / 2 - 0.32 - rand() * 0.22).translate(len * 0.42, 0.1, 0).rotateY(a));
+  }
+  for (let i = 0; i < 26; i++) {
+    const a = rand() * 6.28, d = Math.sqrt(rand()) * 0.24, s = 0.014 + rand() * 0.022;
+    parts.push(new THREE.IcosahedronGeometry(s, 0).scale(1, 0.7, 1).rotateY(rand() * 6).translate(Math.cos(a) * d, 0.012, Math.sin(a) * d));
+  }
+  return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
+}
 
 /**
  * Effets visibles dans le monde. Les lumières sont créées une fois pour toutes, éteintes :
@@ -20,7 +53,12 @@ export class Effects {
   private readonly glows: Glow[];
   private readonly fires: Fire[] = [];
   private readonly flameMaterial: THREE.MeshBasicNodeMaterial;
-  private readonly flameGeometry = new THREE.PlaneGeometry(1.1, 1.6).translate(0, 0.72, 0);
+  private readonly flameGeometry = tongues([[0, 0, 1.1, 1.6]]);
+  /** Un feu de bois : une grande langue, d'autres plus basses autour. */
+  private readonly blazeGeometry = tongues([[0, 0, 0.72, 1.5], [-0.17, 0.09, 0.5, 0.95], [0.18, 0.07, 0.46, 1.1], [0.03, 0.16, 0.42, 0.7], [-0.06, -0.12, 0.6, 1.2]]);
+  private readonly hearthGeometry = hearthGeometry();
+  private readonly hearthMaterial = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
+  readonly tracks: Tracks;
   private readonly beaconMaterial: THREE.SpriteNodeMaterial;
   private beacons: THREE.Sprite[] = [];
   private beaconLeft = 0;
@@ -32,26 +70,51 @@ export class Effects {
 
   constructor(q: Quality, tex: Textures) {
     this.particles = new Particles(q, tex);
-    this.group.add(this.particles.mesh);
+    this.tracks = new Tracks(q);
+    this.group.add(this.particles.mesh, this.tracks.mesh);
     this.glows = Array.from({ length: q.glows }, () => {
       const light = new THREE.PointLight(0xffffff, 0, 14, 1.8);
       this.group.add(light);
       return { light, owner: null, base: 0, flicker: 0, left: 0 };
     });
 
-    const p: N = uv();
-    const rise: N = vec2(p.x.mul(0.35), p.y.mul(0.3).sub(time.mul(0.42)));
+    const p: N = uv(), own: N = attribute('tongue', 'float');
+    const rise: N = vec2(p.x.mul(0.3).add(own.mul(3.7)), p.y.mul(0.24).sub(time.mul(own.mul(0.13).add(0.4))));
     const n: N = (texture(tex.noise, rise) as N).r.mul(0.65).add((texture(tex.noise, rise.mul(2.3)) as N).r.mul(0.35));
-    const side: N = p.x.sub(0.5).add(n.sub(0.5).mul(0.55).mul(p.y)).abs().mul(2);
-    const body: N = float(1).sub(side.div(max(float(1).sub(p.y).pow(0.7).mul(1.05), 0.01))).add(n.sub(0.5).mul(1.3));
-    const flame: N = smoothstep(0.08, 0.6, body).mul(smoothstep(0, 0.12, p.y)).mul(smoothstep(1, 0.6, p.y));
-    this.flameMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
-    this.flameMaterial.colorNode = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.62, 0.18), smoothstep(0.25, 0.95, body)).mul(3).mul(flame);
+    // La langue ondule de plus en plus vers le haut, et se déchire en lambeaux.
+    const waver: N = (texture(tex.noise, vec2(own.mul(5.1), p.y.mul(0.16).sub(time.mul(0.31)))) as N).r.sub(0.5);
+    const side: N = p.x.sub(0.5).add(waver.mul(p.y).mul(1.1)).abs().mul(2);
+    const width: N = max(float(1).sub(p.y).pow(0.8).mul(smoothstep(-0.12, 0.2, p.y)), 0.01);
+    const shreds: N = (texture(tex.noise, vec2(p.x.mul(0.9).add(own), p.y.mul(0.42).sub(time.mul(0.85)))) as N).g;
+    const body: N = float(1).sub(side.div(width)).add(n.sub(0.5).mul(1.5)).sub(shreds.mul(p.y).mul(0.75)).toVar();
+    const flame: N = smoothstep(0.02, 0.3, body).mul(smoothstep(0, 0.07, p.y)).mul(smoothstep(1, 0.7, p.y));
+    // Cœur presque transparent à la base, jaune au milieu, rouge sombre aux bords : jamais blanc uni.
+    const heat: N = smoothstep(0.05, 0.85, body).mul(float(1.1).sub(p.y.mul(0.7))).toVar();
+    const tint: N = mix(mix(vec3(0.55, 0.045, 0.004), vec3(1.5, 0.36, 0.035), smoothstep(0.05, 0.4, heat)), vec3(2.3, 1.15, 0.3), smoothstep(0.4, 0.95, heat));
+    // Fondu ordinaire, pas additif : en plein jour, la lumière s'ajoutait au sable et tout virait au blanc.
+    this.flameMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    this.flameMaterial.colorNode = tint;
+    this.flameMaterial.opacityNode = flame.mul(smoothstep(-0.05, 0.4, heat).mul(0.55).add(0.3)).mul(float(1).sub(smoothstep(0.22, 0, p.y).mul(0.5)));
+
+    // Bois charbonné, fendu de rouge ; ce qui touche le sol est en braise et respire.
+    const at: N = positionGeometry, crack: N = (texture(tex.noise, at.xz.mul(1.9).add(at.y.mul(2.3))) as N).g;
+    const pulse: N = (texture(tex.noise, at.xz.mul(0.7).add(time.mul(0.045))) as N).r;
+    const ember: N = smoothstep(0.2, 0.01, at.y).mul(smoothstep(0.42, 0.62, crack.mul(0.6).add(pulse.mul(0.45)))).add(smoothstep(0.035, 0.005, at.y).mul(pulse).mul(0.7));
+    const ash: N = smoothstep(0.45, 0.95, (normalWorldGeometry as N).y).mul(smoothstep(0.4, 0.65, (texture(tex.noise, (positionWorld as N).xz.mul(3)) as N).g));
+    this.hearthMaterial.colorNode = mix(vec3(0.018, 0.015, 0.013), vec3(0.24, 0.225, 0.21), ash.mul(0.75));
+    this.hearthMaterial.emissiveNode = vec3(2.6, 0.42, 0.045).mul(ember);
 
     const c: N = p.sub(0.5).length().mul(2);
     this.beaconMaterial = new THREE.SpriteNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
     const ring: N = smoothstep(0.2, 0, c.sub(time.mul(0.8).fract()).abs()).mul(float(1).sub(time.mul(0.8).fract()));
     this.beaconMaterial.colorNode = vec3(0.35, 0.95, 0.85).mul(smoothstep(0.35, 0, c).add(ring)).mul(smoothstep(1, 0.8, c));
+  }
+
+  /** Un exemplaire de chaque matière qui n'apparaît qu'en jeu : à dessiner une fois avant de commencer. */
+  samples(): THREE.Object3D[] {
+    const hearth = new THREE.Mesh(this.hearthGeometry, this.hearthMaterial);
+    hearth.castShadow = true;
+    return [hearth, new THREE.Mesh(this.blazeGeometry, this.flameMaterial)];
   }
 
   /** Attache une lumière à un objet ; la plus ancienne ou la plus faible cède sa place. */
@@ -81,12 +144,16 @@ export class Effects {
 
   /** L'objet brûle sur place puis disparaît. */
   ignite(object: THREE.Object3D, seconds: number, size: number): void {
-    const mesh = new THREE.Mesh(this.flameGeometry, this.flameMaterial);
+    const mesh = new THREE.Mesh(this.blazeGeometry, this.flameMaterial), hearth = new THREE.Mesh(this.hearthGeometry, this.hearthMaterial);
+    hearth.position.copy(object.position);
+    hearth.rotation.y = object.position.x * 7;
+    hearth.scale.setScalar(Math.min(1.25, size * 1.15));
+    hearth.castShadow = true;
     mesh.scale.setScalar(size);
     mesh.position.copy(object.position);
     mesh.renderOrder = 3;
-    this.group.add(mesh, object);
-    this.fires.push({ mesh, object, left: seconds, total: seconds });
+    this.group.add(mesh, object, hearth);
+    this.fires.push({ mesh, object, hearth, left: seconds, total: seconds });
     this.glow(object, 0xff8a3c, 22 * size, seconds, 0.35);
   }
 
@@ -136,7 +203,8 @@ export class Effects {
       if (g.owner) g.owner.getWorldPosition(g.light.position).y += 0.6;
       if (g.owner && (g.left -= dt) <= 0) g.owner = null;
       const wobble = 1 + g.flicker * (Math.sin(now * 11) * 0.5 + Math.sin(now * 17.3 + 1) * 0.5);
-      g.light.intensity = g.owner ? g.base * wobble * Math.min(1, g.left / 3) : 0;
+      // Au grand jour, le même feu éclaire à peine le sol.
+      g.light.intensity = g.owner ? (g.base * wobble) / (1.15 + 1.4 * daylight.value) * Math.min(1, g.left / 3) : 0;
     }
     for (let i = this.fires.length - 1; i >= 0; i--) {
       const f = this.fires[i];
@@ -155,7 +223,7 @@ export class Effects {
       }
       if (f.left <= 0) {
         this.unglow(f.object);
-        this.group.remove(f.mesh, f.object);
+        this.group.remove(f.mesh, f.object, f.hearth);
         this.fires.splice(i, 1);
       }
     }
@@ -170,5 +238,6 @@ export class Effects {
     this.kick = Math.max(0, this.kick - dt * 1.1);
     this.shake = this.kick ** 2 * Math.sin(now * 38) * 0.07;
     this.particles.update(dt, wind);
+    this.tracks.update(now);
   }
 }
