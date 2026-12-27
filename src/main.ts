@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { isTouch, pickQuality } from './core/quality';
 import { createView } from './core/renderer';
+import { Ocean } from './ocean/ocean';
 import { Player } from './player/player';
 import { bindTouch } from './player/touch';
 import { Hud } from './ui/hud';
@@ -36,10 +37,10 @@ async function boot(): Promise<void> {
   const sky = createSky(tex);
   scene.add(sky.dome);
   scene.environment = bakeEnvironment(renderer, sky.dome);
-  scene.environmentIntensity = 0.75;
+  scene.environmentIntensity = 0.95;
   scene.fogNode = sky.fogNode;
 
-  const sun = new THREE.DirectionalLight(SUN_COLOR, 2.6);
+  const sun = new THREE.DirectionalLight(SUN_COLOR, 4.2);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(q.shadowSize);
   sun.shadow.camera.left = sun.shadow.camera.bottom = -38;
@@ -50,6 +51,9 @@ async function boot(): Promise<void> {
 
   const terrain = buildTerrain(q.terrainSegments, terrainMaterial(tex));
   scene.add(terrain);
+
+  const ocean = new Ocean(q, view.backend === 'WebGPU', tex, sky.skyColor);
+  scene.add(ocean.mesh);
 
   const spawnZ = shoreZ(0) - 9;
   const spawn = new THREE.Vector3(0, heightAt(0, spawnZ) + 1.7, spawnZ);
@@ -74,11 +78,12 @@ async function boot(): Promise<void> {
     // L'ombre suit le joueur par pas entiers, sinon ses bords scintillent.
     sun.target.position.set(Math.round(eye.x / 4) * 4, 0, Math.round(eye.z / 4) * 4);
     sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 110);
+    ocean.update(renderer, camera, eye, clock.getElapsed());
     view.render(scene, camera);
     hud.tick();
   });
 
-  if (import.meta.env.DEV) Object.assign(window, { funn: { player, camera, scene, renderer, view } });
+  if (import.meta.env.DEV) Object.assign(window, { funn: { player, camera, scene, ocean, renderer, view } });
 
   start.disabled = false;
   start.textContent = 'Commencer';

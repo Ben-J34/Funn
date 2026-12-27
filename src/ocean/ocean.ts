@@ -1,0 +1,191 @@
+import * as THREE from 'three/webgpu';
+import {
+  Fn, attribute, cameraPosition, clamp, exp, float, fract, log2, max, mix, normalize, positionWorld, pow, reflect, sin, smoothstep,
+  texture, time, varying, vec2, vec3, vec4,
+} from 'three/tsl';
+import type { Quality } from '../core/quality';
+import type { Textures } from '../world/textures';
+import { hazeColor, sunColor, sunDir } from '../world/sky';
+import { WORLD_SIZE } from '../world/terrain';
+import type { N as Node } from '../world/tsl';
+import { cpuSimulation, gpuSimulation } from './simulation';
+import { MAX_TILES, selectTiles } from './tiles';
+
+/** Portée du niveau le plus fin, en nombre de tuiles ; en dessous de 2,5 le fondu ne se referme plus. */
+const RANGE = 3;
+
+/** Le sol sous l'eau : altitude, et profondeur positive. */
+function seabed(tex: Textures, xz: Node): Node {
+  return (texture(tex.height, xz.div(WORLD_SIZE).add(0.5)) as Node).level(0).r;
+}
+
+/** La houle s'écrase sur les hauts-fonds, les longues vagues d'abord. */
+const shoaling = (depth: Node, index: number): Node =>
+  mix(float([0.07, 0.22, 0.5][index]), float(1), smoothstep(0.2, [4.6, 2, 1][index], depth));
+
+/** Rouleaux de bord : trains de crêtes qui avancent vers les profondeurs décroissantes. */
+function breaker(depth: Node, drift: Node): { phase: Node; height: Node } {
+  const phase: Node = fract(depth.mul(0.55).add(time.mul(0.15)).add(drift));
+  const crest: Node = smoothstep(0, 0.16, phase).mul(smoothstep(1, 0.16, phase));
+  const zone: Node = smoothstep(0.0, 0.7, depth).mul(smoothstep(5.5, 1.6, depth));
+  return { phase, height: pow(crest, 1.6).mul(zone).mul(0.62) };
+}
+
+/** Va-et-vient de la nappe d'eau sur le sable. */
+const swash = (drift: Node): Node => sin(time.mul(0.15).add(drift).mul(Math.PI * 2)).mul(0.15).add(0.1);
+
+export class Ocean {
+  readonly mesh: THREE.Mesh;
+  private readonly sim;
+  private readonly tiles: THREE.InstancedBufferAttribute;
+  private readonly geometry = new THREE.InstancedBufferGeometry();
+  private readonly frustum = new THREE.Frustum();
+  private readonly matrix = new THREE.Matrix4();
+  private readonly tileSize: number;
+
+  constructor(q: Quality, webgpu: boolean, tex: Textures, skyColor: Node) {
+    this.sim = webgpu ? gpuSimulation(q.oceanN, q.oceanCascades) : cpuSimulation(q.oceanCascades);
+    this.tileSize = q.oceanPatch * q.oceanMinSpacing;
+
+    const n = q.oceanPatch;
+    const grid = new THREE.PlaneGeometry(n, n, n, n).rotateX(-Math.PI / 2).translate(n / 2, 0, n / 2);
+    this.geometry.index = grid.index;
+    this.geometry.setAttribute('position', grid.attributes.position);
+    this.tiles = new THREE.InstancedBufferAttribute(new Float32Array(MAX_TILES * 4), 4);
+    this.tiles.setUsage(THREE.DynamicDrawUsage);
+    this.geometry.setAttribute('tile', this.tiles);
+
+    this.mesh = new THREE.Mesh(this.geometry, this.material(q, tex, skyColor));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 1;
+  }
+
+  update(renderer: THREE.WebGPURenderer, camera: THREE.PerspectiveCamera, eye: THREE.Vector3, elapsed: number): void {
+    this.sim.update(renderer, elapsed);
+    this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.matrix, camera.coordinateSystem);
+    const { data, count } = selectTiles(eye.x, eye.y, eye.z, this.tileSize, this.tileSize * RANGE, this.frustum);
+    (this.tiles.array as Float32Array).set(data.subarray(0, count * 4));
+    this.tiles.clearUpdateRanges();
+    this.tiles.addUpdateRange(0, count * 4);
+    this.tiles.needsUpdate = true;
+    this.geometry.instanceCount = count;
+  }
+
+  private material(q: Quality, tex: Textures, skyColor: Node): THREE.Material {
+    const { cascades } = this.sim;
+    const patch = q.oceanPatch, range = this.tileSize * RANGE;
+    const driftAt = (xz: Node): Node => (texture(tex.noise, xz.mul(0.006)) as Node).level(0).r.mul(2.6);
+
+    // --- Sommets : position au repos (xz) puis déplacement par la houle.
+    const rest: Node = varying(
+      Fn(() => {
+        const tile: Node = attribute('tile', 'vec4');
+        const g: Node = attribute('position', 'vec3').xz;
+        const spacing: Node = tile.z.div(patch).toVar();
+        const xz: Node = tile.xy.add(g.mul(spacing)).toVar();
+        // Fondu CDLOD : les sommets impairs glissent vers la grille du niveau supérieur.
+        const reach: Node = pow(float(2), tile.w).mul(range);
+        const d: Node = vec3(xz.x, 0, xz.y).distance(cameraPosition);
+        const morph: Node = clamp(d.sub(reach.mul(0.8)).div(reach.mul(0.2)), 0, 1).toVar();
+        xz.subAssign(fract(g.mul(0.5)).mul(2).mul(spacing).mul(morph));
+        return vec3(xz.x, xz.y, spacing.mul(morph.add(1)));
+      })() as Node,
+    );
+
+    const material = new THREE.MeshBasicNodeMaterial({ transparent: true, side: THREE.DoubleSide });
+    material.positionNode = Fn(() => {
+      const xz: Node = rest.xy;
+      const depth: Node = max(seabed(tex, xz).negate(), 0).toVar();
+      const drift: Node = driftAt(xz).toVar();
+      const move: Node = vec3(0).toVar();
+      cascades.forEach((c, i) => {
+        const lod: Node = log2(max(rest.z.mul(c.N / c.L), 1)).add(0.4);
+        move.addAssign((texture(c.displacement, xz.div(c.L)) as Node).level(lod).xyz.mul(shoaling(depth, i)));
+      });
+      const shore: Node = smoothstep(3, 0.2, depth);
+      const y: Node = move.y.add(breaker(depth, drift).height).add(swash(drift).mul(shore));
+      return vec3(xz.x.add(move.x), y, xz.y.add(move.z));
+    })() as Node;
+
+    // --- Pixels.
+    const shaded: Node = Fn(() => {
+      const xz: Node = rest.xy;
+      const p: Node = positionWorld;
+      const toEye: Node = cameraPosition.sub(p).toVar();
+      const dist: Node = toEye.length().toVar();
+      const V: Node = toEye.div(dist).toVar();
+      const depth: Node = max(seabed(tex, xz).negate(), 0).toVar();
+      const drift: Node = driftAt(xz).toVar();
+
+      const slope: Node = vec2(0).toVar();
+      const jac: Node = vec3(0).toVar(); // dDx/dx, dDz/dz, dDx/dz
+      cascades.forEach((c, i) => {
+        const uv: Node = xz.div(c.L);
+        const k: Node = shoaling(depth, i).toVar();
+        const d: Node = texture(c.derivatives, uv).mul(k).toVar();
+        slope.addAssign(d.xy);
+        jac.addAssign(vec3(d.z, d.w, (texture(c.displacement, uv) as Node).w.mul(k)));
+      });
+      const J: Node = jac.x.add(1).mul(jac.y.add(1)).sub(jac.z.mul(jac.z)).toVar();
+      const sl: Node = slope.div(max(jac.xy.add(1), 0.25)).toVar();
+
+      // Pente des rouleaux : dérivée du profil selon la profondeur, le long du gradient du fond.
+      const e = 0.9;
+      const grad: Node = vec2(
+        seabed(tex, xz.sub(vec2(e, 0))).sub(seabed(tex, xz.add(vec2(e, 0)))),
+        seabed(tex, xz.sub(vec2(0, e))).sub(seabed(tex, xz.add(vec2(0, e)))),
+      ).div(2 * e);
+      const roll = breaker(depth, drift);
+      const rollSlope: Node = breaker(depth.add(0.03), drift).height.sub(breaker(max(depth.sub(0.03), 0), drift).height).div(0.06);
+      sl.addAssign(clamp(rollSlope, -4, 4).mul(grad));
+      const normal: Node = normalize(vec3(sl.x.negate(), 1, sl.y.negate())).toVar();
+
+      // --- Écume : crêtes qui se replient (jacobien), rouleaux, lisière.
+      const column: Node = p.y.sub(seabed(tex, p.xz)).toVar();
+      const crest: Node = clamp(float(0.62).sub(J).mul(1.5), 0, 1).mul(smoothstep(0.5, 3, depth));
+      const front: Node = smoothstep(0.5, 0.12, roll.phase).mul(smoothstep(0.02, 0.1, roll.phase)).mul(smoothstep(3.6, 1.3, depth)).mul(smoothstep(0.05, 0.4, depth));
+      const wash: Node = smoothstep(1.3, 0.05, depth).mul(0.42);
+      const lip: Node = smoothstep(0.16, 0.03, column).mul(0.55);
+      const cover: Node = clamp(max(max(crest, front.mul(0.95)), max(wash, lip)), 0, 1).toVar();
+      const lace: Node = texture(tex.noise, xz.mul(0.13).add(vec2(time.mul(0.004), 0))).b.mul(0.4)
+        .add(texture(tex.noise, xz.yx.mul(0.47)).b.mul(0.35)).add(texture(tex.noise, xz.mul(1.3)).g.mul(0.25));
+      const foam: Node = smoothstep(float(0.98).sub(cover), float(1.42).sub(cover.mul(0.85)), lace).mul(smoothstep(0, 0.12, cover)).toVar();
+
+      // --- Reflet du ciel. En vue rasante on voit surtout les facettes tournées vers l'œil : on relève la normale.
+      const spread: Node = mix(float(0.05), float(0.24), smoothstep(5, 260, dist)).toVar();
+      const facing: Node = normalize(normal.add(vec3(V.x, 0, V.z).mul(spread.mul(0.35)))).toVar();
+      const R: Node = reflect(V.negate(), facing).toVar();
+      R.y.assign(R.y.abs().add(spread.mul(0.25)));
+      const sky: Node = q.post ? skyColor(normalize(R)).min(vec3(2)) : mix(hazeColor(normalize(R)), vec3(0.2, 0.28, 0.39), smoothstep(0.05, 0.8, R.y));
+      const grazing: Node = float(1).sub(clamp(normalize(mix(normal, vec3(0, 1, 0), 0.35)).dot(V), 0, 1));
+      const fresnel: Node = pow(grazing, 5).mul(0.98).add(0.02).toVar();
+
+      // --- Traînée du soleil : distribution gaussienne des pentes, comme dans web-ocean.
+      const H: Node = normalize(V.add(sunDir)).toVar();
+      const dh: Node = H.xz.div(max(H.y, 0.001)).negate().sub(sl);
+      const variance: Node = spread.mul(spread).mul(0.5).add(0.0016);
+      const glint: Node = exp(dh.dot(dh).div(variance).mul(-0.5)).div(variance.mul(Math.PI * 2)).div(max(pow(H.y, 4), 0.02));
+      const spec: Node = sunColor.mul(clamp(glint.mul(0.02 / 4).div(max(V.y, 0.08)), 0, 6)).mul(1.5);
+
+      // --- Corps de l'eau : vert sombre, plus clair sur le sable, crêtes traversées par la lumière.
+      const shallow: Node = exp(depth.mul(-0.55));
+      const water: Node = mix(vec3(0.012, 0.04, 0.047), vec3(0.075, 0.1, 0.085), shallow);
+      const against: Node = pow(clamp(sunDir.dot(V.negate()), 0, 1), 3);
+      const lift: Node = clamp(p.y.sub(0.2).div(1.8), 0, 1);
+      const body: Node = water.mul(1.25).add(vec3(0.05, 0.13, 0.1).mul(lift.mul(against.mul(1.2).add(0.25))));
+
+      const surface: Node = body.mul(float(1).sub(fresnel)).add(sky.mul(fresnel)).add(spec).toVar();
+      const light: Node = max(normal.dot(sunDir), 0).mul(0.75).add(0.55);
+      const foamLit: Node = mix(vec3(0.62, 0.66, 0.7), sunColor.mul(1.1), 0.25).mul(light);
+      surface.assign(mix(surface, foamLit, foam.mul(0.9)));
+
+      const clear: Node = exp(max(column, 0).mul(-1.5));
+      const alpha: Node = max(max(float(1).sub(clear), fresnel), foam).mul(smoothstep(0, 0.05, column));
+      return vec4(surface, alpha);
+    })() as Node;
+    material.colorNode = shaded.rgb;
+    material.opacityNode = shaded.a;
+    return material;
+  }
+}

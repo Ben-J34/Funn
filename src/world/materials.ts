@@ -24,9 +24,9 @@ function rockLayers(tex: Textures) {
   const fine = triplanar(tex.rock, p, n, 0.83);
   const relief: N = big.value.a.mul(0.6).add(fine.value.a.mul(0.4));
   const stain: N = texture(tex.noise, p.xz.mul(0.021).add(p.y.mul(0.03))).r;
-  const albedo: N = mix(vec3(0.075, 0.075, 0.08), vec3(0.3, 0.285, 0.26), smoothstep(0.2, 0.8, relief))
+  const albedo: N = mix(vec3(0.045, 0.045, 0.05), vec3(0.27, 0.255, 0.235), smoothstep(0.32, 0.72, relief))
     .mul(mix(vec3(0.8, 0.86, 0.95), vec3(1.15, 1.02, 0.86), stain));
-  return { albedo, relief, bump: big.normal.mul(1.5).add(fine.normal.mul(1.1)), n, p };
+  return { albedo, relief, bump: big.normal.mul(2.1).add(fine.normal.mul(1.3)), n, p };
 }
 
 /** Noircit et lustre ce que la mer mouille ; renvoie 1 au ras de l'eau, 0 au sec. */

@@ -52,6 +52,8 @@ export class Player {
       },
       colliders: [{ motion: 'static', shape: { kind: 'mesh', source: colliders } }],
     });
+    // Sans cela la caméra reste une image ou deux à l'origine, sous le sol.
+    this.body.setFirstPersonCamera();
     this.safe.copy(spawn);
   }
 
@@ -70,17 +72,17 @@ export class Player {
   /** Allège le joueur pendant `seconds` secondes. */
   levitate(seconds: number): void {
     this.lift = Math.max(this.lift, seconds);
-    this.body.setGravity(GRAVITY * 0.22);
+    this.body.setGravity((GRAVITY * 0.22) / SCALE);
   }
 
   update(dt: number): void {
-    if (this.lift > 0 && (this.lift -= dt) <= 0) this.body.setGravity(GRAVITY);
+    if (this.lift > 0 && (this.lift -= dt) <= 0) this.body.setGravity(GRAVITY / SCALE);
 
     const p = this.position;
     const depth = Math.max(0, -heightAt(p.x, p.z));
     const drag = 1 - 0.6 * Math.min(1, depth / MAX_DEPTH);
-    this.body.setPlayerSpeed(WALK * drag);
-    this.body.setPlayerRunSpeed(RUN * drag);
+    this.body.setPlayerSpeed((WALK * drag) / SCALE);
+    this.body.setPlayerRunSpeed((RUN * drag) / SCALE);
     void this.body.update(dt);
 
     const after = this.position;

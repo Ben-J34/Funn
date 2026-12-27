@@ -26,7 +26,7 @@ export function heightAt(x: number, z: number): number {
 
   // Fond marin : douce pente devant la plage, plus abrupt ailleurs.
   if (d < 0) {
-    const slope = lerp(0.3, 0.075, beach);
+    const slope = lerp(0.34, 0.1, beach);
     const bed = -14 * (1 - Math.exp((d * slope) / 14));
     return bed + fbm(x * 0.12, z * 0.12, 3, 3) * smoothstep(0, -12, d) * 0.7;
   }

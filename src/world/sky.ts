@@ -11,13 +11,13 @@ export const SUN_COLOR = new THREE.Color(1.0, 0.72, 0.46);
 
 export const sunDir: N = uniform(SUN_DIR);
 export const sunColor: N = uniform(SUN_COLOR);
-export const fogDensity: N = uniform(0.0105);
+export const fogDensity: N = uniform(0.0088);
 
 /** Lumière diffusée par la brume : l'horizon, sans nuages. Sert aussi de couleur de brouillard. */
 export const hazeColor: N = Fn(([dir]: N[]) => {
   const s = clamp(dir.dot(sunDir), 0, 1).toVar();
-  const base = vec3(0.4, 0.46, 0.52);
-  const glow = vec3(1.0, 0.62, 0.36).mul(pow(s, 5).mul(0.55).add(pow(s, 28).mul(0.6)));
+  const base = vec3(0.235, 0.285, 0.335);
+  const glow = vec3(1.0, 0.56, 0.29).mul(pow(s, 4).mul(0.42).add(pow(s, 24).mul(0.7)));
   return base.add(glow);
 });
 
@@ -26,13 +26,13 @@ export function createSky(tex: Textures) {
   const skyColor: N = Fn(([dir]: N[]) => {
     const up = max(dir.y, 0).toVar();
     const s = clamp(dir.dot(sunDir), 0, 1).toVar();
-    const zenith = vec3(0.15, 0.23, 0.35);
+    const zenith = vec3(0.075, 0.125, 0.21);
     const col = mix(hazeColor(dir), zenith, smoothstep(0.0, 0.75, pow(up, 0.75))).toVar();
     // Stratus projetés sur un plan, qui dérivent lentement.
     const p = dir.xz.div(up.add(0.16)).mul(0.055).add(vec2(time.mul(0.0006), 0));
     const n = texture(tex.noise, p).r.mul(0.65).add(texture(tex.noise, p.mul(2.7).add(0.31)).r.mul(0.35));
     const cover = smoothstep(0.44, 0.66, n).mul(smoothstep(0.02, 0.3, up));
-    const lit = vec3(0.5, 0.5, 0.52).add(vec3(1.0, 0.55, 0.3).mul(pow(s, 4).mul(0.9)));
+    const lit = vec3(0.3, 0.31, 0.35).add(vec3(1.0, 0.5, 0.26).mul(pow(s, 3).mul(0.8)));
     col.assign(mix(col, lit, cover.mul(0.7)));
     // Disque solaire voilé.
     const disc = smoothstep(0.9993, 0.9998, s).mul(9).add(pow(s, 350).mul(1.6));
