@@ -28,7 +28,28 @@ export const isFloat = (m: Matter): boolean => m.plan === 'flotteur' || m.plan =
 
 /** Une pièce qui a sa place sur un radeau : flotteur, voile, lien, ou matière instable. */
 export function fitsRaft(m: Matter): boolean {
-  return isFloat(m) || m.plan === 'voile' || m.plan === 'gouvernail' || (!m.plan || m.plan === 'corde') && (usesOf(m).lier >= 0.5 || m.props.instabilite > 0.5);
+  return isRaftPart(m) || (!m.plan || m.plan === 'corde') && (usesOf(m).lier >= 0.5 || m.props.instabilite > 0.5);
+}
+
+/** Ce qui tient sur le pont : flotteurs côte à côte, deux voiles, un gouvernail. */
+const FLOAT_ROOM = 5, SAIL_ROOM = 2;
+/** Fait pour le radeau, et pour lui seul. */
+export const isRaftPart = (m: Matter): boolean => isFloat(m) || m.plan === 'voile' || m.plan === 'gouvernail';
+
+/** Où irait une pièce : rang de celle qu'elle remplace, -1 si la place est libre, null si elle n'apporterait rien. */
+export function raftSpot(parts: readonly Matter[], m: Matter): number | null {
+  const full = parts.length >= MAX_RAFT_PARTS;
+  if (!isRaftPart(m)) return full ? null : -1;
+  const room = isFloat(m) ? FLOAT_ROOM : m.plan === 'voile' ? SAIL_ROOM : 1;
+  if (parts.filter((p) => (isFloat(m) ? isFloat(p) : p.plan === m.plan)).length < room) {
+    if (!full) return -1;
+    // Plus de place : un lien de trop cède la sienne.
+    const spare = parts.findIndex((p, i) => !isRaftPart(p) && raftState(parts.filter((_, k) => k !== i)).hold >= HOLD_NEEDED);
+    if (spare >= 0) return spare;
+  }
+  // Un flotteur creux vaut mieux qu'un plein.
+  const heavy = m.plan === 'balancier' ? parts.findIndex((p) => p.plan === 'flotteur') : -1;
+  return heavy < 0 ? null : heavy;
 }
 
 export function raftState(parts: readonly Matter[]): RaftState {

@@ -5,13 +5,14 @@ import type { Matter, Use } from './matter';
  * Un plan décrit des rôles (un manche, une lame, un lien…) et un rôle se lit dans les propriétés :
  * toute matière qui convient fait l'affaire, y compris un objet déjà fabriqué.
  */
-export const ROLES = ['lame', 'dur', 'manche', 'lien', 'nappe', 'poix', 'terre', 'crochet', 'tige', 'verre', 'perle', 'cristal', 'vivre', 'claie', 'torchis', 'toit', 'toitepais'] as const;
+export const ROLES = ['lame', 'dur', 'manche', 'lien', 'nappe', 'poix', 'terre', 'crochet', 'tige', 'verre', 'perle', 'cristal', 'vivre', 'metal', 'eau', 'moule', 'fonte', 'claie', 'torchis', 'toit', 'toitepais'] as const;
 export type Role = (typeof ROLES)[number];
 
 type Uses = Record<Use, number>;
 
 /** Pièces d'ouvrage : elles ne valent plus que pour ce qu'elles sont, jamais comme simple lien ou simple nappe. */
-const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri', 'porte', 'coffre', 'gouvernail', 'balancier', 'nasse', 'salaison', 'parure'];
+const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri', 'porte', 'coffre', 'gouvernail', 'balancier', 'nasse', 'salaison', 'parure',
+  'four', 'potcru', 'pot', 'eau', 'potage', 'moulecru', 'moule', 'coulee', 'parcelle'];
 
 /** Comment un rôle s'appelle, ce qu'on y cherche, et où. */
 export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string; where: string }> = {
@@ -28,6 +29,10 @@ export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string
   perle: { name: 'perle', many: 'perles', sense: 'petit, dur et léger : ce qui s’enfile', where: 'dans le lagon, sous un mètre d’eau' },
   cristal: { name: 'cristal', many: 'cristaux', sense: 'ce qui dessèche et conserve', where: 'au bord de la vase, dans la mangrove' },
   vivre: { name: 'vivre', many: 'vivres', sense: 'ce qui se mange', where: 'les buissons, la chasse et la mer en donnent' },
+  metal: { name: 'métal', many: 'métaux', sense: 'dur, et qui plie sans rompre', where: 'dans certaines pierres, quand la chaleur est assez forte ; ou sur une épave' },
+  eau: { name: 'eau douce', many: 'eaux douces', sense: 'ce qui fait pousser et mijoter', where: 'à la rivière ou sous l’averse, avec un pot' },
+  moule: { name: 'moule', many: 'moules', sense: 'un creux qui donne sa forme', where: 'une empreinte crue, passée au four' },
+  fonte: { name: 'lame de métal', many: 'lames de métal', sense: 'un tranchant qui ne s’ébrèche pas', where: 'tu sais déjà la couler' },
   claie: { name: 'claie', many: 'claies', sense: 'un panneau tressé', where: 'tu sais déjà le faire' },
   torchis: { name: 'torchis', many: 'torchis', sense: 'ce qui garnit un mur', where: 'tu sais déjà le faire' },
   toit: { name: 'toit', many: 'toits', sense: 'ce qui abrite', where: 'tu sais déjà le faire' },
@@ -51,12 +56,17 @@ const FITS: Record<Role, (m: Matter, u: Uses) => boolean> = {
   perle: (m) => m.props.durete >= 0.6 && m.props.souplesse < 0.1 && m.mass <= 0.3 && !m.plan,
   cristal: (m) => m.props.durete < 0.35 && m.props.souplesse < 0.2 && m.props.inflammabilite < 0.05 && m.props.vivant < 0.05,
   vivre: (m, u) => !m.plan && m.props.instabilite < 0.5 && u.nourrir >= 0.4 && u.nourrir >= 1.3 * Math.max(u.bruler, u.lier),
+  // Dur et ductile à la fois : une pierre ne plie pas du tout.
+  metal: (m) => !m.plan && m.props.durete >= 0.65 && m.props.souplesse >= 0.1 && m.props.inflammabilite < 0.05 && m.props.vivant < 0.05,
+  eau: (m) => m.plan === 'eau',
+  moule: (m) => m.plan === 'moule',
+  fonte: (m) => m.plan === 'fonte',
   claie: (m) => m.plan === 'claie',
   torchis: (m) => m.plan === 'torchis',
   toit: (m) => m.plan === 'toit',
   toitepais: (m) => m.plan === 'toitepais',
 };
-const PIECE_ROLES: Role[] = ['claie', 'torchis', 'toit', 'toitepais'];
+const PIECE_ROLES: Role[] = ['eau', 'moule', 'fonte', 'claie', 'torchis', 'toit', 'toitepais'];
 
 /** Cette matière peut-elle tenir ce rôle ? */
 export const fits = (role: Role, m: Matter, u: Uses): boolean =>
@@ -70,10 +80,13 @@ const isSheet = (m: Matter) => m.props.souplesse >= 0.7 && m.props.vivant < 0.3 
 export type PlanId =
   | 'eclat' | 'corde' | 'foyer' | 'torche' | 'couteau' | 'hache' | 'masse' | 'lance' | 'abri' | 'manteau' | 'flotteur' | 'voile' | 'hamecon' | 'canne'
   | 'claie' | 'torchis' | 'mur' | 'toit' | 'toitepais' | 'toitetanche' | 'ossature' | 'litiere' | 'porte' | 'coffre' | 'rame' | 'gouvernail'
-  | 'balancier' | 'nasse' | 'salaison' | 'coupecoupe' | 'parure';
+  | 'balancier' | 'nasse' | 'salaison' | 'coupecoupe' | 'parure'
+  | 'four' | 'potcru' | 'potage' | 'moulecru' | 'coulee' | 'cognee' | 'houe'
+  // Ceux-là ne s'assemblent pas : le four, l'eau ou la houe les donnent.
+  | 'pot' | 'eau' | 'moule' | 'fonte' | 'parcelle';
 
 /** Découvertes qui ne sont pas des objets, mais des gestes. */
-export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie';
+export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte';
 
 export interface Plan {
   id: PlanId;
@@ -85,17 +98,24 @@ export interface Plan {
   structure?: boolean;
   /** Se mange, et nourrit pour tant de portions. */
   portions?: number;
+  /** Pièce qui ressort intacte quand l'objet est vidé ou passé au four. */
+  keeps?: Role;
 }
 
 /** Du plus exigeant au plus simple : le premier qui convient l'emporte. */
 export const PLANS: Plan[] = [
   { id: 'lance', name: 'Lance', roles: ['lame', 'manche', 'manche', 'lien'] },
   { id: 'coupecoupe', name: 'Coupe-coupe', roles: ['verre', 'verre', 'manche', 'lien'] },
+  { id: 'houe', name: 'Houe', roles: ['lame', 'lame', 'manche', 'lien'] },
+  { id: 'four', name: 'Four', roles: ['dur', 'dur', 'terre', 'terre'], structure: true },
   { id: 'balancier', name: 'Flotteur creux', roles: ['tige', 'tige', 'tige', 'lien'] },
   { id: 'flotteur', name: 'Flotteur', roles: ['manche', 'manche', 'manche', 'lien'] },
   { id: 'abri', name: 'Tente', roles: ['nappe', 'manche', 'manche', 'lien'], or: ['toit', 'manche'], structure: true },
   { id: 'voile', name: 'Voile', roles: ['nappe', 'nappe', 'manche', 'lien'] },
   { id: 'canne', name: 'Canne à pêche', roles: ['crochet', 'manche', 'lien'] },
+  { id: 'cognee', name: 'Cognée', roles: ['fonte', 'manche', 'lien'] },
+  { id: 'coulee', name: 'Moule garni', roles: ['moule', 'metal', 'metal'], keeps: 'moule' },
+  { id: 'potage', name: 'Potage', roles: ['eau', 'vivre', 'vivre'], portions: 2, keeps: 'eau' },
   { id: 'hache', name: 'Hache', roles: ['lame', 'manche', 'lien'] },
   { id: 'porte', name: 'Porte', roles: ['claie', 'nappe', 'manche', 'lien'] },
   { id: 'coffre', name: 'Coffre', roles: ['claie', 'claie', 'nappe', 'lien'], structure: true },
@@ -114,6 +134,8 @@ export const PLANS: Plan[] = [
   { id: 'toitetanche', name: 'Toit étanche', roles: ['toitepais', 'poix'], structure: true },
   { id: 'mur', name: 'Mur de torchis', roles: ['claie', 'torchis'] },
   { id: 'torchis', name: 'Torchis', roles: ['terre', 'nappe'] },
+  { id: 'moulecru', name: 'Moule cru', roles: ['terre', 'lame'], keeps: 'lame' },
+  { id: 'potcru', name: 'Pot cru', roles: ['terre', 'terre'] },
   { id: 'litiere', name: 'Litière', roles: ['nappe', 'nappe'] },
   { id: 'couteau', name: 'Couteau', roles: ['lame', 'lien'] },
   { id: 'hamecon', name: 'Hameçon', roles: ['lame', 'manche'] },
@@ -251,18 +273,41 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
     name: 'L’autre terre',
     items: [
       { id: 'terre', name: 'La grande île', after: ['large'], hint: 'Une fumée, à l’horizon. Une fumée ne s’allume pas toute seule.', aid: 'Elle est au bout des trois jours de mer, droit sur le couchant.', note: 'Un lagon, une rivière, une montagne éteinte. L’île à l’épave est à trois jours, droit sur le levant.' },
-      { id: 'braises', name: 'Le foyer tiède', after: ['terre'], hint: 'La fumée monte de la plaine, de l’autre côté de la rivière. En amont, l’eau est basse.', aid: 'Le foyer est dans la plaine, au levant. Remonte la rivière jusqu’au gué.', note: 'Les braises vivent encore, le poisson sèche. Ils t’ont vu venir, et ils ont préféré regarder de loin.' },
+      { id: 'braises', name: 'Le foyer tiède', after: ['terre'], hint: 'La fumée monte de la plaine, de l’autre côté de la rivière. En amont, l’eau est basse.', aid: 'Dos au lagon, la plaine est à droite, de l’autre côté de la rivière. Remonte l’eau jusqu’au gué.', note: 'Les braises vivent encore, le poisson sèche. Ils t’ont vu venir, et ils ont préféré regarder de loin.' },
       { id: 'muet', name: 'Le troc muet', after: ['braises'], hint: 'Une pierre plate, près du foyer, et rien dessus. On dirait qu’elle attend.', aid: 'Pose quelque chose sur la pierre plate, puis éloigne-toi d’une dizaine de pas, sans courir, et attends.', note: 'Tu as posé, tu t’es écarté. On a pris, et laissé autre chose à la place. Personne n’a rien dit.' },
       { id: 'rencontre', name: 'Face à face', after: ['muet'], hint: 'Il vient quand tu t’éloignes. Un jour, peut-être, il ne repartira pas.', aid: 'Laisse encore de quoi sur la pierre plate. Ne cours pas vers eux, ne lance rien.', note: 'Ils sont trois. Ils ont levé la main, paume ouverte, et ils ont attendu.' },
       { id: 'echange', name: 'De la main à la main', after: ['rencontre'], hint: 'Leurs mains dessinent dans l’air ce qui leur manque.', aid: 'Mains vides, salue l’un d’eux et regarde son geste. Puis tends-lui ce qui y répond.', note: 'Pas un mot, et pourtant le compte y est. Chacun manque de ce que l’autre sait trouver.' },
-      { id: 'amitie', name: 'Une place au feu', after: ['echange'], hint: 'Ils te regardent encore du coin de l’œil. Cela se gagne à force.', aid: 'Échange encore, avec chacun des trois. Ce qui est beau et ne sert à rien les touche davantage.', note: 'L’ancienne a montré le cap, au nord-est, puis sa poitrine, puis le ciel. Les pierres dressées ne sont pas mortes.' },
-      { id: 'cratere', name: 'La montagne éteinte', after: ['terre'], hint: 'Une ancienne coulée ouvre le flanc de la montagne. On doit pouvoir la remonter.', aid: 'La montagne est au nord-ouest. Cherche l’ouverture dans sa pente.', note: 'Le feu est parti depuis longtemps. Il a laissé du verre noir, plus tranchant que tout ce que tu connais.' },
-      { id: 'pierres', name: 'Les pierres dressées', after: ['terre'], hint: 'Au nord de la plaine, sur le cap, quelque chose se dresse qui n’est pas un arbre.', aid: 'Le cap est au nord-est de l’île.', note: 'Quelqu’un a taillé ces pierres, il y a longtemps. Ce qui y est gravé bat au même rythme que l’algue.' },
-      { id: 'balancier', name: 'Flotteur creux', after: ['terre'], hint: 'Au bord de l’eau poussent des tiges creuses. Le bois flotte ; elles, elles refusent de couler.', note: 'Trois tiges creuses et un lien. Il porte presque deux fois plus qu’un flotteur de bois.' },
+      { id: 'amitie', name: 'Une place au feu', after: ['echange'], hint: 'Ils te regardent encore du coin de l’œil. Cela se gagne à force.', aid: 'Échange encore, avec chacun des trois. Ce qui est beau et ne sert à rien les touche davantage.', note: 'L’ancienne a montré le cap, au bout de la plaine, puis sa poitrine, puis le ciel. Les pierres dressées ne sont pas mortes.' },
+      { id: 'cratere', name: 'La montagne éteinte', after: ['terre'], hint: 'Une ancienne coulée ouvre le flanc de la montagne. On doit pouvoir la remonter.', aid: 'Dos au lagon, la montagne est devant toi, à gauche. Cherche l’ouverture dans sa pente, du côté de la rivière.', note: 'Le feu est parti depuis longtemps. Il a laissé du verre noir, plus tranchant que tout ce que tu connais.' },
+      { id: 'pierres', name: 'Les pierres dressées', after: ['terre'], hint: 'Au bout de la plaine, sur le cap, quelque chose se dresse qui n’est pas un arbre.', aid: 'Du foyer, traverse la plaine en tournant le dos au lagon : le cap est tout au bout.', note: 'Quelqu’un a taillé ces pierres, il y a longtemps. Ce qui y est gravé bat au même rythme que l’algue.' },
+      { id: 'balancier', name: 'Flotteur creux', after: ['terre'], hint: 'Au bord de l’eau poussent des tiges creuses. Le bois flotte ; elles, elles refusent de couler.', note: 'Trois tiges creuses et un lien. Tiens-le en main près du radeau : ajouté, ou à la place d’un flotteur de bois, il porte presque deux fois plus et file mieux.' },
       { id: 'salaison', name: 'Salaison', after: ['terre'], hint: 'La mer se retire des vasières et laisse une croûte blanche. Elle dessèche les lèvres. Et la chair ?', note: 'Deux vivres et du sel : trois portions, faites pour la mer.' },
       { id: 'nasse', name: 'Nasse', after: ['braises'], hint: 'Près du foyer, deux panneaux roulés l’un dans l’autre sur une tige creuse. L’entrée est large, la sortie introuvable.', note: 'Deux claies, une tige creuse. Posée en eau basse, elle pêche sans toi.' },
       { id: 'parure', name: 'Parure', after: ['braises'], hint: 'Un fil est resté près du foyer, avec deux éclats clairs, percés. Ils ne servent à rien. On y tenait pourtant.', note: 'Deux perles, un lien. Belle, et bonne à rien. Sauf, peut-être, à être offerte.' },
       { id: 'coupecoupe', name: 'Coupe-coupe', after: ['cratere'], hint: 'Un seul éclat noir se brise. Deux, sertis côte à côte le long d’un manche, feraient un long tranchant.', note: 'Deux verres noirs, un manche, un lien. Aucun arbre ne lui résiste longtemps.' },
+    ],
+  },
+  {
+    name: 'Le feu et la terre',
+    items: [
+      { id: 'four', name: 'Four', after: ['foyer', 'terre'], hint: 'Un foyer perd sa chaleur par le haut. Une voûte de terre la retiendrait : ce serait une tout autre chaleur.', note: 'Deux pièces dures, deux terres. Allume un feu dedans : ce qu’on y met n’en ressort pas pareil.' },
+      { id: 'potcru', name: 'Pot cru', after: ['foyer', 'terre'], hint: 'La terre garde la marque des doigts. De la terre sur de la terre, et ce serait un creux.', note: 'Deux terres montées ensemble. Cru, il fondrait à la première pluie : il lui faut un four.' },
+      { id: 'pot', name: 'Terre cuite', after: ['four', 'potcru'], hint: 'La voûte est chaude, le pot est mou. Ils sont faits l’un pour l’autre.', aid: 'Allume un feu dans le four. Tiens la pièce crue devant, puis laisse-lui le temps d’une fournée.', note: 'Elle sonne clair sous l’ongle. Un pot cuit porte l’eau, et un simple bloc de terre devient brique.' },
+      { id: 'metal', name: 'Le métal', after: ['four', 'cratere'], hint: 'Sur les flancs de la montagne, des pierres pleurent vert. Un feu ouvert ne leur fait rien.', aid: 'Ramasse une pierre verte sur les pentes de la montagne éteinte, et mets-la dans un four allumé.', note: 'La pierre a sué, puis coulé. Ce qui en reste est dur, et plie sans rompre.' },
+      { id: 'moulecru', name: 'Moule cru', after: ['pot'], hint: 'La terre fraîche garde la forme de ce qu’on y presse. Même celle d’un tranchant.', note: 'Une lame pressée dans la terre. Au four, il durcit et rend la lame.' },
+      { id: 'coulee', name: 'Moule garni', after: ['moulecru', 'metal'], hint: 'Fondu, le métal prend la forme de ce qui le retient. Il en faudrait deux morceaux.', note: 'Un moule cuit, deux métaux. Remis au four, le métal fera le reste.' },
+      { id: 'fonte', name: 'Lame de métal', after: ['coulee'], hint: 'Le moule est plein. Il lui manque la chaleur.', aid: 'Mets le moule garni dans un four allumé, puis attends la fin de la fournée.', note: 'Elle se tord plutôt que d’éclater. Le moule, lui, est prêt pour la suivante.' },
+      { id: 'cognee', name: 'Cognée', after: ['fonte'], hint: 'Un tranchant qui ne s’ébrèche pas mérite un bras de levier.', note: 'Une lame de métal, une perche, un lien. Chaque coup fait tomber deux branches.' },
+    ],
+  },
+  {
+    name: 'Cultiver',
+    items: [
+      { id: 'houe', name: 'Houe', after: ['hache', 'terre'], hint: 'La plaine est grasse, et l’herbe y cache la terre. Deux lames de travers, au bout d’un manche, l’ouvriraient.', note: 'Deux lames, une perche, un lien. Elle retourne la terre, loin du sable.' },
+      { id: 'parcelle', name: 'Semis', after: ['houe'], hint: 'Une terre ouverte attend quelque chose. Ce qui vit encore ne demande qu’à continuer.', aid: 'La houe en main, trois coups dans un sol plat, à l’écart de la plage. Puis tiens devant une racine, des baies ou un brin vivant.', note: 'Une racine, des baies, un brin : ce qui vit encore pousse. La terre claire a soif ; la pluie ou un pot d’eau la font travailler deux fois plus vite.' },
+      { id: 'eau', name: 'Eau douce', after: ['pot'], hint: 'La mer est partout, et rien n’y pousse. L’autre eau descend de la montagne, ou tombe du ciel.', aid: 'Le pot en main, tourne-toi vers la rivière. Sans rivière, attends l’averse, à découvert.', note: 'Un pot plein : de quoi arroser, ou faire mijoter.' },
+      { id: 'recolte', name: 'Récolte', after: ['parcelle'], hint: 'Cela pousse sans toi. Il faut seulement revenir.', aid: 'Laisse passer un jour ou deux. Arrosée, la terre va deux fois plus vite.', note: 'Trois pour une, au moins. Garde de quoi replanter.' },
+      { id: 'potage', name: 'Potage', after: ['eau', 'cuisson'], hint: 'De l’eau, deux choses qui se mangent, et un feu patient.', note: 'Froid, il nourrit. Réchauffé devant un feu, il nourrit double et chasse le froid. Le pot ressert.' },
     ],
   },
   {

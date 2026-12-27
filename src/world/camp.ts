@@ -4,7 +4,11 @@ import { rng } from '../core/noise';
 import { Bag, type Stack } from '../craft/bag';
 import type { BaseId, Matter } from '../craft/matter';
 import { kindOf, placeFor, shelterState, slotOf, type Part, type ShelterKind, type ShelterState, type Slot } from '../craft/shelter';
+import { FIRING, OVEN_ROOM, bake } from '../craft/kiln';
+import { PLOT, damp, growth, readCrop, type Crop } from '../survival/garden';
 import { daub, lattice, type Items } from './items';
+import { plotGroup } from './plot';
+import { kilnGeometry } from './pottery';
 import { heightAt } from './terrain';
 import type { Bare } from './zones';
 
@@ -21,6 +25,10 @@ export interface Structure {
   stash?: Bag;
   /** Jour où une nasse a été mise à l'eau ou relevée. */
   since?: number;
+  /** Fournée en cours : chaque pièce, et le jour où elle a été enfournée. */
+  batch?: { matter: Matter; since: number }[];
+  /** Ce qui pousse sur une parcelle. */
+  crop?: Crop;
   /** Hauteur où un toit s'appuie au rocher. */
   high?: number;
 }
@@ -37,6 +45,11 @@ const FOOT = 0.55;
 const GAP = 0.52;
 /** Place que prend un coffre. */
 const CHEST = 0.42;
+/** Four : son encombrement, et le fond de sa gueule, où l'on pose les pièces. */
+const KILN = 0.62, HOB = 0.3;
+const KILN_SHAPE = kilnGeometry();
+/** Paliers de croissance : une plante est redessinée quand elle en passe un. */
+const STAGES = 14;
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -53,7 +66,11 @@ export class Camp {
   readonly built: Structure[] = [];
   private readonly bodies = new Map<Structure, THREE.Group>();
   private readonly fixtures: Structure[] = [];
+  private days = 0;
   /** Battants et couvercles : ce qui pivote, son angle ouvert, et sur quel axe. */
+  /** Ce que montre chaque parcelle : palier de croissance, terre humide. */
+  private readonly shown = new Map<Structure, string>();
+  private glance = 0;
   private readonly hinges = new Map<Structure, { leaf: THREE.Object3D; wide: number; axis: 'x' | 'y' }>();
 
   /** `clear` reçoit le sol occupé, à chaque changement. */
@@ -64,6 +81,11 @@ export class Camp {
     let wall = 0;
     s.parts = (s.parts as (Part | Matter)[] | undefined)?.map((p) => ('matter' in p ? p : { matter: p, ...(slotOf(p) === 'mur' && { side: wall++ }) }));
     if (s.matter.plan === 'coffre') s.stash = Bag.of((s.stash as unknown as Stack[] | undefined) ?? []);
+    if (s.matter.plan === 'parcelle') {
+      s.matter = PLOT;
+      s.crop = readCrop(s.crop);
+    }
+    if (s.batch) s.batch = Array.isArray(s.batch) ? s.batch.filter((b) => b?.matter?.content && Number.isFinite(b.since)) : [];
     this.built.push(s);
     this.raise(s);
     this.settle();
@@ -76,13 +98,13 @@ export class Camp {
   }
 
   private settle(): void {
-    this.clear(this.built.map((s) => ({ x: s.x, z: s.z, radius: kindOf(s.matter) ? 1.75 : 0.7 })));
+    this.clear(this.built.map((s) => ({ x: s.x, z: s.z, radius: kindOf(s.matter) ? 1.75 : s.matter.plan === 'parcelle' ? 1.15 : s.matter.plan === 'four' ? 0.95 : 0.7 })));
   }
 
   /** (Re)construit l'image d'un ouvrage. */
   private raise(s: Structure): void {
     this.fell(s);
-    const o = kindOf(s.matter) ? this.shelter(s) : s.stash ? this.chest(s) : s.matter.plan === 'nasse' ? this.items.mesh(s.matter) : this.hearth(s.matter);
+    const o = kindOf(s.matter) ? this.shelter(s) : s.stash ? this.chest(s) : s.matter.plan === 'nasse' ? this.items.mesh(s.matter) : s.matter.plan === 'parcelle' ? this.plot(s) : s.matter.plan === 'four' ? this.kiln(s) : this.hearth(s.matter);
     o.position.set(s.x, heightAt(s.x, s.z), s.z);
     o.rotation.y = s.yaw;
     o.traverse((c) => (c.castShadow = c.receiveShadow = true));
@@ -98,10 +120,12 @@ export class Camp {
     o.traverse((c) => c.userData.own && (c as THREE.Mesh).geometry.dispose());
     this.bodies.delete(s);
     this.hinges.delete(s);
+    this.shown.delete(s);
   }
 
+  /** Foyer ou four : ce qui protège une flamme. */
   hearthNear(x: number, z: number, reach: number): Structure | null {
-    return this.built.find((s) => s.matter.plan === 'foyer' && Math.hypot(s.x - x, s.z - z) < reach) ?? null;
+    return this.built.find((s) => (s.matter.plan === 'foyer' || s.matter.plan === 'four') && Math.hypot(s.x - x, s.z - z) < reach) ?? null;
   }
 
   /** Abri le plus proche, même inachevé. */
@@ -123,15 +147,89 @@ export class Camp {
   }
 
   trapNear(eye: THREE.Vector3, reach: number, forward?: THREE.Vector3): Structure | null {
+    return this.near('nasse', eye, reach, forward);
+  }
+
+  /** Ouvrage d'une sorte, à portée et devant soi. */
+  near(plan: Matter['plan'], eye: THREE.Vector3, reach: number, forward?: THREE.Vector3): Structure | null {
     return this.built.find((s) => {
       const x = s.x - eye.x, z = s.z - eye.z, d = Math.hypot(x, z);
-      return s.matter.plan === 'nasse' && d < reach && (!forward || (x * forward.x + z * forward.z) / (d * Math.hypot(forward.x, forward.z) || 1) > 0.6);
+      return s.matter.plan === plan && d < reach && (!forward || d < 0.5 || (x * forward.x + z * forward.z) / (d * Math.hypot(forward.x, forward.z) || 1) > 0.6);
     }) ?? null;
   }
 
   /** Ce que la nasse a pris depuis qu'on l'a relevée : une prise tous les quarts de jour, trois au plus. */
   caught(s: Structure, days: number): number {
     return Math.max(0, Math.min(3, Math.floor((days - (s.since ?? days)) / 0.22)));
+  }
+
+  /** Où brûle le feu d'un four : un peu en retrait de la gueule. */
+  mouth(s: Structure): [number, number] {
+    return [s.x + Math.sin(s.yaw) * 0.06, s.z + Math.cos(s.yaw) * 0.06];
+  }
+
+  /** Pièces dont la fournée est finie. */
+  baked(s: Structure, days: number): Matter[] {
+    return (s.batch ?? []).filter((b) => days - b.since >= FIRING).map((b) => b.matter);
+  }
+
+  /** Enfourne une pièce ; faux si le four est plein. */
+  load(s: Structure, m: Matter, days: number): boolean {
+    if ((s.batch?.length ?? 0) >= OVEN_ROOM) return false;
+    (s.batch ??= []).push({ matter: m, since: days });
+    this.raise(s);
+    return true;
+  }
+
+  /** Sort ce qui est cuit, avec ce que le feu a libéré : un moule, une lame. */
+  unload(s: Structure, days: number): Matter[] {
+    const out = this.baked(s, days);
+    s.batch = s.batch?.filter((b) => days - b.since < FIRING);
+    this.raise(s);
+    return out.flatMap((m) => [bake(m) ?? m, ...(m.keeps ? [m.keeps] : [])]);
+  }
+
+  /** Croissance de ce qui pousse là, de 0 à 1 ; -1 si rien n'est planté. */
+  ripe(s: Structure, days: number): number {
+    return s.crop ? growth(s.crop, days) : -1;
+  }
+
+  /** La terre a-t-elle bu ? */
+  moist(s: Structure, days: number): boolean {
+    return damp(s.crop ?? { water: [] }, days);
+  }
+
+  sow(s: Structure, crop: Crop | undefined): void {
+    s.crop = crop;
+    this.shown.delete(s);
+    this.glance = 0;
+  }
+
+  private kiln(s: Structure): THREE.Group {
+    const g = new THREE.Group(), stone = this.items.looks[this.pick(s.matter, ['pierre', 'silex', 'argile'])];
+    const dome = new THREE.Mesh(KILN_SHAPE, this.items.works.suie);
+    const ring = Array.from({ length: 13 }, (_, i) => {
+      const a = ((i + 1.4) / 14.8) * Math.PI * 2, k = 0.85 + (i % 4) * 0.12;
+      return stone.geo.clone().scale(k, k, k).rotateY(i * 2.3).translate(Math.sin(a) * 0.68, -0.05, Math.cos(a) * 0.68);
+    });
+    const base = new THREE.Mesh(mergeGeometries(ring), stone.mat);
+    base.userData.own = true;
+    g.add(dome, base);
+    // Ce qui cuit se voit par la gueule, de part et d'autre du feu.
+    s.batch?.forEach((b, i) => {
+      const o = this.items.mesh(b.matter);
+      o.position.set((i % 2 ? 1 : -1) * (0.13 + 0.05 * (i >> 1)), 0.03, HOB - (i >> 1) * 0.22);
+      o.rotation.y = i * 1.3;
+      o.scale.setScalar(0.72);
+      g.add(o);
+    });
+    return g;
+  }
+
+  private plot(s: Structure): THREE.Group {
+    const days = this.days, g = this.ripe(s, days), wet = this.moist(s, days);
+    this.shown.set(s, `${Math.floor(g * STAGES)}${wet}`);
+    return plotGroup(this.items, s, s.crop?.matter ?? null, Math.max(0, g), wet);
   }
 
   /** Cabane dont on regarde la porte, de dedans ou de dehors. */
@@ -179,7 +277,14 @@ export class Camp {
   }
 
   /** `open` : coffre dont on regarde le contenu. */
-  update(dt: number, open: Structure | null): void {
+  update(dt: number, open: Structure | null, days: number): void {
+    this.days = days;
+    if ((this.glance -= dt) <= 0) {
+      this.glance = 1.5;
+      // Une seule parcelle redessinée à la fois.
+      const due = this.built.find((s) => s.matter.plan === 'parcelle' && this.shown.get(s) !== `${Math.floor(this.ripe(s, days) * STAGES)}${this.moist(s, days)}`);
+      if (due) this.raise(due);
+    }
     for (const [s, { leaf, wide, axis }] of this.hinges) {
       const to = (s.stash ? s === open : s.ajar) ? wide : 0, from = leaf.rotation[axis];
       if (Math.abs(to - from) > 1e-3) leaf.rotation[axis] = to + (from - to) * Math.exp(-dt * 6);
@@ -224,8 +329,8 @@ export class Camp {
   block(p: THREE.Vector3): void {
     for (const s of [...this.built, ...this.fixtures]) {
       const kind = kindOf(s.matter), dx = p.x - s.x, dz = p.z - s.z;
-      if (s.stash) {
-        const away = Math.hypot(dx, dz), room = CHEST + SHOULDER * 0.6;
+      if (s.stash || s.matter.plan === 'four') {
+        const away = Math.hypot(dx, dz), room = (s.stash ? CHEST : KILN) + SHOULDER * 0.6;
         if (away < room && away > 1e-4) [p.x, p.z] = [s.x + (dx / away) * room, s.z + (dz / away) * room];
       }
       if (!kind || Math.abs(dx) > 3 || Math.abs(dz) > 3) continue;

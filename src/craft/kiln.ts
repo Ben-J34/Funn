@@ -1,0 +1,46 @@
+import { usesOf } from './assemble';
+import { BASES, type BaseId, type Matter, type Properties } from './matter';
+import { fits, type PlanId } from './plans';
+
+/**
+ * Ce que fait un four : une chaleur enfermée, bien plus forte qu'un feu ouvert.
+ * Comme ailleurs dans ce dossier, tout se lit dans les propriétés et les plans ; aucune matière n'est nommée.
+ */
+/** Pièces crues, et ce qu'elles deviennent. */
+const FIRED: Partial<Record<PlanId, [plan: PlanId, name: string]>> = { potcru: ['pot', 'Pot'], moulecru: ['moule', 'Moule'], coulee: ['fonte', 'Lame de métal'] };
+/** Part d'un jour que demande une fournée, et pièces qu'un four contient. */
+export const FIRING = 0.05;
+export const OVEN_ROOM = 4;
+
+const NOTHING = { frapper: 0, trancher: 0, lier: 0, bruler: 0, eclairer: 0, nourrir: 0 };
+/** Terre cuite : dure et cassante, et ce qu'elle avait d'instable s'est tu. */
+const hard = (p: Properties): Properties => ({ durete: 0.7, inflammabilite: 0, souplesse: 0.02, vivant: 0, instabilite: p.instabilite * 0.3 });
+
+/** Ce qui sort du four, ou null si cette chaleur n'y change rien. */
+export function bake(m: Matter): Matter | null {
+  if (m.fired) return null;
+  const known = m.plan && FIRED[m.plan];
+  if (known) {
+    const [plan, name] = known;
+    if (plan === 'fonte') return cast(m, name);
+    return { ...m, key: `cuit(${m.key})`, name, plan, props: hard(m.props), uses: NOTHING, mass: m.mass * 0.85, fired: true, keeps: undefined };
+  }
+  if (m.melts) return BASES[m.melts];
+  if (m.plan || !fits('terre', m, usesOf(m))) return null;
+  return { ...m, key: `cuit(${m.key})`, name: 'Brique', props: hard(m.props), uses: undefined, mass: m.mass * 0.85, fired: true };
+}
+
+/** Le métal coule et prend la forme du moule : il ne reste que lui, plus dur et plus fin qu'avant. */
+function cast(m: Matter, name: string): Matter {
+  const metal = (Object.entries(m.content) as [BaseId, number][]).filter(([id]) => fits('metal', BASES[id], NOTHING));
+  const n = metal.reduce((s, [, k]) => s + k, 0) || 1, mean = (k: 'durete' | 'instabilite') => metal.reduce((s, [id, c]) => s + BASES[id].props[k] * c, 0) / n;
+  return {
+    key: `fondu(${metal.map(([id, k]) => `${k}${id}`).sort().join('+')})`, name, plan: 'fonte', masculine: false,
+    props: { durete: 0.6 + 0.4 * mean('durete'), inflammabilite: 0, souplesse: 0.1, vivant: 0, instabilite: mean('instabilite') * 0.4 },
+    uses: { ...NOTHING, frapper: 0.3, trancher: 0.8 + 0.2 * mean('durete') },
+    mass: metal.reduce((s, [id, k]) => s + BASES[id].mass * k, 0) * 0.7, content: Object.fromEntries(metal), fired: true,
+  };
+}
+
+/** Un pot plein d'eau douce ; vidé, il redevient ce qu'il était. */
+export const filled = (pot: Matter): Matter => ({ ...pot, key: `plein(${pot.key})`, name: 'Pot d’eau', plan: 'eau', mass: pot.mass + 1, keeps: pot });

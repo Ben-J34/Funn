@@ -12,6 +12,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 - **On se comprend par les mains.** Les habitants ne parlent pas : ils miment un manque, on y répond. La confiance se gagne en silence et se perd d'un geste ; jamais de marchand, de monnaie ni de quête écrite.
 - **L'île se quitte.** Un but, jamais annoncé : l'épave donne le cap, la barre ne laisse passer qu'un radeau prêt.
 - **La première île apprend, la seconde ouvre.** Trois jours de mer mènent à une île plus vaste (lagon, mangrove, rivière, plaine, volcan éteint, pierres gravées) où d'autres vivent. On n'emporte que ce que le radeau porte ; le reste attend, et l'on peut toujours revenir.
+- **Le feu transforme, la terre rend.** Une chaleur enfermée change la matière : la terre durcit, la pierre verte pleure du métal, le métal prend la forme du moule. Ce qui vit encore se sème.
 - **Survie douce.** Froid et faim poussent à agir ; s'effondrer fait perdre du temps, jamais le sac ni les découvertes.
 - **Tout se réutilise.** Un objet assemblé est une matière comme une autre.
 - **Interface discrète.** Le monde d'abord, peu de texte.
@@ -20,7 +21,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, sac, démarche, prise de la main, jungle, élagage, départ, sauvegarde, grande île, marche et rencontre des habitants
+npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, four, cultures, sac, démarche, prise de la main, jungle, élagage, départ, sauvegarde, grande île, marche et rencontre des habitants
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
@@ -38,7 +39,7 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 6. Ne pas ajouter de lumière en cours de partie (recompilation de tous les matériaux) : utiliser la réserve de `Effects.glow()`.
 7. Avant de toucher au rendu, lire `.claude/skills/webgpu-threejs-tsl/`. Avant de modeler ou d'animer avec Blender, lire `.claude/skills/blender/`.
 8. Donner un `instanceCount` à toute `InstancedBufferGeometry` dès sa création : il vaut l'infini par défaut, ce que WebGPU refuse et que WebGL2 tolère sans rien dire.
-9. `sort.ts` et `belt.ts` ne nomment pas non plus de matière (testé). Tout ce qui entre au sac en jeu passe par `Game.receive()`.
+9. `sort.ts`, `belt.ts` et `kiln.ts` ne nomment pas non plus de matière (testé). Tout ce qui entre au sac en jeu passe par `Game.receive()`.
 10. Une seule île est chargée à la fois. Changer d'île, c'est sauvegarder puis recharger la page (`leaveWith()`), jamais reconstruire le monde en place. `isle` (`src/world/isle.ts`) dit où l'on est ; ce qui n'existe que sur une île se décide à la construction.
 11. Tout changement du format de sauvegarde passe par `parse()` (`src/survival/save.ts`), qui doit encore relire les parties plus anciennes (testé).
 
@@ -80,6 +81,11 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Indices** : `ponder()` éclaire un pressentiment pas à pas (rôle, sens, où chercher si le sac n'en a pas) ; un geste ou un lieu, sans plan, a une aide écrite (`aid`), qui doit rester vraie. À l'atelier, `begins()` signale un début d'idée pressentie, et « Les pièces s'accordent » un plan complet. Chaque découverte a l'un ou l'autre (testé).
 - **Carnet et atelier** (`ui/bench.ts`) : catégories et trouvailles se déplient (`fold()`), ce qui est inconnu ne fait qu'une ligne ; l'atelier tient sur une rangée pour laisser la hauteur aux matières. À vérifier téléphone debout et couché.
 - **Abri évolutif** : règles dans `src/craft/shelter.ts` (sans Three.js), image dans `src/world/camp.ts`. Trois appuis : `roche` (un toit adossé, `Game.wallAhead()` cherche la paroi), `tente`, `cabane` (ossature). On y pose toit, murs, litière et, sur une cabane, une porte ; une meilleure pièce remplace la moins bonne, qui est rendue. Chaque mur retient son côté (`Part.side`), choisi selon le regard. `shelterState()` donne la part de froid qui passe, porte ouverte ou fermée (`Structure.ajar`). On démonte la pièce regardée (`Camp.aimed()`), mains vides ou quand rien d'autre n'est à faire. `Camp.place()` convertit les anciennes sauvegardes. Les murs repoussent le joueur par calcul (`Camp.block()`), hors du contrôleur. `Zones.setBare()` arrache herbe et galets sous les ouvrages.
+- **Four** : règles dans `src/craft/kiln.ts` (sans Three.js). `bake()` dit ce que la chaleur enfermée fait d'une pièce, ou rien ; `FIRING` la durée d'une fournée, `OVEN_ROOM` sa taille. La fournée (`Structure.batch`) se calcule d'après `days` : rien ne tourne, le feu peut s'éteindre entre-temps. Le feu y est à l'abri de la pluie.
+  - `Matter.keeps` : ce qu'un objet rend une fois servi (le pot d'un potage, la lame pressée dans un moule, le moule d'une coulée). `Plan.keeps` dit quel rôle est rendu. À rendre partout où l'objet est consommé (manger, verser, défourner, traverser).
+  - `Matter.melts` : le métal qu'une pierre contient. La pierre verte ne se trouve qu'autour du volcan ; le fer de l'épave se coule aussi, dès la première île.
+- **Cultures** : règles dans `src/survival/garden.ts`, image dans `src/world/plot.ts`. Une parcelle est un ouvrage (`Structure.crop`) ; `growth()` se déduit de `days`, de la pluie et des arrosages, `sprouts()` et `yieldOf()` des propriétés. La silhouette aussi : souple, elle grimpe ; dure, elle fait racine ; sinon elle buissonne. Redessinée par paliers, une parcelle à la fois. `freshAt()` (`terrain.ts`) distingue la rivière du lagon.
+- **Formes du four** (`src/world/pottery.ts`) : poteries, moule, lame et voûte calculés. Leurs matières (`Items.works`) sont créées au démarrage et montrées à `warmUp()`.
 - **Coffre** : une structure avec son propre `Bag` (`Structure.stash`), sauvegardé avec le camp. Touche E pour l'ouvrir : page « Coffre » du panneau ; tant qu'il est ouvert, le carnet y puise aussi. Il ne se démonte que vide.
 - **Mains vides** : bouton « Ranger », touche X, ou la case de l'objet tenu. Ramasser ne remplit plus une main vidée exprès (`Game.free`).
 - **Gestes** (`Game.findGesture()`) : un seul geste proposé à la fois, déduit de l'objet tenu et de ce qui est devant le joueur ; à défaut, `suggest()` propose de prendre ce qui servirait ici. Le geste ne fait effet qu'au contact (`Move.hit` dans `hand.ts`), pas à l'appui.
@@ -92,6 +98,7 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Sac et ceinture** : `sort.ts` range par famille d'après les propriétés, `belt.ts` tient 5 emplacements (les outils y vont d'eux-mêmes), `gather()` réunit les pièces d'une création déjà trouvée. Un mélange qui ne suit aucun plan demande confirmation avant de consommer les pièces, sans dire ce qu'il donnera. Affichage dans `ui/bench.ts` et `ui/beltBar.ts` ; `ui/thumbs.ts` photographie chaque objet avec le moteur du jeu, une image à la fois.
 - **Radeau** : règles dans `src/craft/raft.ts`, mouvement dans `src/world/raft.ts`. `src/ocean/probe.ts` calcule la hauteur des vagues sur le processeur, à partir du même spectre que la surface dessinée ; les coefficients de hauts-fonds sont partagés avec le shader.
   - La proue (z local) tourne dans le sens de la marche ; l'assiette se lit donc dans le repère du radeau (`YXZ`). Tenir une rame à bord suffit : le bras rame tant qu'on avance.
+  - `raftSpot()` dit où va une pièce : place libre, ou pièce moins bonne à remplacer, qui est rendue. Loin du radeau, le geste indique où il est.
   - **Charge** : `load` (`raft.ts`) dit ce que le radeau porte, selon ses flotteurs ; un flotteur creux (bambou) porte bien plus.
   - **Traversée** : règles et récit dans `src/survival/voyage.ts`. À `isle.bar` mètres du centre, `obstacle()` donne la première raison du refus (gouvernail, voile, passage, vivres, charge, temps), dite une fois par tentative ; sinon `Game.leave()`. On sort par le couchant à l'aller, par le levant au retour. L'écran de traversée est en CSS seul (`#end`), son texte vient de `voyage.ts` ; « Faire demi-tour » ramène le radeau sans rien perdre. `crossTo()` avance de trois jours et rend l'aube.
 - **Nasse** : posée en eau peu profonde, elle prend seule (`Camp.caught()`, au plus trois prises), calculé d'après `days` : rien ne tourne entre-temps.
@@ -125,4 +132,4 @@ WebGPU exige HTTPS ou `localhost` : par l'adresse IP du réseau local, un télé
 
 ## Suite envisagée
 
-La grande île, par étapes : le feu et la terre (four, poterie, métal, cultures) ; le village ; le mystère des pierres et une vraie fin. Aussi : usure des outils, écume persistante.
+La grande île, par étapes : le village ; le mystère des pierres et une vraie fin. Aussi : usure des outils, écume persistante.

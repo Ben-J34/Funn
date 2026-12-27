@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { Matter } from '../craft/matter';
-import { FLOATS_NEEDED, MAX_RAFT_PARTS, isFloat, raftState, type RaftState } from '../craft/raft';
+import { FLOATS_NEEDED, isFloat, raftState, type RaftState } from '../craft/raft';
 import { isle } from './isle';
 import type { Items } from './items';
 import { beachMask, heightAt } from './terrain';
@@ -34,10 +34,6 @@ export class Raft {
     return this.parts.length > 0;
   }
 
-  get full(): boolean {
-    return this.parts.length >= MAX_RAFT_PARTS;
-  }
-
   /** Mise à l'eau devant le joueur : on descend la pente jusqu'à flotter. */
   launch(x: number, z: number): boolean {
     for (let i = 0; i < 40 && heightAt(x, z) > -0.5; i++) {
@@ -56,6 +52,22 @@ export class Raft {
     this.group.position.set(this.home.x, 0, this.home.y);
     this.group.rotation.y = 0;
     this.velocity.set(0, 0);
+  }
+
+  /** Pose une pièce à la place de celle de rang `at`, qui est rendue ; -1 l'ajoute. */
+  fit(m: Matter, at = -1): Matter | null {
+    if (at < 0) {
+      this.add(m);
+      return null;
+    }
+    const all = [...this.parts], old = all[at];
+    all[at] = m;
+    this.parts = [];
+    this.helm.clear();
+    this.group.clear();
+    this.group.add(this.helm);
+    for (const p of all) this.add(p);
+    return old;
   }
 
   add(m: Matter): void {

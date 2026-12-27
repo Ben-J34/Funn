@@ -15,7 +15,7 @@ export const PROPERTY_LABELS: Record<Property, string> = {
 
 export type BaseId = 'pierre' | 'bois' | 'liane' | 'algue' | 'silex' | 'fougere' | 'resine' | 'argile' | 'baies'
   | 'chair' | 'peau' | 'os' | 'toile' | 'cuivre' | 'fer' | 'poisson' | 'lanterne'
-  | 'bambou' | 'sel' | 'nacre' | 'obsidienne' | 'igname';
+  | 'bambou' | 'sel' | 'nacre' | 'obsidienne' | 'igname' | 'minerai';
 
 export interface Matter {
   /** Identité d'empilement : deux matières de même clé sont interchangeables. */
@@ -31,6 +31,12 @@ export interface Matter {
   /** Plan reconnu à la fabrication (voir plans.ts). */
   plan?: PlanId;
   cooked?: boolean;
+  /** Passé au four : plus rien n'y change. */
+  fired?: boolean;
+  /** Matière que cette pierre rend quand elle fond. */
+  melts?: BaseId;
+  /** Ce qui ressort intact une fois l'objet vidé ou défait par le feu : un pot, un moule. */
+  keeps?: Matter;
   /** Accord du nom, pour « cuit » ou « cuite ». */
   masculine?: boolean;
 }
@@ -113,6 +119,9 @@ export const BASES: Record<BaseId, Matter> = {
   igname: base('igname', 'Igname', 0.5, {
     durete: 0.3, inflammabilite: 0.05, souplesse: 0.2, vivant: 0.55, instabilite: 0.08,
   }),
+  minerai: { ...base('minerai', 'Pierre verte', 1.3, {
+    durete: 0.74, inflammabilite: 0, souplesse: 0.04, vivant: 0, instabilite: 0.28,
+  }), melts: 'cuivre' },
 };
 
 export function pieceCount(m: Matter): number {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { assemble, usesOf } from './assemble';
 import { BELT_SIZE, Belt } from './belt';
+import { bake, filled } from './kiln';
 import { BASES, type Matter } from './matter';
 import { PLANS, gather } from './plans';
 import { familyOf, isTool, sorted } from './sort';
@@ -67,8 +68,10 @@ describe('refaire une création connue', () => {
   const bag = (...list: [Matter, number][]) => list.map(([matter, count]) => ({ matter, count }));
 
   it('réunit des pièces du sac qui redonnent bien le même plan', () => {
-    const stock = bag([hache, 1], [silex, 3], [pierre, 3], [bois, 6], [liane, 4], [toile, 4], [resine, 2], [algue, 2], [BASES.argile, 2], [eclat, 1], [make(eclat, BASES.os), 1], [make(bois, bois, bois, liane), 1],
-      [BASES.bambou, 3], [BASES.obsidienne, 2], [BASES.nacre, 2], [BASES.sel, 1], [baies, 2], ...WORKS);
+    const pot = filled(bake(make(BASES.argile, BASES.argile))!), moule = bake(make(BASES.argile, eclat))!;
+    const stock = bag([hache, 1], [silex, 3], [pierre, 3], [bois, 6], [liane, 4], [toile, 4], [resine, 2], [algue, 2], [BASES.argile, 2], [eclat, 2], [make(eclat, BASES.os), 1], [make(bois, bois, bois, liane), 1],
+      [BASES.bambou, 3], [BASES.obsidienne, 2], [BASES.nacre, 2], [BASES.sel, 1], [baies, 2],
+      [BASES.cuivre, 2], [pot, 1], [moule, 1], [bake(make(moule, BASES.cuivre, BASES.cuivre))!, 1], ...WORKS);
     for (const p of PLANS) {
       const parts = gather(p.id, stock, usesOf);
       expect(parts, p.name).not.toBeNull();

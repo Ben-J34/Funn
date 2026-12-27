@@ -3,14 +3,16 @@ import { expect, it } from 'vitest';
 import { assemble, cook, usesOf } from './assemble';
 import { BASES, type Matter } from './matter';
 import { BRANCHES, PLANS, begins, formula, insight, ponder, rolesOf, type DiscoveryId } from './plans';
+import { bake, filled } from './kiln';
 import { fitsRaft, raftState } from './raft';
 
-const { pierre, silex, bois, os, liane, fougere, peau, toile, resine, argile, algue, chair, cuivre, baies, fer, poisson, lanterne, bambou, sel, nacre, obsidienne, igname } = BASES;
+const { pierre, silex, bois, os, liane, fougere, peau, toile, resine, argile, algue, chair, cuivre, baies, fer, poisson, lanterne, bambou, sel, nacre, obsidienne, igname, minerai } = BASES;
 const make = (...p: Matter[]) => assemble(p);
 const eclat = make(pierre, silex).item;
 const corde = make(liane, liane).item;
 const hamecon = make(eclat, os).item;
 const claie = make(bois, bois, liane).item, toit = make(fougere, bois, liane).item, epais = make(toit, peau).item, torchis = make(argile, fougere).item;
+const moule = bake(make(argile, eclat).item)!, fonte = bake(make(moule, cuivre, cuivre).item)!, eau = filled(bake(make(argile, argile).item)!);
 
 it('mène des matières brutes à la lance et au radeau, étape par étape', () => {
   const cases: [string, Matter[]][] = [
@@ -25,6 +27,8 @@ it('mène des matières brutes à la lance et au radeau, étape par étape', () 
     ['porte', [claie, peau, bois, liane]], ['coffre', [claie, claie, peau, corde]], ['rame', [claie, bois, corde]], ['gouvernail', [claie, bois, os, liane]],
     ['balancier', [bambou, bambou, bambou, corde]], ['nasse', [claie, bambou, claie]], ['salaison', [igname, poisson, sel]], ['salaison', [cook(chair)!, baies, sel]],
     ['parure', [nacre, nacre, liane]], ['coupecoupe', [obsidienne, bois, corde, obsidienne]], ['eclat', [obsidienne, pierre]], ['rame', [claie, bambou, liane]],
+    ['houe', [eclat, eclat, bois, liane]], ['houe', [fonte, eclat, os, corde]], ['four', [pierre, bake(argile)!, argile, argile]], ['potcru', [argile, argile]], ['moulecru', [argile, eclat]],
+    ['coulee', [moule, cuivre, fer]], ['cognee', [fonte, bois, liane]], ['potage', [eau, chair, baies]],
   ];
   for (const [id, parts] of cases) {
     const r = make(...parts);
@@ -35,10 +39,10 @@ it('mène des matières brutes à la lance et au radeau, étape par étape', () 
 
 it('explique les rôles par ce que chaque matière sait faire', () => {
   const roles = (m: Matter) => rolesOf(m, usesOf(m));
-  expect([bois, liane, corde, fougere, toile, pierre, eclat, resine, argile, baies, sel, bambou, nacre].map(roles)).toEqual(
-    [['manche'], ['lien'], ['lien'], ['nappe'], ['nappe'], ['dur'], ['lame'], ['poix'], ['terre'], ['vivre'], ['cristal'], ['manche', 'tige'], ['dur', 'perle']]);
+  expect([bois, liane, corde, fougere, toile, pierre, eclat, resine, argile, baies, sel, bambou, nacre, minerai, cuivre, fonte].map(roles)).toEqual(
+    [['manche'], ['lien'], ['lien'], ['nappe'], ['nappe'], ['dur'], ['lame'], ['poix'], ['terre'], ['vivre'], ['cristal'], ['manche', 'tige'], ['dur', 'perle'], ['dur'], ['dur', 'metal'], ['lame']]);
   // Un toit ne redevient pas une nappe, une claie ne redevient pas une perche.
-  for (const m of [claie, toit, epais, torchis]) expect(roles(m)).toEqual([]);
+  for (const m of [claie, toit, epais, torchis, moule, eau]) expect(roles(m)).toEqual([]);
   const plan = PLANS.find((p) => p.id === 'flotteur')!;
   expect(formula(plan.roles, [bois, os, pierre], usesOf)).toEqual([{ count: 3, name: 'perches', with: ['Bois', 'Os'] }, { count: 1, name: 'lien', with: [] }]);
 });
@@ -84,7 +88,7 @@ it('ouvre l’arbre de proche en proche, sans impasse', () => {
   const known = new Set<DiscoveryId>();
   const all = BRANCHES.flatMap((b) => b.items.map((d) => d.id));
   expect(insight('lance', known)).toBe('inconnu');
-  for (let i = 0; i < 20; i++) all.filter((d) => insight(d, known) === 'pressenti').forEach((d) => known.add(d));
+  for (let i = 0; i < 30; i++) all.filter((d) => insight(d, known) === 'pressenti').forEach((d) => known.add(d));
   expect(known.size).toBe(all.length);
   for (const p of PLANS) expect(all).toContain(p.id);
 });

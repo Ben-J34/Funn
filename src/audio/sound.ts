@@ -5,7 +5,7 @@
 export type Ground = 'sable' | 'roche' | 'herbe' | 'eau' | 'bois';
 export type Cue =
   | 'prendre' | 'assembler' | 'entailler' | 'frapper' | 'lancer' | 'manger' | 'batir' | 'allumer' | 'cuire'
-  | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'rame' | 'fouiller';
+  | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'rame' | 'fouiller' | 'creuser' | 'defourner';
 
 export interface Ambience {
   /** Proximité de la mer, 0 à 1, et côté où elle se trouve (-1 gauche, 1 droite). */
@@ -194,6 +194,16 @@ export class Sound {
         break;
       case 'lancer':
         b({ type: 'bandpass', freq: 500, to: 1700, q: 1.6, dur: 0.24, gain: 0.25, attack: 0.09 });
+        break;
+      case 'creuser':
+        b({ type: 'lowpass', freq: 700, to: 260, dur: 0.16, gain: 0.6, at: 0.08 });
+        b({ type: 'bandpass', freq: 1900, q: 0.8, dur: 0.12, gain: 0.12, attack: 0.03, at: 0.18 });
+        break;
+      case 'defourner':
+        // La terre cuite sonne clair.
+        n({ freq: 1180, dur: 0.5, gain: 0.07, at: 0.12 });
+        n({ freq: 1765, dur: 0.32, gain: 0.035, at: 0.13 });
+        b({ type: 'lowpass', freq: 420, dur: 0.14, gain: 0.3 });
         break;
       case 'manger':
         for (let i = 0; i < 3; i++) b({ type: 'bandpass', freq: 850 - i * 90, q: 1.2, dur: 0.07, gain: 0.25, at: i * 0.2 });

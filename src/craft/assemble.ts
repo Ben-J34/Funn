@@ -1,5 +1,5 @@
 import { PROPERTIES, USES, pieceCount, type BaseId, type Matter, type Properties, type Property, type Use } from './matter';
-import { PLANS, planOf, type Plan } from './plans';
+import { PLANS, fits, planOf, type Plan } from './plans';
 
 /**
  * Assemblage libre. RÈGLE D'OR : ce fichier ne connaît que des propriétés.
@@ -106,11 +106,13 @@ export function usesOf(m: Matter): Record<Use, number> {
 }
 
 /** Portions que donne ce qu'on mange : au plus une pour une matière, davantage pour un plat préparé. */
-export const portionsOf = (m: Matter): number => (m.plan ? PLANS.find((p) => p.id === m.plan)?.portions ?? 0 : usesOf(m).nourrir);
+export const portionsOf = (m: Matter): number => (m.plan ? (PLANS.find((p) => p.id === m.plan)?.portions ?? 0) * (m.cooked ? 2 : 1) : usesOf(m).nourrir);
 
 /** Le feu apaise le vivant et le rend nourrissant. Null si rien ne s'y prête. */
 export function cook(m: Matter): Matter | null {
   const uses = usesOf(m);
+  // Un plat dans son pot : chaud, il nourrit double.
+  if (m.plan && m.keeps && !m.cooked && portionsOf(m)) return { ...m, key: `cuit(${m.key})`, name: `${m.name} chaud`, cooked: true };
   if (m.cooked || m.plan || uses.nourrir < 0.4 || m.props.vivant < 0.5) return null;
   const { props } = m;
   return {
@@ -223,6 +225,8 @@ export function assemble(parts: readonly Matter[]): Assembly {
   const plan = planOf(parts, usesOf);
   const item: Matter = { key: '', name: plan?.name ?? nameOf(use, props, t.cohesion), props, mass: t.mass, content, uses };
   if (plan) item.plan = plan.id;
+  const kept = plan?.keeps && parts.find((p) => fits(plan.keeps!, p, usesOf(p)));
+  if (kept) item.keeps = kept.keeps ?? kept;
   item.key = `(${parts.map((p) => p.key).join('+')})`;
   return {
     item,

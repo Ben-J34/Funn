@@ -53,3 +53,10 @@ it('garde la confiance gagnée sur la grande île, et relit sans elle', () => {
   expect(parse(JSON.stringify({ ...s, lands: { grande: { folk: { trust: 'x' } } } }))!.lands.grande).toEqual({ camp: [], left: [] });
   expect(parse(JSON.stringify({ ...s, lands: { grande: { folk: { trust: 0.2, credit: { autre: 3, pecheur: -1 }, turn: null } } } }))!.lands.grande!.folk).toEqual({ trust: 0.2, credit: {}, turn: {} });
 });
+
+it('garde une fournée en cours et ce qui pousse', () => {
+  const s = parse(old)!, four = { matter: { ...bois, plan: 'four' as const }, x: 1, z: 2, yaw: 0, batch: [{ matter: bois, since: 1.5 }] };
+  const plot = { matter: { ...bois, plan: 'parcelle' as const }, x: 4, z: 2, yaw: 0, crop: { matter: bois, since: 1.2, water: [1.3] } };
+  const back = parse(JSON.stringify({ ...s, lands: { ...s.lands, epave: { ...s.lands.epave!, camp: [four, plot] } } }))!;
+  expect(back.lands.epave!.camp).toEqual([four, plot]);
+});
