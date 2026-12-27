@@ -3,6 +3,8 @@ import { attribute, float, mix, normalMap, sin, smoothstep, texture, uv, vec2, v
 import { DETAIL } from '../core/renderer';
 import { embossed } from '../player/skin';
 import { gain } from './materials';
+import { Route, wrap, type Blocked, type Walker } from './steer';
+import { Stride } from './stride';
 import { heightAt } from './terrain';
 import type { Textures } from './textures';
 import type { N } from './tsl';
@@ -112,6 +114,15 @@ export class Person {
   private next = 0;
   private blink = 2;
   private time: number;
+  /** Où l'on se tient, et par où l'on va. */
+  readonly at: Walker = { x: 0, z: 0, yaw: 0, speed: 0 };
+  readonly route = new Route();
+  /** Allure voulue, en mètres par seconde ; et vers quoi se tourner à l'arrêt. */
+  pace = 1;
+  face: number | null = null;
+  private readonly stride: Stride;
+  /** Écart des pieds, de part et d'autre du corps. */
+  private readonly width: number;
 
   constructor(readonly who: Who, scene: THREE.Object3D, tex: Textures, private readonly seed: number) {
     const look = LOOKS[who], mats: Record<string, () => THREE.Material> = { peau: () => skinOf(tex, look), cheveux: () => hairOf(tex, look), oeil: () => eyeOf(tex, look), tissu: () => clothOf(tex, look) };
@@ -127,21 +138,49 @@ export class Person {
       if (mesh.name === 'cheveux' || mesh.name === 'oeil') mesh.layers.set(DETAIL);
     });
     this.group.add(scene);
+    this.group.updateMatrixWorld(true);
+    const spot = (name: string) => this.bones[name].getWorldPosition(new THREE.Vector3()), flat = (p: THREE.Vector3): [number, number] => [p.y, p.z];
+    const hip = spot('upperleg01L'), foot = spot('footL');
+    this.width = foot.x;
+    this.stride = new Stride({ hip: flat(hip), knee: flat(spot('lowerleg01L')), ankle: flat(foot), ball: flat(spot('toesL')) }, (hip.y - foot.y) * 1.42);
   }
 
   stand(x: number, z: number, yaw: number): this {
+    Object.assign(this.at, { x, z, yaw, speed: 0 });
     this.group.position.set(x, heightAt(x, z), z);
     this.group.rotation.y = yaw;
     return this;
   }
 
+  /** Marche, pivote, et pose les pieds. Renvoie l'ampleur du pas en cours. */
+  private walk(dt: number, blocked: Blocked): number {
+    const { at, group, stride, bones: b } = this, before = at.yaw;
+    const gone = this.route.update(at, dt, this.pace, blocked, this.face);
+    // Pivoter sur place se fait à petits pas.
+    stride.advance(dt, gone + Math.abs(wrap(at.yaw - before)) * 0.24);
+    const y = heightAt(at.x, at.z), s = Math.sin(at.yaw), c = Math.cos(at.yaw);
+    group.position.set(at.x, y, at.z);
+    group.rotation.y = at.yaw;
+    const pose = stride.pose((left, z) => clamp(heightAt(at.x + s * z + c * (left ? this.width : -this.width), at.z + c * z - s * (left ? this.width : -this.width)) - y, -0.25, 0.25));
+    b.root.position.y = this.rest('root').y - pose.sink;
+    for (const [k, leg] of [['L', pose.left], ['R', pose.right]] as const) {
+      b[`upperleg01${k}`].rotation.x = leg.thigh;
+      b[`lowerleg01${k}`].rotation.x = leg.shin;
+      b[`foot${k}`].rotation.x = leg.foot;
+      b[`toes${k}`].rotation.x = leg.toes;
+    }
+    this.swing = pose.swing;
+    return stride.amount;
+  }
+  private swing = 0;
+
   /** `eye` : où regarde le joueur ; on ne le suit des yeux que s'il est assez près, et devant. */
-  update(dt: number, eye: THREE.Vector3): void {
+  update(dt: number, eye: THREE.Vector3, blocked: Blocked = () => false): void {
+    const step = this.walk(dt, blocked), still = 1 - step, { swing } = this;
     const t = (this.time += dt), b = this.bones, p = this.group.position;
     const headY = p.y + b.head.getWorldPosition(new THREE.Vector3()).y - p.y;
     const dx = eye.x - p.x, dz = eye.z - p.z, far = Math.hypot(dx, dz);
-    let side = Math.atan2(dx, dz) - this.group.rotation.y;
-    side = Math.atan2(Math.sin(side), Math.cos(side));
+    const side = wrap(Math.atan2(dx, dz) - this.group.rotation.y);
     const heed = far < 9 && Math.abs(side) < 1.75;
     // Le regard va d'un point à l'autre par petits sauts, la tête suit avec retard.
     if (t > this.next) {
@@ -156,19 +195,26 @@ export class Person {
 
     // Souffle : la poitrine se soulève, les épaules suivent, les bras accompagnent.
     const breath = Math.sin(t * 1.45 + this.seed), sway = Math.sin(t * 0.31 + this.seed * 2), lean = Math.sin(t * 0.19 + this.seed);
-    b.root.position.x = this.rest('root').x + sway * 0.012;
-    turn('root', 0, lean * 0.03, sway * 0.012);
-    for (const s of ['L', 'R']) turn(`upperleg01${s}`, 0, -lean * 0.03, -sway * 0.026);
-    turn('spine04', 0.012, 0, -sway * 0.02);
-    turn('spine02', -0.012 + breath * 0.011, this.yaw * 0.08, -sway * 0.012);
-    turn('spine01', breath * -0.008, this.yaw * 0.08, 0);
+    // En marche, le bassin passe d'une jambe à l'autre et tourne avec elle ; le buste compense.
+    const over = Math.sin(this.stride.phase * 2 * Math.PI) * step;
+    b.root.position.x = this.rest('root').x + sway * 0.012 * still + over * 0.014;
+    turn('root', 0, lean * 0.03 * still - swing * 0.07, sway * 0.012 * still);
+    for (const s of ['L', 'R']) {
+      b[`upperleg01${s}`].rotation.y = -lean * 0.03 * still + swing * 0.07;
+      b[`upperleg01${s}`].rotation.z = -sway * 0.026 * still - over * 0.017;
+    }
+    turn('spine04', 0.012 + step * 0.03, swing * 0.05, -sway * 0.02 * still);
+    turn('spine02', -0.012 + breath * 0.011, this.yaw * 0.08 + swing * 0.07, -sway * 0.012 * still);
+    turn('spine01', breath * -0.008, this.yaw * 0.08 + swing * 0.03, 0);
     turn('neck01', this.pitch * 0.25, this.yaw * 0.24, sway * 0.02);
     turn('neck03', this.pitch * 0.25, this.yaw * 0.24, 0);
     turn('head', this.pitch * 0.5 + breath * 0.006, this.yaw * 0.36, -this.yaw * 0.04 + sway * 0.012);
     for (const [s, k] of [['L', 1], ['R', -1]] as const) {
       turn(`clavicle${s}`, 0, 0, k * breath * 0.012);
-      turn(`upperarm01${s}`, Math.sin(t * 0.43 + k) * 0.018, 0, k * (breath * 0.01 + 0.01));
-      turn(`lowerarm01${s}`, -0.05 + Math.sin(t * 0.37 + k * 2) * 0.03, 0, 0);
+      // Le bras part avec la jambe opposée ; sous un châle, il bouge à peine.
+      const arm = k * swing * (this.who === 'ancienne' ? 0.1 : 0.34);
+      turn(`upperarm01${s}`, Math.sin(t * 0.43 + k) * 0.018 + arm, 0, k * (breath * 0.01 + 0.01));
+      turn(`lowerarm01${s}`, -0.05 + Math.sin(t * 0.37 + k * 2) * 0.03 - step * 0.1 + Math.min(0, arm) * 0.7, 0, 0);
       turn(`eye${s}`, clamp(wantPitch - this.pitch, -0.35, 0.35), clamp(wantYaw - this.yaw, -0.55, 0.55), 0);
     }
     // Clignement, parfois double ; la paupière suit aussi le regard vers le bas.

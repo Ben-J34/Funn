@@ -99,7 +99,9 @@ class Rig:
         self.parent = []
         for b in KEPT:
             p = bones[self.first[b]]['parent']
-            self.parent.append(-1 if p is None else at[keep(p)] if keep(p) != b else at['foot' + b[-2:]])
+            # Deux os fondus en un : le parent est celui du premier.
+            while p is not None and keep(p) == b: p = bones[p]['parent']
+            self.parent.append(-1 if p is None else at[keep(p)])
         w = np.zeros((19158, len(KEPT)))
         for b, rows in whole.items():
             for i, k in rows: w[i, at[keep(b)]] += k
@@ -687,7 +689,7 @@ def pack(name, z, base, uvs, groups, rig, skin, body, out):
         i, j = np.meshgrid(np.arange(rows), np.arange(cols), indexing='ij')
         hem = np.minimum(np.minimum(i, rows - 1 - i) / (rows - 1), np.minimum(j, cols - 1 - j) / (cols - 1) * 2).ravel()
         cloths.append(dict(p=flat, n=n, uv=uv, tris=tris, kind=np.full(len(flat), kind / 4 + 0.01), hem=np.clip(hem * 12, 0, 1),
-                           w=follow(rig, b, flat, arms if key != 'shawl' else [i for i in arms if not KEPT[i].startswith('clavicle')], k=8 if key != 'cloth' else 24)))
+                           w=follow(rig, b, flat, arms if key != 'shawl' else [i for i in arms if not KEPT[i].startswith(('clavicle', 'upperarm01'))], k=8 if key != 'cloth' else 24)))
     cp, ct, n0 = [], [], 0
     for c in cloths:
         cp.append(c['p'])
@@ -702,9 +704,14 @@ def pack(name, z, base, uvs, groups, rig, skin, body, out):
     quads = groups['body']
     # L'intérieur de la bouche et le fond des orbites non plus.
     n = normals(b, body)
+    # Les bras bougent : leur ombre au repos ne doit pas rester imprimée sur le flanc, ni sur le pagne.
+    swung = limb[body].max(1) > 0.5
+    trunk, arm = (b, body[~swung]), (b, body[swung])
     sky = sky_share(b, n, [(b, body), (cp, ct), (z['hp'], z['ht'])])
+    loose = np.where(limb > 0.5, sky_share(b, n, [arm]), sky_share(b, n, [trunk, (cp, ct), (z['hp'], z['ht'])]))
     deep = soft((sky < 0.012).astype(float), body, 0) * (base[:BODY, 1] > 6.3) * (np.abs(base[:BODY, 0]) < 0.6) * (base[:BODY, 2] > 0.3) > 0
     gone = hidden | deep
+    sky = np.maximum(sky, loose * 0.8)
     quads = quads[~gone[quads[:, :, 0]].all(1)]
     corners, back = np.unique(quads.reshape(-1, 2), axis=0, return_inverse=True)
     who = corners[:, 0]
@@ -726,7 +733,7 @@ def pack(name, z, base, uvs, groups, rig, skin, body, out):
     meshes = {'peau': dict(p=b[who], n=n[who], uv=uvs[corners[:, 1]], tris=tris, joints=rig.index[who], weights=rig.weight[who],
                            mask=np.stack([soft(lip, body, 1), soft(red, body, 3), soft(stubble, body, 1), soft(sky, body, 1)], 1)[who])}
 
-    csky = sky_share(cp, join_('n'), [(b, body), (cp, ct)], slack=0.012)
+    csky = sky_share(cp, join_('n'), [trunk, (cp, ct)], slack=0.012)
     ji, wi = four(join_('w'))
     meshes['tissu'] = dict(p=cp, n=join_('n'), uv=join_('uv'), tris=ct, joints=ji, weights=wi, mask=np.stack([join_('kind'), join_('hem'), 0 * csky, csky], 1))
 
