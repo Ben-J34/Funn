@@ -1,0 +1,784 @@
+#!/usr/bin/env python3
+"""Façonne les habitants à partir du corps de MakeHuman (CC0), dans src/assets/.
+
+Usage : MAKEHUMAN=/chemin/vers/makehuman python3 tools/personnage.py     (demande numpy, scipy et npx)
+
+Le dépôt github.com/makehumancommunity/makehuman ne sert que pour ses données (corps, variantes, squelette),
+toutes en CC0 : aucun de ses programmes n'est repris. Trois adultes partagent le même corps de départ ;
+chacun est façonné, mis debout bras le long du corps, puis habillé : le tissu tombe vraiment, par simulation.
+"""
+import json, os, struct, subprocess, sys, tempfile
+from concurrent.futures import ProcessPoolExecutor
+import numpy as np
+from scipy.spatial import ConvexHull, cKDTree
+
+HOME = os.path.join(os.environ.get('MAKEHUMAN', 'makehuman'), 'makehuman', 'data')
+OUT = os.path.join(os.path.dirname(__file__), '..', 'src', 'assets', 'gens')
+BODY = 13380          # les points suivants du modèle servent de gabarits : yeux, cils, articulations
+
+# Os gardés (les autres se fondent dans le plus proche parent gardé).
+SIDED = ['clavicle', 'upperarm01', 'lowerarm01', 'lowerarm02', 'wrist', *(f'finger{f}-{j}' for f in range(1, 6) for j in (1, 2)),
+         'upperleg01', 'lowerleg01', 'foot', 'toes', 'eye', 'orbicularis03']
+KEPT = ['root', 'spine04', 'spine02', 'spine01', 'neck01', 'neck03', 'head', 'jaw'] + [f'{b}.{s}' for s in 'LR' for b in SIDED]
+
+# Origines mêlées : des gens d'une île inventée, qui ne copient aucun peuple.
+MIXED = {'african': 0.34, 'asian': 0.36, 'caucasian': 0.3}
+PEOPLE = {
+    'ancienne': dict(sex='female', old=0.72, muscle=-0.25, weight=0.05, height=-0.3, race=MIXED, more={
+        'nose/nose-hump-incr': 0.35, 'cheek/l-cheek-bones-incr': 0.5, 'cheek/r-cheek-bones-incr': 0.5, 'head/head-oval': 0.4, 'expression/units/caucasian/mouth-corner-puller': 0.3}),
+    'pecheur': dict(sex='male', old=0.3, muscle=0.45, weight=-0.15, height=0.1, race={'african': 0.42, 'asian': 0.3, 'caucasian': 0.28}, more={
+        'head/head-rectangular': 0.35, 'nose/nose-width2-incr': 0.2, 'torso/torso-muscle-pectoral-decr': 0.8, 'eyebrows/eyebrows-trans-forward': 0.3, 'expression/units/caucasian/mouth-corner-puller': 0.16}),
+    'vanniere': dict(sex='female', old=0.08, muscle=0.05, weight=-0.1, height=0, race={'african': 0.3, 'asian': 0.42, 'caucasian': 0.28}, more={
+        'head/head-round': 0.25, 'mouth/mouth-upperlip-volume-incr': 0.2, 'expression/units/caucasian/mouth-corner-puller': 0.28}),
+}
+
+
+def target(name):
+    """Écarts d'une variante : numéro de point, déplacement."""
+    d = np.zeros((19158, 3))
+    with open(os.path.join(HOME, 'targets', name + '.target')) as f:
+        for line in f:
+            if line[0] not in '#\n':
+                i, x, y, z = line.split()
+                d[int(i)] = float(x), float(y), float(z)
+    return d
+
+
+def load_base():
+    verts, uvs, groups, g = [], [], {}, None
+    with open(os.path.join(HOME, '3dobjs/base.obj')) as f:
+        for line in f:
+            k = line[:2]
+            if k == 'v ': verts.append([float(x) for x in line.split()[1:4]])
+            elif k == 'vt': uvs.append([float(x) for x in line.split()[1:3]])
+            elif k == 'g ': g = line[2:].strip()
+            elif k == 'f ': groups.setdefault(g, []).append([[int(x) - 1 for x in c.split('/')[:2]] for c in line.split()[1:]])
+    return np.array(verts), np.array(uvs), {k: np.array(v) for k, v in groups.items()}
+
+
+def shaped(base, who):
+    """Le corps d'une personne : origines, âge, carrure, taille, puis traits du visage."""
+    v, sex, ages = base.copy(), who['sex'], {'young': 1 - who['old'], 'old': who['old']}
+    split = lambda x, up, mid, low: {k: w for k, w in ((up, max(x, 0)), (low, max(-x, 0)), (mid, 1 - abs(x))) if w > 0}
+    muscles, weights = split(who['muscle'], 'maxmuscle', 'averagemuscle', 'minmuscle'), split(who['weight'], 'maxweight', 'averageweight', 'minweight')
+    for age, a in ages.items():
+        for race, r in who['race'].items():
+            v += target(f'macrodetails/{race}-{sex}-{age}') * a * r
+        for m, mw in muscles.items():
+            for w, ww in weights.items():
+                k = a * mw * ww
+                v += target(f'macrodetails/universal-{sex}-{age}-{m}-{w}') * k
+                v += target(f'macrodetails/proportions/{sex}-{age}-{m}-{w}-idealproportions') * k * 0.35
+                if who['height']:
+                    v += target(f"macrodetails/height/{sex}-{age}-{m}-{w}-{'max' if who['height'] > 0 else 'min'}height") * k * abs(who['height'])
+    for name, k in who['more'].items():
+        v += target(name) * k
+    return v
+
+
+class Rig:
+    """Squelette réduit : parent, racine de chaque os, et quatre poids par point."""
+
+    def __init__(self):
+        spec = json.load(open(os.path.join(HOME, 'rigs/default.mhskel')))
+        self.joints, bones = spec['joints'], spec['bones']
+        whole = json.load(open(os.path.join(HOME, 'rigs/default_weights.mhw')))['weights']
+
+        def keep(b):
+            side = b[-2:]
+            if b.startswith('toe'): return 'toes' + side
+            while b not in KEPT:
+                if b.startswith('shoulder01'): return 'upperarm01' + side
+                b = bones[b]['parent']
+            return b
+        self.names = KEPT
+        self.first = {b: 'toe2-1' + b[-2:] if b.startswith('toes') else b for b in KEPT}
+        at = {b: i for i, b in enumerate(KEPT)}
+        self.parent = []
+        for b in KEPT:
+            p = bones[self.first[b]]['parent']
+            self.parent.append(-1 if p is None else at[keep(p)] if keep(p) != b else at['foot' + b[-2:]])
+        w = np.zeros((19158, len(KEPT)))
+        for b, rows in whole.items():
+            for i, k in rows: w[i, at[keep(b)]] += k
+        order = np.argsort(-w, 1)[:, :4]
+        top = np.take_along_axis(w, order, 1)
+        self.index, self.weight = order, top / top.sum(1, keepdims=True)
+        self.tails = {b: bones[self.first[b]]['tail'] for b in KEPT}
+
+    def heads(self, v):
+        return np.array([v[self.joints[f'{self.first[b]}____head']].mean(0) for b in KEPT])
+
+    def tail(self, v, b):
+        return v[self.joints[self.tails[b]]].mean(0)
+
+    def pose(self, v, heads, turns):
+        """Tourne des os autour de leur racine (rotations en repère du monde, cumulées de parent en enfant)."""
+        spin, move = [None] * len(KEPT), [None] * len(KEPT)
+        for i in sorted(range(len(KEPT)), key=self.depth):
+            p = self.parent[i]
+            R0, t0 = (np.eye(3), np.zeros(3)) if p < 0 else (spin[p], move[p])
+            R = turns.get(KEPT[i], np.eye(3))
+            at = R0 @ heads[i] + t0
+            spin[i] = R @ R0
+            move[i] = at - spin[i] @ heads[i]
+        S, M = np.array(spin), np.array(move)
+        out = np.zeros_like(v)
+        for k in range(4):
+            j = self.index[:, k]
+            out += self.weight[:, k:k + 1] * (np.einsum('nij,nj->ni', S[j], v) + M[j])
+        return out, np.einsum('nij,nj->ni', S, heads) + M
+
+    def depth(self, i):
+        n = 0
+        while self.parent[i] >= 0: i, n = self.parent[i], n + 1
+        return n
+
+
+def rot(axis, angle):
+    a = np.asarray(axis, float) / np.linalg.norm(axis)
+    K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    return np.eye(3) + np.sin(angle) * K + (1 - np.cos(angle)) * K @ K
+
+
+def toward(a, b):
+    """Plus courte rotation qui mène la direction `a` sur `b`."""
+    a, b = a / np.linalg.norm(a), np.asarray(b, float) / np.linalg.norm(b)
+    c = np.cross(a, b)
+    n = np.linalg.norm(c)
+    return np.eye(3) if n < 1e-9 else rot(c, np.arctan2(n, a @ b))
+
+
+def standing(rig, v):
+    """De la pose de travail, bras écartés, à une personne debout, bras relâchés."""
+    h, at = rig.heads(v), {b: i for i, b in enumerate(KEPT)}
+    turns = {}
+    for s, x in (('.L', 1), ('.R', -1)):
+        arm, fore, hand = h[at['lowerarm01' + s]] - h[at['upperarm01' + s]], h[at['wrist' + s]] - h[at['lowerarm01' + s]], h[at['finger3-1' + s]] - h[at['wrist' + s]]
+        A = toward(arm, (0.2 * x, -1, -0.04))
+        B = toward(A @ fore, (0.08 * x, -1, 0.2))
+        C = toward(B @ A @ hand, (0, -1, 0.16))
+        turns['clavicle' + s] = rot((0, 0, 1), -0.05 * x)
+        turns['upperarm01' + s], turns['lowerarm01' + s], turns['wrist' + s] = A, B, C
+        leg = h[at['foot' + s]] - h[at['upperleg01' + s]]
+        turns['upperleg01' + s] = toward(leg, (0.055 * x, -1, -0.01))
+        turns['foot' + s] = turns['upperleg01' + s].T
+    v, h = rig.pose(v, h, turns)
+    # Doigts à demi pliés : autour de l'axe qui croise la main.
+    turns = {}
+    for s, x in (('.L', 1), ('.R', -1)):
+        across = h[at['finger5-1' + s]] - h[at['finger2-1' + s]]
+        for f in range(2, 6):
+            for j, a in ((1, 0.32), (2, 0.5)): turns[f'finger{f}-{j}{s}'] = rot(across * x, a + 0.05 * f)
+        turns['finger1-2' + s] = rot(across * x, 0.25)
+    return rig.pose(v, h, turns)
+
+
+def person(name, base, rig):
+    v = shaped(base, PEOPLE[name]) * 0.1
+    v, heads = standing(rig, v)
+    low = v[:BODY, 1].min()
+    v[:, 1] -= low
+    heads[:, 1] -= low
+    return v, heads
+
+
+def normals(v, tris):
+    n = np.zeros_like(v)
+    f = np.cross(v[tris[:, 1]] - v[tris[:, 0]], v[tris[:, 2]] - v[tris[:, 0]])
+    for k in range(3): np.add.at(n, tris[:, k], f)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+
+
+def triangles(quads):
+    return np.concatenate([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]])
+
+
+def grid(rows, cols):
+    """Mailles d'un pan de tissu : `rows` de haut en bas, `cols` autour."""
+    i = (np.arange(rows - 1)[:, None] * cols + np.arange(cols - 1)[None]).ravel()
+    return np.stack([i, i + cols, i + cols + 1, i + 1], 1)
+
+
+class Cloth:
+    """Un pan de tissu rectangulaire, enroulé autour du corps, qui tombe jusqu'au repos."""
+
+    def __init__(self, start, rest_u, rest_v, solid, solid_n, gap, held, thick=0.005):
+        self.p, self.start, self.held = start.copy(), start.copy(), held
+        self.rows, self.cols = start.shape[:2]
+        self.rest_u, self.rest_v = rest_u, rest_v
+        self.tree, self.n, self.q = cKDTree(solid), solid_n, solid
+        # Aucun fil ne s'éloigne du bord tenu de plus que sa longueur : sinon le tissu s'étire sous son poids.
+        self.reach = np.concatenate([np.zeros((1, self.cols)), np.cumsum(rest_v, 0)])[..., None]
+        self.gap = np.broadcast_to(gap, start.shape[:2]).ravel() + thick
+
+    def fall(self, steps, dt=1 / 60, rounds=14, drag=0.985):
+        p, old = self.p, self.p.copy()
+        free = (~self.held)[..., None].astype(float)
+        diag = np.sqrt(self.rest_u[:-1] ** 2 + self.rest_v[:, :-1] ** 2)
+        links = [((slice(None), slice(k, None)), 1, self.rest_u, 1.0) for k in (0, 1)]
+
+        def pull(a, b, wa, wb, rest, stiff, only_long=False):
+            d = b - a
+            l = np.maximum(np.linalg.norm(d, axis=-1, keepdims=True), 1e-9)
+            c = (l - rest[..., None]) / l
+            if only_long: c = np.minimum(c, 0)
+            c = c * stiff / np.maximum(wa + wb, 1e-9)
+            a += d * c * wa
+            b -= d * c * wb
+
+        for step in range(steps):
+            speed = (p - old) * drag
+            old = p.copy()
+            p = p + (speed + np.array([0, -9.8 * dt * dt, 0])) * free
+            flat = p.reshape(-1, 3)
+            dist, near = self.tree.query(flat, k=3)
+            w = 1 / np.maximum(dist, 1e-4) ** 2
+            w /= w.sum(1, keepdims=True)
+            q, n = (self.q[near] * w[..., None]).sum(1), (self.n[near] * w[..., None]).sum(1)
+            n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+            close = dist[:, 0] < 0.07
+            for r in range(rounds):
+                for k in (0, 1):
+                    m = (self.cols - k) // 2
+                    pull(p[:, k:k + 2 * m:2], p[:, k + 1:k + 1 + 2 * m:2], free[:, k:k + 2 * m:2], free[:, k + 1:k + 1 + 2 * m:2], self.rest_u[:, k:k + 2 * m:2], 1)
+                    m = (self.rows - k) // 2
+                    pull(p[k:k + 2 * m:2], p[k + 1:k + 1 + 2 * m:2], free[k:k + 2 * m:2], free[k + 1:k + 1 + 2 * m:2], self.rest_v[k:k + 2 * m:2], 1)
+                    # Cisaillement, puis raideur au pli : le lin casse, il ne coule pas comme de la soie.
+                    m = (self.rows - k) // 2
+                    pull(p[k:k + 2 * m:2, :-1], p[k + 1:k + 1 + 2 * m:2, 1:], free[k:k + 2 * m:2, :-1], free[k + 1:k + 1 + 2 * m:2, 1:], diag[k:k + 2 * m:2], 0.25)
+                    pull(p[k:k + 2 * m:2, 1:], p[k + 1:k + 1 + 2 * m:2, :-1], free[k:k + 2 * m:2, 1:], free[k + 1:k + 1 + 2 * m:2, :-1], diag[k:k + 2 * m:2], 0.25)
+                for k in range(4):
+                    c = np.arange(k, self.cols - 2, 4)
+                    a, b = p[:, c], p[:, c + 2]
+                    pull(a, b, free[:, c], free[:, c + 2], self.rest_u[:, c] * 2, 0.12, True)
+                    p[:, c], p[:, c + 2] = a, b
+                    c = np.arange(k, self.rows - 2, 4)
+                    a, b = p[c], p[c + 2]
+                    pull(a, b, free[c], free[c + 2], self.rest_v[c] * 2, 0.2, True)
+                    p[c], p[c + 2] = a, b
+                away = p - p[:1]
+                far = np.linalg.norm(away, axis=-1, keepdims=True)
+                p = np.where((far > self.reach) & (free > 0), p[:1] + away * self.reach / np.maximum(far, 1e-9), p)
+                flat = p.reshape(-1, 3)
+                deep = np.where(close, self.gap - ((flat - q) * n).sum(1), 0)
+                touch = deep > 0
+                flat += n * np.maximum(deep, 0)[:, None] * free.reshape(-1, 1)
+                p = flat.reshape(p.shape)
+            # Le tissu accroche à la peau.
+            grip = (touch & close).reshape(p.shape[:2])[..., None]
+            old = np.where(grip, old + (p - old) * 0.7, old)
+        self.p = p
+        return p
+
+
+def outline(points, y, band, many, turn):
+    """Tour du corps à la hauteur `y` : son enveloppe, rééchantillonnée par angle."""
+    s = points[np.abs(points[:, 1] - y) < band][:, [0, 2]]
+    h = s[ConvexHull(s).vertices]
+    c = (h.max(0) + h.min(0)) / 2
+    d = np.stack([np.sin(turn), np.cos(turn)], 1)
+    # Fonction d'appui lissée : un tour bien rond, un peu au large du corps.
+    r = np.zeros(many)
+    for i, u in enumerate(d):
+        e = np.roll(h, -1, 0) - h
+        det = u[0] * -e[:, 1] + u[1] * e[:, 0]
+        w = h - c
+        with np.errstate(divide='ignore', invalid='ignore'):
+            t = (w[:, 0] * -e[:, 1] + w[:, 1] * e[:, 0]) / det
+            k = (u[0] * w[:, 1] - u[1] * w[:, 0]) / det
+        ok = (t > 0) & (k >= -1e-6) & (k <= 1 + 1e-6)
+        r[i] = t[ok].max() if ok.any() else np.linalg.norm(h - c, axis=1).mean()
+    return c, d, r
+
+
+def wrap(v, tris, solid, top, hem, flare=0.05, full=1.1, seed=1, cols=132, rows=64, span=2 * np.pi + 0.75, start=0.35, long=None, gap=0.0, steps=240, tucked=False, over_points=None):
+    """Une bande de tissu enroulée, dont le bout revient par-dessus. `flare` : ampleur du bas ; `full` : fronces ; `long` : longueur du pan."""
+    n = normals(v, tris)
+    trunk = v[solid], n[solid]
+    hard = trunk if over_points is None else tuple(np.concatenate(x) for x in zip(trunk, over_points))
+    turn = np.linspace(start, start + span, cols)
+    over = np.clip((turn - turn[0] - 2 * np.pi) / 0.08, 0, 1)
+    rand = np.random.default_rng(seed)
+    waves = sum(np.sin(turn * f + rand.uniform(0, 7)) * a for f, a in ((9, 1), (14, 0.8), (23, 0.6), (31, 0.35)))
+    many = 60
+    p, floor = np.zeros((many, cols, 3)), None
+    for j, y in enumerate(np.linspace(top, hem, many)):
+        c, d, r = outline(trunk[0], y, 0.02, cols, turn)
+        if span > 6.2: r = np.convolve(np.concatenate([r[-9:], r, r[:9]]), np.ones(7) / 7, 'same')[9:-9]
+        k = j / (many - 1)
+        # Sous les hanches, le tissu pend du plus large : il ne rentre pas entre les jambes.
+        if floor is not None: r = np.maximum(r, floor * 0.985)
+        floor = r
+        rr = r + 0.008 + gap + over * 0.008 + flare * k ** 1.4 + waves * 0.006 * min(1, k * 3)
+        p[j] = np.stack([c[0] + d[:, 0] * rr, np.full(cols, y), c[1] + d[:, 1] * rr], 1)
+    # Rangs espacés régulièrement le long du tissu, pas en hauteur : sur l'épaule, il court presque à plat.
+    run = np.concatenate([np.zeros((1, cols)), np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=-1), 0)])
+    at = np.linspace(0, 1, rows)
+    q = np.zeros((rows, cols, 3))
+    for i in range(cols):
+        for k in range(3): q[:, i, k] = np.interp(at * min(run[-1, i], long or top - hem), run[:, i], p[:, i, k])
+    ru, rv = np.linalg.norm(np.diff(q, axis=1), axis=-1), np.linalg.norm(np.diff(q, axis=0), axis=-1)
+    ru = ru * (0.97 + (full - 0.97) * np.clip(at[:, None] * 5, 0, 1))
+    held = np.zeros((rows, cols), bool)
+    held[0] = True
+    if tucked:
+        held[-1] = True
+        rv = rv * 1.05
+    cloth = Cloth(q, ru, rv, *hard, over * 0.007 + gap, held)
+    # Un bord noué ou rentré est serré sur le corps avant que le reste ne tombe.
+    for j, y in ([] if long else [(0, top)]) + ([(rows - 1, hem)] if tucked else []):
+        c, d, r = outline(trunk[0], y, 0.012, cols, turn)
+        r = np.convolve(np.concatenate([r[-13:], r, r[:13]]), np.ones(11) / 11, 'same')[13:-13] + (0.006 if j == 0 else 0.001) + gap + over * 0.006
+        cloth.p[j] = np.stack([c[0] + d[:, 0] * r, np.full(cols, y), c[1] + d[:, 1] * r], 1)
+    return cloth.fall(steps)
+
+
+def points(c):
+    """Un pan déjà tombé, comme obstacle pour celui qui passe dessus."""
+    flat, tris = c.reshape(-1, 3), triangles(grid(*c.shape[:2]))
+    n = normals(flat, tris)
+    mid = flat.mean(0) * [1, 0, 1]
+    out = ((flat - mid) * n * [1, 0, 1]).sum(1) < 0
+    n[out] *= -1
+    return flat, n
+
+
+def sash(ring, wide=0.036, thick=0.011, cols=96):
+    """Une ceinture de corde plate. `ring` : tour de taille habillé."""
+    c = (ring.max(0) + ring.min(0)) / 2
+    turn = np.linspace(0, 2 * np.pi, cols)
+    ang, rad = np.arctan2(ring[:, 0] - c[0], ring[:, 2] - c[2]) % (2 * np.pi), np.hypot(ring[:, 0] - c[0], ring[:, 2] - c[2])
+    r = np.array([rad[np.abs((ang - t + np.pi) % (2 * np.pi) - np.pi) < 0.14].max() for t in turn])
+    r = np.convolve(np.concatenate([r[-8:-1], r, r[1:8]]), np.ones(7) / 7, 'same')[7:-7]
+    prof = np.linspace(-1, 1, 9)
+    out = np.zeros((9, cols, 3))
+    for j, k in enumerate(prof):
+        bulge = thick * (np.sqrt(max(0, 1 - k ** 4)) + 0.22 * np.cos(k * 9.4 + np.sin(turn * 40) * 0.5)) - 0.003
+        out[j] = np.stack([c[0] + np.sin(turn) * (r + bulge), c[1] - k * wide / 2 + 0.004 * np.sin(turn * 2 + 1), c[2] + np.cos(turn) * (r + bulge)], 1)
+    return out
+
+
+class Skin:
+    """Points de la peau tirés au hasard ou visés, décrits sur le corps neutre et retrouvés sur chaque personne."""
+
+    def __init__(self, base, tris, v):
+        self.base, self.tris, self.v, self.n = base, tris, v, normals(v, tris)
+        self.mid = cKDTree(base[tris].mean(1))
+        self.tree = cKDTree(v)
+
+    def scatter(self, mask, many, rand):
+        """`mask` : densité par point du corps."""
+        t = self.tris
+        area = np.linalg.norm(np.cross(self.v[t[:, 1]] - self.v[t[:, 0]], self.v[t[:, 2]] - self.v[t[:, 0]]), axis=1) * mask[t].mean(1)
+        f = rand.choice(len(t), many, p=area / area.sum())
+        a, b = np.sqrt(rand.random(many)), rand.random(many)
+        return self.at(f, np.stack([1 - a, a * (1 - b), a * b], 1))
+
+    def aim(self, points):
+        """Le point de peau le plus proche d'un point donné sur le corps neutre."""
+        _, near = self.mid.query(points, k=12)
+        best, pick, bary = np.full(len(points), 1e9), np.zeros(len(points), int), np.zeros((len(points), 3))
+        for k in range(12):
+            a, b, c = (self.base[self.tris[near[:, k], j]] for j in range(3))
+            u, w, q = b - a, c - a, points - a
+            uu, uw, ww, qu, qw = (u * u).sum(1), (u * w).sum(1), (w * w).sum(1), (q * u).sum(1), (q * w).sum(1)
+            den = np.maximum(uu * ww - uw ** 2, 1e-12)
+            s, t = (ww * qu - uw * qw) / den, (uu * qw - uw * qu) / den
+            co = np.clip(np.stack([1 - s - t, s, t], 1), 0, 1)
+            co /= co.sum(1, keepdims=True)
+            d = np.linalg.norm(a * co[:, :1] + b * co[:, 1:2] + c * co[:, 2:] - points, axis=1)
+            m = d < best
+            best[m], pick[m], bary[m] = d[m], near[m, k], co[m]
+        return self.at(pick, bary)
+
+    def at(self, f, bary):
+        t = self.tris[f]
+        n = (self.n[t] * bary[..., None]).sum(1)
+        return (self.v[t] * bary[..., None]).sum(1), n / np.linalg.norm(n, axis=1, keepdims=True), (self.base[t] * bary[..., None]).sum(1)
+
+    def push(self, p, lift):
+        """Repousse des points hors du corps, à `lift` mètres au moins."""
+        d, near = self.tree.query(p, k=4)
+        w = 1 / np.maximum(d, 1e-4) ** 2
+        w /= w.sum(1, keepdims=True)
+        q, n = (self.v[near] * w[..., None]).sum(1), (self.n[near] * w[..., None]).sum(1)
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        deep = lift - ((p - q) * n).sum(1)
+        return p + n * np.where(d[:, 0] < 0.08, np.maximum(deep, 0), 0)[:, None], n
+
+
+unit = lambda a: a / np.maximum(np.linalg.norm(a, axis=-1, keepdims=True), 1e-9)
+
+
+def ribbons(paths, ns, wide, rand, tip=0.35, kind=0):
+    """Mèches plates : un ruban par chemin. Renvoie points, normales, uv, triangles, hasard de la mèche."""
+    m, k = paths.shape[:2]
+    along = unit(np.gradient(paths, axis=1))
+    side = unit(np.cross(along, ns))
+    tilt = rand.uniform(-0.5, 0.5, (m, 1, 1))
+    side = unit(side + ns * tilt)
+    t = np.linspace(0, 1, k)
+    w = np.broadcast_to(np.asarray(wide).reshape(-1, 1), (m, 1)) * (1 - (1 - tip) * t[None] ** 2) / 2
+    p = np.stack([paths - side * w[..., None], paths + side * w[..., None]], 2).reshape(-1, 3)
+    # Normales bombées en travers : le ruban prend la lumière comme un petit rouleau.
+    n = np.stack([unit(ns - side * 0.55), unit(ns + side * 0.55)], 2).reshape(-1, 3)
+    uv = np.stack(np.broadcast_arrays(np.array([0.0, 1.0])[None, None], t[None, :, None]), -1)
+    uv = np.broadcast_to(uv, (m, k, 2, 2)).reshape(-1, 2)
+    q = (np.arange(m)[:, None] * k * 2 + np.arange(k - 1)[None] * 2).ravel()
+    tris = np.concatenate([np.stack([q, q + 1, q + 3], 1), np.stack([q, q + 3, q + 2], 1)])
+    return p, n, uv, tris, np.repeat(rand.random(m), k * 2), np.full(m * k * 2, float(kind))
+
+
+def join(parts):
+    """Réunit des rubans en un seul maillage."""
+    base, tris = 0, []
+    for q in parts:
+        tris.append(q[3] + base)
+        base += len(q[0])
+    return tuple(np.concatenate([q[k] for q in parts]) if k != 3 else np.concatenate(tris) for k in range(6))
+
+
+def scalp(base):
+    """Densité des cheveux sur le corps neutre (en décimètres) : une ligne de naissance tracée selon l'angle autour de la tête."""
+    x, y, z = base[:BODY].T
+    turn = np.degrees(np.arctan2(np.abs(x), z - 0.4))
+    line = np.interp(turn, [0, 28, 48, 62, 74, 84, 118, 132, 180], [8.1, 8.06, 7.84, 7.52, 7.3, 7.62, 7.62, 6.85, 6.5])
+    ear = np.zeros(BODY)
+    for s in 'lr': ear = np.maximum(ear, np.linalg.norm(target(f'ears/{s}-ear-scale-incr')[:BODY], axis=1))
+    return np.clip((y - line) / 0.16, 0, 1) * (ear < ear.max() * 0.12) * (np.abs(x) < 1.1) * (y > 6.2), ear / ear.max()
+
+
+def beard(base):
+    """Moustache, joues et menton."""
+    x, y, z = base[:BODY].T
+    a = np.abs(x)
+    low = np.interp(a, [0, 0.35, 0.6, 0.8], [6.12, 6.2, 6.45, 6.7])
+    high = np.interp(a, [0, 0.16, 0.24, 0.4, 0.62, 0.75, 0.82], [6.45, 6.45, 6.62, 6.72, 7.0, 7.3, 7.35])
+    cheeks = np.clip((high - y) / 0.09, 0, 1) * np.clip((y - low) / 0.1, 0, 1) * (z > 0.62)
+    lip = np.clip((0.3 - a) / 0.06, 0, 1) * np.clip((y - 6.705) / 0.03, 0, 1) * np.clip((6.84 - y) / 0.04, 0, 1) * (z > 1.35)
+    return np.maximum(cheeks, lip * 0.9) * (z > np.interp(y, [6.4, 6.9], [0.8, 0.62]))
+
+
+def hair(name, skin, base, heads, rand):
+    """Des mèches plantées une à une : elles suivent le crâne, puis tombent."""
+    at = lambda b: heads[KEPT.index(b)]
+    roots = scalp(base)[0]
+    crown, parts = at('head') + [0, 0.13, -0.03], []
+
+    def grow(p, n, steps, length, way, lift, fall):
+        path, ns, d = [p + n * 0.0005], [n], way(p, n, 0)
+        step = np.asarray(length).reshape(-1, 1) / (steps - 1)
+        for i in range(1, steps):
+            want = way(path[-1], ns[-1], i / steps)
+            d = unit(d * 0.45 + want + np.array([0, -1, 0]) * fall(i / steps))
+            q, m = skin.push(path[-1] + d * step, lift * min(1, i / 2))
+            path.append(q)
+            ns.append(unit(m * 0.7 + ns[-1] * 0.3))
+        return np.stack(path, 1), np.stack(ns, 1)
+
+    if name == 'pecheur':
+        p, n, _ = skin.scatter(roots, 1150, rand)
+        curl = rand.normal(0, 0.42, p.shape)
+        swirl = np.cross(unit(p - crown), [0, 1, 0])
+        away = lambda q, m, t: unit(q - crown) * 0.75 + swirl * 0.35 + m * (0.12 - t * 0.5) + curl * (1 - t * 0.6)
+        path, ns = grow(p, n, 5, rand.uniform(0.026, 0.045, len(p)), away, rand.uniform(0.002, 0.012, len(p)), lambda t: 0.35)
+        parts.append(ribbons(path, ns, rand.uniform(0.006, 0.011, len(p)), rand))
+        p, n, _ = skin.scatter(beard(base), 760, rand)
+        down = lambda q, m, t: np.array([0, -1, 0]) + m * 0.22 + rand.normal(0, 0.2, q.shape)
+        path, ns = grow(p, n, 3, rand.uniform(0.007, 0.014, len(p)), down, 0.001, lambda t: 0.3)
+        parts.append(ribbons(path, ns, rand.uniform(0.0028, 0.0048, len(p)), rand, 0.2, 1))
+    else:
+        many = 620 if name == 'ancienne' else 560
+        p, n, b = skin.scatter(np.where(roots > 0, 0.35 + roots, 0), many, rand)
+        part = np.where(p[:, 0:1] > 0.012, 1, -1)                       # raie, un peu décalée
+        lift = rand.uniform(0.002, 0.013, many)
+        if name == 'ancienne':
+            knot = at('head') + [0, 0.012, -0.108]
+            def back(q, m, t):
+                return unit(knot - q) + part * np.array([0.5, 0, 0]) * max(0, 0.6 - t * 2) + rand.normal(0, 0.03, q.shape)
+            far = np.linalg.norm(knot - p, axis=1)
+            path, ns = grow(p, n, 8, np.clip(far * 1.16, 0.03, 0.3), back, lift, lambda t: 0.1)
+            parts.append(ribbons(path, ns, rand.uniform(0.009, 0.015, many), rand, 0.6))
+            # Le chignon : des mèches enroulées autour d'une boule aplatie.
+            m, t = 150, np.linspace(0, 1, 9)
+            pole, spin, r = rand.uniform(-0.95, 0.95, (m, 1)), rand.uniform(0, 6.3, (m, 1)), rand.uniform(0.026, 0.036, (m, 1))
+            a = spin + t[None] * rand.uniform(2.2, 3.8, (m, 1))
+            h = np.clip(pole + 0.3 * np.sin(a * 1.5 + spin), -1, 1)
+            ball = np.stack([np.cos(a) * np.sqrt(1 - h ** 2), np.sin(a) * np.sqrt(1 - h ** 2), h * 0.72], -1)
+            parts.append(ribbons(knot + [0, 0, -0.006] + ball * r[..., None], unit(ball), rand.uniform(0.008, 0.014, m), rand, 0.8))
+        else:
+            def over(q, m, t):
+                # Vers l'arrière et les côtés, derrière l'oreille, puis droit vers le bas.
+                return part * np.array([0.8, 0, 0]) * max(0, 0.45 - t) * 2 * np.clip((q[:, 2:] - at('head')[2]) / 0.05 + 0.3, 0.05, 1) + np.array([0, -0.3, -0.8]) * max(0, 0.42 - t) * 2.4 + rand.normal(0, 0.06, q.shape)
+            low = at('spine01')[1] - 0.02
+            path, ns = grow(p, n, 13, np.clip((p[:, 1] - low) * rand.uniform(0.95, 1.2, many) + 0.03, 0.12, 0.5), over, lift, lambda t: 0.3 + 2.2 * t)
+            parts.append(ribbons(path, ns, rand.uniform(0.011, 0.019, many), rand))
+    # Sourcils : de petits traits couchés le long de l'arcade.
+    m = 150 if name == 'pecheur' else 105
+    for s in (1, -1):
+        t = rand.random(m)
+        x = np.interp(t, [0, 1], [0.13, 0.62])
+        y = np.interp(t, [0, 0.62, 1], [7.45, 7.535, 7.44]) + rand.normal(0, 1, m) * np.interp(t, [0, 0.3, 1], [0.019, 0.017, 0.007])
+        goal = np.stack([x * s, y, np.interp(x, [0.1, 0.35, 0.62], [1.55, 1.48, 1.25])], 1)
+        p, n, _ = skin.aim(goal)
+        way = np.stack([np.interp(t, [0, 0.25, 1], [0.35, 0.9, 1]) * s, np.interp(t, [0, 0.3, 0.7, 1], [0.9, 0.35, -0.1, -0.45]), 0 * t], 1)
+        way = unit(way - n * (way * n).sum(1, keepdims=True))
+        long = rand.uniform(0.006, 0.0095, m)[:, None]
+        path = np.stack([p, p + way * long * 0.5 + n * 0.0012, p + way * long + n * 0.0011], 1)
+        parts.append(ribbons(path, np.repeat(n[:, None], 3, 1), 0.0012, rand, 0.2, 2))
+    return join(parts)
+
+
+def sky_share(v, n, occluders, many=110, cell=0.004, slack=0.006):
+    """Part de ciel que voit chaque point : des ombres portées depuis `many` directions, comptées."""
+    i = np.arange(many) + 0.5
+    phi, hgt = np.pi * (1 + 5 ** 0.5) * i, 1 - 1.55 * i / many
+    dirs = np.stack([np.cos(phi) * np.sqrt(1 - hgt ** 2), hgt, np.sin(phi) * np.sqrt(1 - hgt ** 2)], 1)
+    dots = []
+    for p, t in occluders:
+        a, b, c = p[t[:, 0]], p[t[:, 1]], p[t[:, 2]]
+        size = np.ceil(np.maximum(np.linalg.norm(b - a, axis=1), np.linalg.norm(c - a, axis=1)) / (cell * 0.8)).astype(int).clip(1, 14)
+        for s in np.unique(size):
+            m = size == s
+            for x in range(s + 1):
+                for y in range(s + 1 - x):
+                    dots.append(a[m] + (b[m] - a[m]) * (x / s) + (c[m] - a[m]) * (y / s))
+    dots = np.concatenate(dots)
+    seen, total = np.zeros(len(v)), np.zeros(len(v))
+    for d in dirs:
+        u = unit(np.cross(d, [0.3, 0.1, 1.0]))
+        w = np.cross(d, u)
+        gu, gw = np.floor(dots @ u / cell).astype(int), np.floor(dots @ w / cell).astype(int)
+        lo, wide = (gu.min() - 2, gw.min() - 2), gw.max() - gw.min() + 6
+        depth = np.full((gu.max() - lo[0] + 4) * wide, -1e9)
+        np.maximum.at(depth, (gu - lo[0]) * wide + gw - lo[1], dots @ d)
+        cos = np.maximum(n @ d, 0)
+        q = v + n * 0.002
+        key = np.clip((np.floor(q @ u / cell).astype(int) - lo[0]) * wide + np.floor(q @ w / cell).astype(int) - lo[1], 0, len(depth) - 1)
+        seen += cos * (depth[key] < q @ d + slack)
+        total += cos
+    return seen / np.maximum(total, 1e-9)
+
+
+def soft(mask, tris, rounds):
+    """Étale un masque sur les points voisins."""
+    e = np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]])
+    n = np.zeros(len(mask))
+    for k in (0, 1): np.add.at(n, e[:, k], 1)
+    for _ in range(rounds):
+        s = np.zeros(len(mask))
+        np.add.at(s, e[:, 0], mask[e[:, 1]])
+        np.add.at(s, e[:, 1], mask[e[:, 0]])
+        mask = mask * 0.4 + s / np.maximum(n, 1) * 0.6
+    return mask
+
+
+def used(tris, *arrays):
+    keep = np.unique(tris)
+    back = np.zeros(keep.max() + 1, int)
+    back[keep] = np.arange(len(keep))
+    return back[tris], *(a[keep] for a in arrays)
+
+
+def save_glb(path, meshes, heads, parents):
+    """glTF binaire : des maillages qui partagent un squelette. Les os sont droits : seule leur place compte."""
+    blob, views, accs = bytearray(), [], []
+
+    def acc(a, kind, target=None, share=False):
+        a = np.ascontiguousarray(a)
+        while len(blob) % 4: blob.append(0)
+        views.append({'buffer': 0, 'byteOffset': len(blob), 'byteLength': a.nbytes, **({'target': target} if target else {})})
+        blob.extend(a.tobytes())
+        code = {'f': 5126, 'B': 5121, 'I': 5125}[a.dtype.char if a.dtype.char != 'L' else 'I']
+        accs.append({'bufferView': len(views) - 1, 'componentType': code, 'count': len(a), 'type': kind, **({'normalized': True} if share else {}),
+                     **({'min': a.min(0).tolist(), 'max': a.max(0).tolist()} if kind == 'VEC3' else {})})
+        return len(accs) - 1
+    nodes = [{'name': b, 'translation': (heads[i] - (heads[parents[i]] if parents[i] >= 0 else 0)).tolist(),
+              'children': [j for j, p in enumerate(parents) if p == i]} for i, b in enumerate(KEPT)]
+    for n in nodes:
+        if not n['children']: del n['children']
+    inverse = np.tile(np.eye(4, dtype='f'), (len(KEPT), 1, 1))
+    inverse[:, 3, :3] = -heads
+    skin = {'joints': list(range(len(KEPT))), 'inverseBindMatrices': acc(inverse.reshape(-1, 16).astype('f'), 'MAT4'), 'skeleton': 0}
+    out, roots = [], [0]
+    for name, m in meshes.items():
+        out.append({'name': name, 'primitives': [{'indices': acc(m['tris'].ravel().astype('I'), 'SCALAR', 34963), 'attributes': {
+            'POSITION': acc(m['p'].astype('f'), 'VEC3', 34962), 'NORMAL': acc(unit(m['n']).astype('f'), 'VEC3', 34962), 'TEXCOORD_0': acc(m['uv'].astype('f'), 'VEC2', 34962),
+            'JOINTS_0': acc(m['joints'].astype('B'), 'VEC4', 34962), 'WEIGHTS_0': acc(m['weights'].astype('f'), 'VEC4', 34962), '_MASK': acc((np.clip(m['mask'], 0, 1) * 255).round().astype('B'), 'VEC4', 34962, True)}}]})
+        roots.append(len(nodes))
+        nodes.append({'name': name, 'mesh': len(out) - 1, 'skin': 0})
+    doc = {'asset': {'version': '2.0', 'generator': 'funn tools/personnage.py'}, 'scene': 0, 'scenes': [{'nodes': roots}], 'nodes': nodes, 'meshes': out, 'skins': [skin],
+           'accessors': accs, 'bufferViews': views, 'buffers': [{'byteLength': len(blob)}]}
+    head = json.dumps(doc, separators=(',', ':')).encode()
+    head += b' ' * (-len(head) % 4)
+    blob += b'\0' * (-len(blob) % 4)
+    with open(path, 'wb') as f:
+        f.write(struct.pack('<4sIIII', b'glTF', 2, 28 + len(head) + len(blob), len(head), 0x4E4F534A) + head + struct.pack('<II', len(blob), 0x004E4942) + bytes(blob))
+
+
+def follow(rig, v, p, ban=(), only=None, k=6):
+    """Poids d'un vêtement : ceux de la peau la plus proche, mêlés."""
+    full = np.zeros((BODY, len(KEPT)))
+    np.put_along_axis(full, rig.index[:BODY], rig.weight[:BODY], 1)
+    ok = np.where(full[:, list(ban)].sum(1) < 0.1)[0] if len(ban) else np.arange(BODY)
+    d, near = cKDTree(v[ok]).query(p, k=k)
+    w = 1 / (d + 0.01) ** 2
+    m = (full[ok][near] * (w / w.sum(1, keepdims=True))[..., None]).sum(1)
+    if len(ban): m[:, list(ban)] = 0
+    return m
+
+
+def four(m):
+    order = np.argsort(-m, 1)[:, :4]
+    w = np.take_along_axis(m, order, 1)
+    return order, w / w.sum(1, keepdims=True)
+
+
+def pack(name, z, base, uvs, groups, rig, skin, body, out):
+    v, heads = z['v'], z['heads']
+    at = {b: i for i, b in enumerate(KEPT)}
+    b, arms = v[:BODY], [i for i, k in enumerate(KEPT) if k[:-2] in ('clavicle', 'upperarm01', 'lowerarm01', 'lowerarm02', 'wrist') or k.startswith('finger')]
+    full = np.zeros((BODY, len(KEPT)))
+    np.put_along_axis(full, rig.index[:BODY], rig.weight[:BODY], 1)
+    limb = full[:, [i for i in arms if not KEPT[i].startswith('clavicle')]].sum(1)
+
+    # --- Vêtements : quatre sortes de tissu dans un seul maillage.
+    cloths = []
+    for kind, key in enumerate(('cloth', 'bandeau', 'shawl', 'sash')):
+        if key not in z: continue
+        c = z[key]
+        rows, cols = c.shape[:2]
+        flat, tris = c.reshape(-1, 3), triangles(grid(rows, cols))
+        n = normals(flat, tris)
+        if (n * (flat - flat.mean(0)) * [1, 0, 1]).sum() < 0: n, tris = -n, tris[:, ::-1]
+        run = lambda ax: np.concatenate([np.zeros_like(np.take(c[..., 0], [0], ax)), np.cumsum(np.linalg.norm(np.diff(c, axis=ax), axis=-1).mean(1 - ax, keepdims=True).repeat(c.shape[1 - ax], 1 - ax), ax)], ax)
+        uv = np.stack([run(1), run(0)], -1).reshape(-1, 2)
+        i, j = np.meshgrid(np.arange(rows), np.arange(cols), indexing='ij')
+        hem = np.minimum(np.minimum(i, rows - 1 - i) / (rows - 1), np.minimum(j, cols - 1 - j) / (cols - 1) * 2).ravel()
+        cloths.append(dict(p=flat, n=n, uv=uv, tris=tris, kind=np.full(len(flat), kind / 4 + 0.01), hem=np.clip(hem * 12, 0, 1),
+                           w=follow(rig, b, flat, arms if key != 'shawl' else [i for i in arms if not KEPT[i].startswith('clavicle')], k=8 if key != 'cloth' else 24)))
+    cp, ct, n0 = [], [], 0
+    for c in cloths:
+        cp.append(c['p'])
+        ct.append(c['tris'] + n0)
+        n0 += len(c['p'])
+    cp, ct = np.concatenate(cp), np.concatenate(ct)
+    join_ = lambda k: np.concatenate([c[k] for c in cloths])
+
+    # --- Peau : ce que le tissu cache n'est pas livré.
+    top = z['bandeau'][0, :, 1].min() if 'bandeau' in z else z['cloth'][0, :, 1].min()
+    hidden = (limb < 0.35) & (b[:, 1] < top - 0.012) & (b[:, 1] > z['cloth'][-1, :, 1].max() + 0.09)
+    quads = groups['body']
+    # L'intérieur de la bouche et le fond des orbites non plus.
+    n = normals(b, body)
+    sky = sky_share(b, n, [(b, body), (cp, ct), (z['hp'], z['ht'])])
+    deep = soft((sky < 0.012).astype(float), body, 0) * (base[:BODY, 1] > 6.3) * (np.abs(base[:BODY, 0]) < 0.6) * (base[:BODY, 2] > 0.3) > 0
+    gone = hidden | deep
+    quads = quads[~gone[quads[:, :, 0]].all(1)]
+    corners, back = np.unique(quads.reshape(-1, 2), axis=0, return_inverse=True)
+    who = corners[:, 0]
+    x, y, zz = base[:BODY].T
+    lip = sum(np.linalg.norm(target(f'mouth/mouth-{k}-volume-incr')[:BODY], axis=1) / d for k, d in (('upperlip', 0.05), ('lowerlip', 0.05)))
+    lip = np.clip(lip * 2.2 - 0.25, 0, 1)
+    red = np.zeros(BODY)
+    for k in ('cheek/l-cheek-volume-incr', 'cheek/r-cheek-volume-incr', 'nose/nose-volume-incr'):
+        t = np.linalg.norm(target(k)[:BODY], axis=1)
+        red = np.maximum(red, t / t.max() * (0.75 if 'cheek' in k else 0.9))
+    roots, ear = scalp(base)
+    red = np.maximum(red, ear * 0.7)
+    for k in KEPT:
+        if k.startswith('finger') or k[:-2] in ('lowerarm01', 'lowerleg01', 'toes'):
+            r = 0.012 if k.startswith('finger') else 0.045
+            red = np.maximum(red, np.exp(-(np.linalg.norm(b - heads[at[k]], axis=1) / r) ** 2 * 0.6) * 0.8)
+    stubble = np.maximum(roots, beard(base) * 0.8 if name == 'pecheur' else 0)
+    tris = triangles(back.reshape(-1, 4))
+    meshes = {'peau': dict(p=b[who], n=n[who], uv=uvs[corners[:, 1]], tris=tris, joints=rig.index[who], weights=rig.weight[who],
+                           mask=np.stack([soft(lip, body, 1), soft(red, body, 3), soft(stubble, body, 1), soft(sky, body, 1)], 1)[who])}
+
+    csky = sky_share(cp, join_('n'), [(b, body), (cp, ct)], slack=0.012)
+    ji, wi = four(join_('w'))
+    meshes['tissu'] = dict(p=cp, n=join_('n'), uv=join_('uv'), tris=ct, joints=ji, weights=wi, mask=np.stack([join_('kind'), join_('hem'), 0 * csky, csky], 1))
+
+    # --- Cheveux : la tête les porte, puis les épaules quand ils sont longs. Les cils suivent la paupière.
+    hp, hn = z['hp'], z['hn']
+    hsky = sky_share(hp, hn, [(b, body), (hp, z['ht'])], slack=0.009)
+    m = follow(rig, b, hp, arms)
+    k = np.clip((heads[at['neck03'], 1] - hp[:, 1]) / 0.12, 0, 1)[:, None]
+    m *= k
+    m[:, at['head']] += 1 - k[:, 0]
+    ji, wi = four(m)
+    # Du haut seulement : ceux du bas, à cette échelle, passent pour du maquillage.
+    lash_q = np.concatenate([max((groups[f'helper-{s}-eyelashes-{i}'] for i in (1, 2)), key=lambda q: base[q[:, :, 0], 1].mean()) for s in 'lr'])
+    lt, lp, lj, lw, lb = used(triangles(lash_q[:, :, 0]), v, rig.index, rig.weight, base)
+    # Coordonnées : en travers de la paupière, et du bord vers la pointe.
+    away = np.minimum(np.linalg.norm(lb - rig.heads(base)[at['eye.L']], axis=1), np.linalg.norm(lb - rig.heads(base)[at['eye.R']], axis=1))
+    lash_uv = np.stack([np.abs(lb[:, 0]) * 2 % 1, np.clip((away - away.min()) / np.ptp(away), 0, 1)], 1)
+    ln = normals(lp, lt)
+    count = len(hp)
+    meshes['cheveux'] = dict(p=np.concatenate([hp, lp]), n=np.concatenate([hn, ln]), uv=np.concatenate([z['huv'], lash_uv]), tris=np.concatenate([z['ht'], lt + count]),
+                             joints=np.concatenate([ji, lj]), weights=np.concatenate([wi, lw]),
+                             mask=np.concatenate([np.stack([z['hs'], (z['hk'] / 4), 0 * hsky, hsky], 1), np.tile([0.5, 0.75, 0, 0.6], (len(lp), 1))]))
+
+    # --- Yeux : une calotte de sphère chacun ; l'iris se dessine d'après la direction.
+    parts = []
+    for s in 'LR':
+        ball = v[np.unique(groups[f'helper-{s.lower()}-eye'][:, :, 0])]
+        c = heads[at['eye.' + s]]
+        r = np.linalg.norm(ball - c, axis=1).max()
+        rings, cols = 11, 24
+        a, f = np.linspace(0, 1.75, rings)[:, None], np.linspace(0, 2 * np.pi, cols)[None]
+        d = np.stack([np.sin(a) * np.cos(f), np.sin(a) * np.sin(f), np.cos(a) + 0 * f], -1)
+        flat = d.reshape(-1, 3)
+        parts.append(dict(p=c + flat * r, n=flat, uv=np.stack([a / 1.75 + 0 * f, f / (2 * np.pi) + 0 * a], -1).reshape(-1, 2), tris=triangles(grid(rings, cols)), j=np.full((len(flat), 4), at['eye.' + s])))
+    n0 = len(parts[0]['p'])
+    count = sum(len(q['p']) for q in parts)
+    meshes['oeil'] = dict(p=np.concatenate([q['p'] for q in parts]), n=np.concatenate([q['n'] for q in parts]), uv=np.concatenate([q['uv'] for q in parts]),
+                          tris=np.concatenate([parts[0]['tris'], parts[1]['tris'] + n0]), joints=np.concatenate([q['j'] for q in parts]), weights=np.tile([1.0, 0, 0, 0], (count, 1)), mask=np.ones((count, 4)))
+    print(name, {k: (len(m['p']), len(m['tris'])) for k, m in meshes.items()})
+    save_glb(f'{out}/{name}.glb', meshes, heads, rig.parent)
+
+
+def dress(name, v, heads, rig, body):
+    """Ce que chacun porte, du dessous vers le dessus."""
+    at = {b: i for i, b in enumerate(KEPT)}
+    arms = [i for i, b in enumerate(KEPT) if b[:-2] in ('upperarm01', 'lowerarm01', 'lowerarm02', 'wrist') or b.startswith('finger')]
+    b, full = v[:BODY], np.zeros((BODY, len(KEPT)))
+    np.put_along_axis(full, rig.index[:BODY], rig.weight[:BODY], 1)
+    trunk = full[:, arms].sum(1) < 0.12
+    waist, chest, knee, ankle = (heads[at[k], 1] for k in ('spine04', 'spine01', 'lowerleg01.L', 'foot.L'))
+    made = {}
+    if name == 'pecheur':
+        made['cloth'] = wrap(b, body, trunk, waist + 0.02, knee + 0.02, 0.05, 1.12, 3, rows=48)
+        made['sash'] = sash(made['cloth'][1])
+        return made
+    old = name == 'ancienne'
+    made['bandeau'] = wrap(b, body, trunk & (b[:, 1] < chest + 0.09), chest + 0.015, waist - 0.01, 0.0, 1.04, 7, rows=36, start=-2.4, tucked=True)
+    under = points(made['bandeau'])
+    made['cloth'] = wrap(b, body, trunk, waist + 0.035, ankle + (0.1 if old else 0.24), 0.07, 1.14, 5, gap=0.003, start=0.35 if old else -0.9, over_points=under)
+    made['sash'] = sash(made['cloth'][1])
+    if old:
+        below = tuple(np.concatenate(x) for x in zip(under, points(made['cloth'][:30]), points(made['sash'])))
+        made['shawl'] = wrap(b, body, b[:, 1] < heads[at['neck03'], 1] + 0.02, heads[at['neck01'], 1] + 0.035, waist, 0.02, 1.04, 9, cols=112, rows=40, span=5.75, start=0.27, long=0.44, gap=0.004, over_points=below)
+    return made
+
+
+def make(name):
+    base, uvs, groups = load_base()
+    rig, body = Rig(), triangles(groups['body'][:, :, 0])
+    v, heads = person(name, base, rig)
+    skin = Skin(base[:BODY], body, v[:BODY])
+    made = dict(v=v, heads=heads, **dress(name, v, heads, rig, body))
+    made.update(zip(('hp', 'hn', 'huv', 'ht', 'hs', 'hk'), hair(name, skin, base, heads, np.random.default_rng(11))))
+    with tempfile.TemporaryDirectory() as tmp:
+        pack(name, made, base, uvs, groups, rig, skin, body, tmp)
+        run = lambda *a: subprocess.run(['npx', '-y', '@gltf-transform/cli@4.5.1', *a], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        run('simplify', f'{tmp}/{name}.glb', f'{tmp}/leger.glb', '--ratio', '0.45', '--error', '0.0008', '--lock-border', 'true')
+        run('meshopt', f'{tmp}/leger.glb', f'{OUT}/{name}.glb')
+    return f"{name:10} {v[:BODY, 1].max():.2f} m  {os.path.getsize(f'{OUT}/{name}.glb') // 1024} Ko"
+
+
+if __name__ == '__main__':
+    os.makedirs(OUT, exist_ok=True)
+    with ProcessPoolExecutor(3) as pool:
+        for line in pool.map(make, sys.argv[1:] or PEOPLE): print(line)

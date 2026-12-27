@@ -22,3 +22,7 @@ Les fichiers sont préparés par `tools/matieres.py`, `tools/feuillage.py` et `t
 | `tronc` | [dead_tree_trunk](https://polyhaven.com/a/dead_tree_trunk) |
 
 La main (`main.glb`) est le modèle « generic-hand » des [profils WebXR](https://github.com/immersive-web/webxr-input-profiles) (paquet npm `@webxr-input-profiles/assets` 1.0.20), © 2019 Amazon, licence MIT jointe : `LICENCE-webxr-input-profiles.txt`. Le fichier est repris tel quel ; sa peau est calculée par le jeu.
+
+## Habitants
+
+`gens/*.glb` : corps, squelette et poids tirés des données de base de [MakeHuman](https://github.com/makehumancommunity/makehuman) (CC0), par `tools/personnage.py`. Vêtements, cheveux et couleurs sont les nôtres. Aucun code de MakeHuman n'est repris.

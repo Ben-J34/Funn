@@ -6,7 +6,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 - **Un naufragé, une île, l'aube.** Petite île rocheuse et brumeuse, jungle humide au cœur, mer agitée, épave au large. Réaliste, calme et inquiétant, jamais criard.
 - **Comprendre plutôt que mémoriser.** Chaque matière a des propriétés et des règles calculent le résultat. Les créations utiles suivent une logique de rôles (manche, lame, lien, nappe…) : toute matière qui convient fait l'affaire.
-- **Découvrir de proche en proche.** Le carnet est un arbre : une trouvaille fait naître le pressentiment des suivantes. Il donne un indice, jamais une liste de pièces avant la découverte.
+- **Découvrir de proche en proche.** Le carnet est un arbre : une trouvaille fait naître le pressentiment des suivantes. Il donne un indice ; qui bloque peut y « réfléchir », et une pièce de plus se précise à chaque fois. Toujours un rôle, jamais une matière.
 - **L'imprévu est juste.** Un mélange peut s'embraser, détoner, bourgeonner, résonner ou léviter. Toujours déterministe (même mélange, même effet), toujours annoncé par un présage, jamais expliqué d'avance.
 - **Tout se fabrique.** Rien d'important n'est donné : le radeau demande des flotteurs, qui demandent des perches et des liens.
 - **L'île se quitte.** Un but, jamais annoncé : l'épave donne le cap, la barre ne laisse passer qu'un radeau prêt.
@@ -25,6 +25,7 @@ npm run preview    # sert dist/
 ```
 
 Paramètres d'URL : `?q=pc|mobile` force la qualité, `?gl=1` force WebGL2. En développement seulement, `?ile=grande|epave` force l'île.
+`?habitants` montre les trois habitants près du foyer de la grande île (essai : sans lui, rien n'est chargé).
 En développement, `window.funn` expose joueur, scène, objets et moteur de rendu.
 
 ## Règles à respecter
@@ -76,6 +77,7 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Assemblage** : moyennes pondérées (la première pièce, le cœur, pèse plus), puis grandeurs émergentes par paire (cohésion, choc, contraste, levier), puis usages et effets.
 - **Arbre des créations** (`src/craft/plans.ts`) : un plan est une liste de rôles, un rôle un test sur les propriétés. Un plan reconnu fixe nom et silhouette, et annule l'effet imprévu sauf si une pièce est instable. Ajouter une création : le plan, son nœud dans `BRANCHES`, sa silhouette dans `Items.shape()`. `or` donne une seconde recette. Une pièce d'ouvrage (`PIECES`) ne tient plus aucun rôle générique : un toit ne redevient pas une nappe.
 - **Rôles expliqués** : `ROLE_INFO` les nomme, `rolesOf()` les affiche dans le sac, `formula()` détaille une création dans le carnet, seulement une fois trouvée.
+- **Indices** : `ponder()` éclaire un pressentiment pas à pas (rôle, sens, où chercher si le sac n'en a pas) ; un geste ou un lieu, sans plan, a une aide écrite (`aid`), qui doit rester vraie. À l'atelier, `begins()` signale un début d'idée pressentie, et « Les pièces s'accordent » un plan complet. Chaque découverte a l'un ou l'autre (testé).
 - **Abri évolutif** : règles dans `src/craft/shelter.ts` (sans Three.js), image dans `src/world/camp.ts`. Trois appuis : `roche` (un toit adossé, `Game.wallAhead()` cherche la paroi), `tente`, `cabane` (ossature). On y pose toit, murs, litière et, sur une cabane, une porte ; une meilleure pièce remplace la moins bonne, qui est rendue. Chaque mur retient son côté (`Part.side`), choisi selon le regard. `shelterState()` donne la part de froid qui passe, porte ouverte ou fermée (`Structure.ajar`). On démonte la pièce regardée (`Camp.aimed()`), mains vides ou quand rien d'autre n'est à faire. `Camp.place()` convertit les anciennes sauvegardes. Les murs repoussent le joueur par calcul (`Camp.block()`), hors du contrôleur. `Zones.setBare()` arrache herbe et galets sous les ouvrages.
 - **Coffre** : une structure avec son propre `Bag` (`Structure.stash`), sauvegardé avec le camp. Touche E pour l'ouvrir : page « Coffre » du panneau ; tant qu'il est ouvert, le carnet y puise aussi. Il ne se démonte que vide.
 - **Mains vides** : bouton « Ranger », touche X, ou la case de l'objet tenu. Ramasser ne remplit plus une main vidée exprès (`Game.free`).
@@ -95,6 +97,9 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Pêche** : règles dans `src/survival/fishing.ts` (attente, frémissement, plongée du bouchon), image dans `src/world/tackle.ts`. Le bouton change de texte et un son prévient : jouable sans voir le bouchon.
 - **Épave** (`src/world/wreck.ts`) : `deckAt()` donne la hauteur du pont incliné, relayée par `Items.groundAt()`. Le joueur y tient par `Player.climb()` ; un maillage simplifié, jamais dessiné, sert aux collisions. Les fouilles (`LOOT` dans `game.ts`) ne se font qu'une fois. Les pages du journal donnent des indices vrais, vérifiés par un test.
 - **Animaux** (`src/world/animals.ts`) : géométrie et mouvements générés ; `lives()` borne leur milieu. Un maillage par bête, articulé dans le vertex shader : attribut `joint` (pivot, membre) et `userData.pose`. Crabes, lapins et râles se chassent ; les lézards (`tiny`) non. Les volées (`Flock`) changent d'arbre quand on approche. Le butin tombe après la chute (`FALL`).
+- **Habitants** (`src/world/people.ts`, à l'essai) : trois adultes façonnés par `tools/personnage.py` à partir des données CC0 de MakeHuman (jamais son code, AGPL) : corps, squelette réduit, vêtements tombés par simulation, cheveux en rubans. Un fichier de 400 à 460 Ko par personne, quatre maillages (`peau`, `tissu`, `cheveux`, `oeil`) sur un même squelette ; `_mask` porte les zones de couleur et l'ombre propre. La peau cachée par les vêtements est retirée du fichier.
+  - Matières calculées ici, créées avant `warmUp()`. Cheveux et yeux sur le calque `DETAIL` : l'occlusion verrait les mèches comme des planches.
+  - `Person.update()` : souffle, appui, clignement, regard (les yeux d'abord, la tête ensuite, dans un angle limité). Pas encore de marche ni de version lointaine allégée.
 - **Essaims** (`src/world/swarms.ts`) : papillons, lucioles, poissons, entièrement dans le vertex shader. Papillons et lucioles suivent le joueur dans un carré qui se referme sur lui-même. 
 - **Temps et météo** (`src/survival/climate.ts`, sans Three.js) : tout découle de `days`, seul nombre sauvegardé. Cycle de 20 min, dont 64 % de jour ; dépressions déterministes, toujours annoncées par les nuages. Froid de la nuit et de la pluie dans `chill` ; un toit (`abri`) protège le joueur et le feu.
 - **Ciel** (`src/world/sky.ts`) : table `HOURS` de teintes par hauteur de soleil, interpolée dans des uniforms. Une seule lumière directionnelle, soleil puis lune ; elle change de direction à `HANDOVER`, où son éclat est nul. L'ambiance est recalculée dans la même texture quand le soleil a bougé de `skyStep`. Three ne rafraîchit un matériau sans nœud que si `environmentIntensity` change : `SkyCycle` la fait varier d'un écart infime, ne pas l'enlever.

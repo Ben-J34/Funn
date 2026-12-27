@@ -4,7 +4,7 @@ import type { Textures } from '../world/textures';
 import type { N } from '../world/tsl';
 
 /** Relief fin déduit d'une hauteur en mètres, sans carte ni coordonnées de texture. */
-const embossed = Fn(([height]: [N]): N => {
+export const embossed = Fn(([height]: [N]): N => {
   const n: N = (normalView as N).normalize(), sx: N = dFdx(positionView), sy: N = dFdy(positionView);
   const a: N = sy.cross(n), b: N = n.cross(sx), area: N = sx.dot(a);
   const slope: N = area.sign().mul(a.mul(dFdx(height)).add(b.mul(dFdy(height))));
