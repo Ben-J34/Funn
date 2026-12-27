@@ -94,15 +94,40 @@ const QUALITIES: Record<QualityName, Quality> = {
   },
 };
 
+const STORAGE_KEY = 'funn.quality';
+
 export const isTouch = matchMedia('(pointer: coarse)').matches;
 
 function isQualityName(v: string | null): v is QualityName {
   return v === 'pc' || v === 'mobile';
 }
 
-/** Priorité : ?q=pc|mobile, puis la détection. */
+/** Priorité : ?q=pc|mobile, puis le choix enregistré, puis la détection. */
 export function pickQuality(): Quality {
   const fromUrl = new URLSearchParams(location.search).get('q');
   if (isQualityName(fromUrl)) return QUALITIES[fromUrl];
+  const saved = readSaved();
+  if (saved) return QUALITIES[saved];
   return QUALITIES[isTouch ? 'mobile' : 'pc'];
+}
+
+function readSaved(): QualityName | null {
+  try {
+    const v = localStorage.getItem(STORAGE_KEY);
+    return isQualityName(v) ? v : null;
+  } catch {
+    return null; // stockage bloqué (navigation privée)
+  }
+}
+
+/** Les ressources GPU sont dimensionnées au démarrage : changer de niveau recharge la page. */
+export function switchQuality(to: QualityName): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, to);
+  } catch {
+    /* l'URL suffit */
+  }
+  const url = new URL(location.href);
+  url.searchParams.set('q', to);
+  location.href = url.href;
 }

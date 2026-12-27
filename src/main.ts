@@ -47,7 +47,7 @@ async function boot(): Promise<void> {
   const { renderer } = view;
   const sound = new Sound();
   const climate = new Climate();
-  const hud = new Hud(view.backend, sound, view.adapt);
+  const hud = new Hud(q, view.backend, sound, view.adapt);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 1200);

@@ -2,13 +2,12 @@ import type { playerController } from 'three-player-controller';
 
 const RADIUS = 56;
 
-/** Commandes tactiles : joystick à gauche (là où le pouce se pose), regard à droite, saut au bouton. */
+/** Commandes tactiles : joystick à gauche (là où le pouce se pose), regard à droite. Le saut reste au clavier. */
 export function bindTouch(body: playerController): void {
   const zone = document.getElementById('stick-zone')!;
   const base = document.getElementById('stick')!;
   const knob = document.getElementById('knob')!;
   const look = document.getElementById('look-zone')!;
-  const jump = document.getElementById('jump')!;
 
   let stickId = -1, ox = 0, oy = 0;
   zone.addEventListener('pointerdown', (e) => {
@@ -60,9 +59,4 @@ export function bindTouch(body: playerController): void {
     if (e.pointerId === lookId) lookId = -1;
   };
   for (const type of ['pointerup', 'pointercancel'] as const) look.addEventListener(type, drop);
-
-  jump.addEventListener('pointerdown', () => body.setInput({ jump: true }));
-  for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
-    jump.addEventListener(type, () => body.setInput({ jump: false }));
-  }
 }

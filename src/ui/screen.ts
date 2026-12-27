@@ -25,7 +25,7 @@ export function bindFullscreen(touch: boolean, hint: (text: string) => void): vo
   const run = () => void toggle().catch((err: unknown) => console.warn('Plein écran refusé', err));
   btn.addEventListener('click', run);
   document.addEventListener('fullscreenchange', () => {
-    btn.textContent = document.fullscreenElement ? 'Quitter le plein écran' : 'Plein écran';
+    btn.textContent = document.fullscreenElement ? 'Réduire' : 'Plein écran';
   });
   // Souris capturée, le bouton est hors d'atteinte : une touche le double.
   addEventListener('keydown', (e) => e.key.toLowerCase() === 'p' && !e.repeat && !e.ctrlKey && !e.metaKey && run());
