@@ -36,7 +36,7 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 4. Tout réglage qui dépend de la machine va dans `src/core/quality.ts`.
 5. `heightAt()` (`src/world/terrain.ts`) est la seule source du relief : maillage, collisions, profondeur de l'eau, placement.
 6. Ne pas ajouter de lumière en cours de partie (recompilation de tous les matériaux) : utiliser la réserve de `Effects.glow()`.
-7. Avant de toucher au rendu, lire `.claude/skills/webgpu-threejs-tsl/`.
+7. Avant de toucher au rendu, lire `.claude/skills/webgpu-threejs-tsl/`. Avant de modeler ou d'animer avec Blender, lire `.claude/skills/blender/`.
 8. Donner un `instanceCount` à toute `InstancedBufferGeometry` dès sa création : il vaut l'infini par défaut, ce que WebGPU refuse et que WebGL2 tolère sans rien dire.
 9. `sort.ts` et `belt.ts` ne nomment pas non plus de matière (testé). Tout ce qui entre au sac en jeu passe par `Game.receive()`.
 10. Une seule île est chargée à la fois. Changer d'île, c'est sauvegarder puis recharger la page (`leaveWith()`), jamais reconstruire le monde en place. `isle` (`src/world/isle.ts`) dit où l'on est ; ce qui n'existe que sur une île se décide à la construction.
