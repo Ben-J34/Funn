@@ -116,10 +116,10 @@ export function foliageMaterial(tex: Textures, tint: N, normal: N): THREE.MeshPh
   const rind: N = gain((texture(tex.photo.ecorce.c, uv()) as N).rgb);
   const green: N = blade.rgb.mul(mix(vec3(0.6, 0.86, 0.42), vec3(1.12, 1.24, 0.56), tint));
   const rust: N = vec3(blade.g).mul(vec3(0.95, 0.62, 0.34));
-  const tone: N = mix(mix(mix(vec3(0.12, 0.1, 0.075), vec3(0.23, 0.21, 0.18), limb.w), vec3(0.2, 0.23, 0.07), step(1.5, limb.w)).mul(rind), mix(green, rust, limb.w), leaf).mul(limb.y).toVar();
+  const tone: N = mix(mix(mix(vec3(0.17, 0.142, 0.108), vec3(0.27, 0.25, 0.215), limb.w), vec3(0.2, 0.23, 0.07), step(1.5, limb.w)).mul(rind), mix(green, rust, limb.w), leaf).mul(limb.y).toVar();
   m.colorNode = vec4(tone, mix(float(1), blade.a, leaf));
   m.normalNode = toView((normal as N).toVertexStage().normalize());
   m.roughness = 0.9;
-  m.emissiveNode = tone.mul(filtered).mul(leaf).add(throughLight(tone.mul(vec3(0.8, 1, 0.28)), limb.y.mul(leaf).mul(0.26)));
+  m.emissiveNode = tone.mul(filtered).mul(leaf.mul(0.45).add(0.55)).add(throughLight(tone.mul(vec3(0.8, 1, 0.28)), limb.y.mul(leaf).mul(0.26)));
   return m;
 }

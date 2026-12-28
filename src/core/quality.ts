@@ -86,7 +86,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     treeDetail: 1,
     pebbles: 2.6,
     grass: 5,
-    shrubs: 0.3,
+    shrubs: 0.2,
     detailRange: 58,
     herbs: 11,
     herbRange: 70,

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, Loop, builtinAOContext, exp, float, getViewPosition, interleavedGradientNoise, lightShadowMatrix, mix, mrt, normalView, pass, rtt, saturation, screenCoordinate, screenSize, screenUV, smoothstep, texture, uniform, vec2, vec3, vec4,
+  Fn, If, Loop, builtinAOContext, exp, float, getViewPosition, interleavedGradientNoise, lightShadowMatrix, mix, mrt, normalView, pass, rtt, saturation, select, screenCoordinate, screenSize, screenUV, smoothstep, texture, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -44,7 +44,7 @@ function airlight({ light, dir, tint, haze }: Shafts, depth: N, camera: THREE.Pe
     const toward: N = ray.dot(dir).max(0);
     // Peu de chose dos au soleil, un voile franc vers lui : c'est là que les troncs découpent des rayons.
     const glow: N = toward.pow(3).mul(0.34).add(toward.pow(14).mul(0.5)).add(0.03);
-    return vec4(tint.mul(glow).mul(exp(long.mul(haze).mul(-2.4)).oneMinus()).mul(mix(float(0.75), lit.div(STEPS), smoothstep(0.15, 0.7, toward))), 1);
+    return vec4(tint.mul(glow).mul(exp(long.mul(haze).mul(-2.4)).oneMinus()).mul(mix(float(0.75), lit.div(STEPS), smoothstep(0.5, 0.92, toward))), 1);
   })() as N;
 }
 
@@ -109,7 +109,9 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
 
         const main = pass(scene, camera);
         // Elle n'assombrit que la lumière indirecte : le soleil direct a déjà ses ombres.
-        main.contextNode = builtinAOContext(shade.getTextureNode().sample(screenUV).r);
+        // Là où rien n'a été relevé (ciel, feuillages devant lui), l'image d'occlusion n'est jamais écrite : il y reste de vieilles taches.
+        const bare: N = (pre.getTextureNode('depth') as N).sample(screenUV).r.greaterThanEqual(0.99999);
+        main.contextNode = builtinAOContext(select(bare, float(1), shade.getTextureNode().sample(screenUV).r) as N);
         const color: N = main.getTextureNode('output'), halo: N = (bloom(color, 0.2, 0.6, 0.95) as N).rgb;
         finish = (rays) => {
           // Netteté : chaque point s'écarte un peu de la moyenne de ses voisins, sans jamais les dépasser de beaucoup.
@@ -129,10 +131,10 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
         dressed = true;
         const air: N = rtt(airlight(self.shafts, depth!, camera));
         air.setResolutionScale(0.5);
-        // Le grain du parcours s'annule sur un carré de trois points : d'où neuf lectures, à un point de l'image réduite d'écart.
+        // Le grain du parcours s'annule sur un carré de quatre points : d'où seize lectures, à un point de l'image réduite d'écart.
         let sum: N = vec3(0);
-        for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) sum = sum.add(air.sample(screenUV.add(vec2(x, y).mul(2).div(screenSize))).rgb);
-        pipeline.outputNode = finish!(sum.div(9));
+        for (const x of [-1.5, -0.5, 0.5, 1.5]) for (const y of [-1.5, -0.5, 0.5, 1.5]) sum = sum.add(air.sample(screenUV.add(vec2(x, y).mul(2).div(screenSize))).rgb);
+        pipeline.outputNode = finish!(sum.div(16));
         pipeline.needsUpdate = true;
       }
       pipeline.render();

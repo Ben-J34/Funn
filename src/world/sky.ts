@@ -219,7 +219,7 @@ export class SkyCycle {
     // Three ne rafraîchit un matériau sans nœud (écorce, animaux) que si cette intensité change :
     // un écart invisible suffit à lui faire relire soleil, brume et ambiance.
     this.tick = (this.tick + 1) % 1000;
-    this.scene.environmentIntensity = AMBIENT * (1 + this.flash * (sun[1] < 0 ? 9 : 1.2)) + this.tick * 1e-7;
+    this.scene.environmentIntensity = AMBIENT * (1 + 1.1 * grey) * (1 + this.flash * (sun[1] < 0 ? 9 : 1.2)) + this.tick * 1e-7;
     if (this.flash > 0.01) {
       const add = this.flash * 0.22;
       hazeBase.value.addScalar(add);

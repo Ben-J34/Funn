@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Fn, attribute, cos, cross, float, fract, mix, normalLocal, positionGeometry, sin, smoothstep, vec3 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import { fbm, rng, smoothstep as ease } from '../core/noise';
@@ -6,7 +7,7 @@ import { DETAIL } from '../core/renderer';
 import { KIND, unpackSpot, walker, type Crop } from './crop';
 import { Sculpt, foliageMaterial } from './foliage';
 import { herbCrop, litterCrop } from './herbs';
-import { throughLight, toView, windSway } from './materials';
+import { filtered, throughLight, toView, windSway } from './materials';
 import { isle } from './isle';
 import { hiddenByRelief } from './sight';
 import { WORLD_SIZE, beachMask, heightAt, jungle, meadow } from './terrain';
@@ -84,7 +85,10 @@ function tileIndex(n: number, stride: number): THREE.BufferAttribute {
 }
 
 /** Objet du décor qui change de finesse avec la distance. */
-interface Staged { mesh: THREE.Mesh; levels: THREE.BufferGeometry[]; x: number; z: number; radius: number; range: number; level: number; /** Altitude du point le plus haut. */ top: number }
+interface Staged { mesh: THREE.Mesh; levels: THREE.BufferGeometry[]; x: number; z: number; radius: number; range: number; level: number; /** Altitude du point le plus haut. */ top: number; bundle?: Bundle }
+/** Rochers d'un même secteur : de loin, un seul maillage les remplace tous. */
+interface Bundle { mesh: THREE.Mesh; x: number; z: number; radius: number; top: number; far: boolean }
+const SECTOR = 48;
 
 function tiles(full: THREE.Mesh, segments: number, material: THREE.Material, range: number): Staged[] {
   const n = segments / TILES, side = n + 1, size = WORLD_SIZE / TILES;
@@ -174,7 +178,7 @@ function shrubCrop(q: Quality, ground: Ground): Crop {
   const spun = (v: N, turn: N): N => vec3(v.x.mul(cos(turn)).add(v.z.mul(sin(turn))), v.y, v.z.mul(cos(turn)).sub(v.x.mul(sin(turn))));
   const turnOf: N = fract(spot.x.mul(12.9).add(spot.z.mul(78.2))).mul(6.283);
   material.normalNode = toView((spun(attribute('normal', 'vec3'), turnOf).add(vec3(0, 0.35, 0)) as N).toVertexStage().normalize());
-  material.emissiveNode = throughLight(tone, leaf.x).mul(0.6);
+  material.emissiveNode = throughLight(tone, leaf.x).mul(0.6).add(tone.mul(filtered));
   material.positionNode = Fn(() => {
     const { at, size, turn, thin } = unpackSpot(range);
     const local: N = spun(positionGeometry, turn).mul(vec3(thin.mul(0.25).add(0.75), 1, thin.mul(0.25).add(0.75))).mul(size).toVar();
@@ -262,7 +266,7 @@ function grassCrop(q: Quality, ground: Ground): Crop {
   material.colorNode = tone;
   // Normale du sol, à peine tournée par brin : les deux faces prennent la même lumière, sans scintiller.
   material.normalNode = toView(vec3(spine.x.mul(4), 1, spine.y.mul(4)).normalize());
-  material.emissiveNode = throughLight(tone, tip);
+  material.emissiveNode = throughLight(tone, tip).add(tone.mul(filtered).mul(0.8));
   material.positionNode = Fn(() => {
     const { at, size, turn, thin } = unpackSpot(q.bladeRange);
     const g: N = positionGeometry;
@@ -317,6 +321,10 @@ export class Zones {
   private readonly last = new THREE.Vector3(1e9, 0, 0);
   private bare: readonly Bare[] = [];
 
+  private readonly bundles: Bundle[] = [];
+  /** Distance où un secteur de rochers ne forme plus qu'un maillage. */
+  private away = Infinity;
+
   constructor(q: Quality, private readonly ground: Ground, full: THREE.Mesh, soil: THREE.Material, pebble: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardNodeMaterial }, tex: Textures) {
     this.staged = tiles(full, ground.segments, soil, q.lodRange);
     for (const s of this.staged) this.group.add(s.mesh);
@@ -338,6 +346,29 @@ export class Zones {
     this.group.add(mesh);
   }
 
+  /** Rochers : chacun change de finesse ; au loin, ceux d'un secteur se dessinent d'un seul appel. */
+  addBoulders(boulders: readonly { mesh: THREE.Mesh; levels: THREE.BufferGeometry[]; size: number }[], lodRange: number): void {
+    const sectors = new Map<string, Staged[]>();
+    for (const { mesh, levels, size } of boulders) {
+      this.addStaged(mesh, levels, size, lodRange * Math.min(1.4, 0.35 + size / 3));
+      const key = `${Math.floor(mesh.position.x / SECTOR)},${Math.floor(mesh.position.z / SECTOR)}`, s = this.staged[this.staged.length - 1];
+      sectors.set(key, [...(sectors.get(key) ?? []), s]);
+    }
+    this.away = lodRange * 1.9;
+    for (const list of sectors.values()) {
+      if (list.length < 2) continue;
+      const geometry = mergeGeometries(list.map((s) => s.levels[s.levels.length - 1].clone().applyMatrix4(s.mesh.matrixWorld)));
+      geometry.computeBoundingSphere();
+      const { center, radius } = geometry.boundingSphere!, mesh = new THREE.Mesh(geometry, list[0].mesh.material);
+      mesh.receiveShadow = true;
+      mesh.visible = false;
+      const bundle = { mesh, x: center.x, z: center.z, radius, top: Math.max(...list.map((s) => s.top)), far: false };
+      for (const s of list) s.bundle = bundle;
+      this.bundles.push(bundle);
+      this.group.add(mesh);
+    }
+  }
+
   /** Derrière une colline ? Jamais pour ce qui est assez proche pour porter une ombre visible. */
   private hidden(eye: THREE.Vector3, x: number, z: number, top: number, radius: number, near: number): boolean {
     return Math.hypot(x - eye.x, z - eye.z) > near + radius && hiddenByRelief((a, b) => this.ground.at(a, b), eye, x, z, top, radius);
@@ -349,9 +380,19 @@ export class Zones {
     const moved = Math.hypot(eye.x - this.last.x, eye.z - this.last.z) + Math.abs(eye.y - this.last.y) > 1;
     if (moved) {
       this.last.copy(eye);
+      for (const b of this.bundles) {
+        b.far = Math.hypot(b.x - eye.x, b.z - eye.z) - b.radius > this.away;
+        b.mesh.visible = b.far && !this.hidden(eye, b.x, b.z, b.top, b.radius, 40);
+      }
       for (const s of this.staged) {
+        if (s.bundle?.far) {
+          s.mesh.visible = false;
+          continue;
+        }
         this.stage(s, eye);
         s.mesh.visible = !this.hidden(eye, s.x, s.z, s.top, s.radius, 40);
+        // L'ombre d'un bloc lointain se perd dans celle de la colline ; les tuiles, elles, la portent toujours.
+        if (s.levels[0].index !== null && s.radius < 8) s.mesh.castShadow = Math.hypot(s.x - eye.x, s.z - eye.z) < 26 + s.radius * 5;
       }
     }
     let waiting: Patch[] | null = null;
@@ -363,7 +404,7 @@ export class Zones {
       }
       if (!p.mesh || !moved) continue;
       p.mesh.visible = d < p.crop.range && !this.hidden(eye, p.x, p.z, p.top, CELL * 0.71, 18);
-      p.mesh.castShadow = p.crop.shadow && d < 20;
+      p.mesh.castShadow = p.crop.shadow && d < 14;
       // Même courbe que le shader : les touffes effacées ne coûtent plus rien.
       const share = 1 - ease(0.16, 1, d / p.crop.range);
       (p.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.ceil(p.total * Math.min(1, share + 0.03));

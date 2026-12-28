@@ -3,7 +3,7 @@ import { Fn, attribute, cos, float, floor, fract, mix, mod, positionGeometry, sa
 import type { Quality } from '../core/quality';
 import { fbm, rng } from '../core/noise';
 import { KIND, unpackSpot, walker, type Crop } from './crop';
-import { throughLight, toView, windSway } from './materials';
+import { filtered, throughLight, toView, windSway } from './materials';
 import { WORLD_SIZE, beachMask, jungle, meadow } from './terrain';
 import type { Textures } from './textures';
 import type { N } from './tsl';
@@ -47,7 +47,8 @@ export function herbCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   material.colorNode = vec4(tone, shot.a);
   // La lumière du sol, à peine tournée par carte : les deux faces sont éclairées pareil, sans scintiller.
   material.normalNode = toView((spun(vec3((positionGeometry as N).x, 1.1, (positionGeometry as N).z), turn) as N).toVertexStage().normalize());
-  material.emissiveNode = throughLight(tone, at.y.mul(0.9));
+  // Entre les tiges, la lumière rebondit : l'ombre d'une prairie reste verte.
+  material.emissiveNode = throughLight(tone, at.y.mul(0.9)).add(tone.mul(filtered).mul(0.8));
   material.positionNode = Fn(() => {
     // Les hautes tiges sont élancées, le gazon s'étale.
     const slim: N = select(kind.lessThan(0.5), float(1.25), select(kind.lessThan(3.5), float(0.85), float(1))), g: N = positionGeometry;

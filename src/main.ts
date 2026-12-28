@@ -115,7 +115,7 @@ async function boot(): Promise<void> {
   const ground = new Ground(await forge.ground, segments);
   const soil = groundMesh(ground);
   const zones = new Zones(q, ground, soil, terrainMaterial(tex), { geometry: rockGeometry(5, 1), material: rockMaterial(tex) }, tex);
-  for (const b of rocks.boulders) zones.addStaged(b.mesh, b.levels, b.size, q.lodRange * Math.min(1.4, 0.35 + b.size / 3));
+  zones.addBoulders(rocks.boulders, q.lodRange);
   scene.add(zones.group);
   await step(first ? 'Les pins poussent' : 'La jungle se referme', 0.55);
   const trees = wood ? createTrees(q, tex, await wood) : null;
