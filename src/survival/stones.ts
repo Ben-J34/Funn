@@ -61,13 +61,13 @@ const WORDS: Record<Property, [low: string, mid: string, high: string]> = {
   instabilite: ['de calme', 'qui frémit un peu', 'qui ne tient pas en place'],
 };
 const NAMES: Record<Property, [more: string, less: string]> = {
-  durete: ['pas assez dur', 'trop dur'], inflammabilite: ['ne brûle pas assez', 'brûle trop bien'], souplesse: ['pas assez souple', 'trop souple'], vivant: ['pas assez vivant', 'trop vivant'], instabilite: ['trop calme', 'trop instable'],
+  durete: ['ce n’est pas assez dur', 'c’est trop dur'], inflammabilite: ['cela ne brûle pas assez', 'cela brûle trop bien'], souplesse: ['ce n’est pas assez souple', 'c’est trop souple'], vivant: ['ce n’est pas assez vivant', 'c’est trop vivant'], instabilite: ['c’est trop calme', 'c’est trop instable'],
 };
 const level = (v: number) => (v < 0.25 ? 0 : v < 0.6 ? 1 : 2);
 
 /** Ce que l'on sent, la paume sur la pierre. */
 export function murmur(c: Call): string {
-  const said = c.wants.map(({ prop, value }) => WORDS[prop][level(value)]);
+  const said = c.wants.map(({ prop, value }) => WORDS[prop][level(value)]).sort((a, b) => +b.startsWith('d') - +a.startsWith('d'));
   return `quelque chose ${said.length > 1 ? `${said.slice(0, -1).join(', ')} et ${said.at(-1)}` : said[0]}`;
 }
 
@@ -140,9 +140,11 @@ export class Circle {
 
   /** Ce que l'île fait naître d'elle-même : la même matière, un peu autre à chaque âge. */
   strain(m: Matter): Matter {
-    const { age, gifts } = this.w, rand = rng(5501 + age * 37);
+    const { age } = this.w;
     if (!age) return m;
-    return variety(m, Object.fromEntries(PROPERTIES.map((k) => [k, m.props[k] + (rand() - 0.5) * 0.3 + 0.18 * boon(gifts[k]) * (k === 'instabilite' ? 0.5 : 1)])) as Properties);
+    // Chaque matière dérive à sa façon. Une pierre ne prend pas vie, et ce qui ne brûle pas ne s'enflamme pas.
+    const rand = rng([...m.key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 5501 + age * 37)), room = (k: Property) => (k === 'vivant' || k === 'inflammabilite' ? Math.min(1, m.props[k] * 4) : 1);
+    return variety(m, Object.fromEntries(PROPERTIES.map((k) => [k, m.props[k] + ((rand() - 0.5) * 0.36 + 0.12 * this.force(k)) * room(k) * (k === 'instabilite' ? 0.6 : 1)])) as Properties);
   }
 }
 

@@ -43,6 +43,8 @@ import { createRocks, rockGeometry } from './world/rocks';
 import { createDebris, createWreck } from './world/wreck';
 import { forgeTextures, rootShade } from './world/textures';
 import { sprig } from './world/plot';
+import { Awakening } from './world/awakening';
+import { Circle } from './survival/stones';
 import { Ground, Zones, groundMesh } from './world/zones';
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -172,10 +174,12 @@ async function boot(): Promise<void> {
     return guests;
   }, load()?.lands.grande?.village, load()?.days ?? climate.days);
   scene.add(raft.group, animals.group, swarms.group, camp.group, tackle.group);
+  const awakening = first ? null : new Awakening(new Circle(load()?.lands.grande?.waking, load()?.days ?? climate.days), items, q);
+  if (awakening) scene.add(awakening.group);
   const thumbs = new Thumbs(renderer, items, view.backend === 'WebGL2');
   const hand = new Hand(tex, models, isTouch);
   hand.aspect = camera.aspect;
-  const game = new Game({ folk, settlers, thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
+  const game = new Game({ folk, settlers, awakening, thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
 
   bindFullscreen(isTouch, (text) => game.toast(text));
   onResize(() => {
@@ -236,7 +240,7 @@ async function boot(): Promise<void> {
     hud.tick();
   });
 
-  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, people, folk, settlers, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
+  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, awakening, people, folk, settlers, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
 
   start.disabled = false;
   start.style.removeProperty('--p');

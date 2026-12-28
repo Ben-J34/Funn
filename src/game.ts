@@ -12,7 +12,12 @@ import type { Ground, Sound } from './audio/sound';
 import { REFUSALS, eatenOnTheWay, epilogue, obstacle, passage, rations, tooHeavy, weigh } from './survival/voyage';
 import { SAVE_KEY, STATE_KEY, crossTo, leaveWith, load, read, write, type Save } from './survival/save';
 import type { Climate } from './survival/climate';
-import { PLOT, sprouts, yieldOf } from './survival/garden';
+import { DRIFT, PLOT, mingle, reap, sprouts, type Crop } from './survival/garden';
+import { chronicle, murmur, hear } from './survival/stones';
+import { isVariety } from './craft/breed';
+import type { Property } from './craft/matter';
+import type { Awakening } from './world/awakening';
+import { ageHue } from './world/awake';
 import { Line, abundance, speciesAt } from './survival/fishing';
 import { Vitals } from './survival/vitals';
 import { Gait } from './player/gait';
@@ -99,7 +104,18 @@ interface World {
   folk: Folk | null;
   /** Ceux qui s'installent autour de ton grenier. */
   settlers: Settlers | null;
+  /** Le cercle de pierres et ce que l'île devient. */
+  awakening: Awakening | null;
 }
+
+/** Ce que l'on remarque quand l'île reçoit un don : la première fois, puis les suivantes. */
+const CHANGES: Record<Property, [string, string]> = {
+  durete: ['Un grondement, très bas. Dans la falaise, des veines se dessinent ; tes coups porteront mieux.', 'Le roc craque et s’éclaire un peu plus. L’île se fait de pierre.'],
+  inflammabilite: ['Le sol tiédit sous toi. Au loin, la montagne éteinte fume.', 'La montagne rougeoie de plus belle. Les nuits seront moins froides, et les feux plus longs.'],
+  souplesse: ['Le bruit des vagues change. Cette nuit, regarde la mer.', 'L’eau s’éclaire un peu plus. Le poisson suit.'],
+  vivant: ['Entre les pierres, des tiges lèvent à vue d’œil. Ce que tu sèmes ira plus vite.', 'La floraison gagne du terrain vers la plaine.'],
+  instabilite: ['Tes cheveux se dressent. Cette nuit, regarde le ciel.', 'L’air crépite. Ce qui se croise donnera plus de surprises.'],
+};
 
 /** Objet lancé, en vol. */
 interface Throw { matter: Matter; object: THREE.Object3D; velocity: THREE.Vector3; damage: number; /** Déjà frappé quelqu'un ou une bête. */ spent: boolean; /** Temps passé presque immobile, et en tout. */ rest: number; age: number }
@@ -221,6 +237,7 @@ export class Game {
       holding: () => this.held?.key ?? null,
       stow: (matter, n, into) => this.stow(matter, n, into),
       close: () => this.toggleBench(false),
+      chronicle: () => (this.known.has('pierres') && this.world.awakening ? chronicle(this.world.awakening.circle, this.climate.days) : null),
     });
     this.syncBag();
     this.hold(this.bag.list().find((x) => x.matter.key === this.recall)?.matter ?? null);
@@ -414,6 +431,7 @@ export class Game {
     this.animals.update(dt, now, this.eye, this.player.running, !this.climate.night && this.climate.rain < 0.3);
     const visitor = { eye: this.eye, forward: this.forward, running: this.player.running, night: this.climate.night };
     this.world.folk?.update(dt, visitor);
+    this.world.awakening?.update(dt, this.climate.days, this.eye, this.held);
     if (this.started) this.world.settlers?.update(dt, { ...visitor, night: this.sky.night || visitor.night }, this.climate.days, this.world.folk?.meeting.stage === 'amitie');
     this.items.update(dt, this.eye, this.target, now, sea);
     this.effects.update(dt, now, this.eye, 1 + this.climate.clouds, (x, z) => this.wear(x, z));
@@ -471,6 +489,11 @@ export class Game {
     this.sky = { night: dusk, clouds };
   }
 
+  /** Force d'un don de l'île, de 0 à 1 ; nulle là où rien ne s'éveille. */
+  private gift(k: Property): number {
+    return this.world.awakening?.circle.force(k) ?? 0;
+  }
+
   /** Règle le paysage sonore d'après le lieu, et fait entendre les pas. */
   private listen(): void {
     const p = this.player.position, { climate, sound } = this;
@@ -499,7 +522,7 @@ export class Game {
     const { depth } = this.player;
     const v = this.vitals;
     const torch = this.held?.plan === 'torche';
-    const exposure = this.climate.chill * (this.shelter?.exposure ?? 1) * (this.owns('manteau') ? 0.45 : 1) * (torch ? 0.5 : 1);
+    const exposure = this.climate.chill * (1 - 0.35 * this.gift('inflammabilite')) * (this.shelter?.exposure ?? 1) * (this.owns('manteau') ? 0.45 : 1) * (torch ? 0.5 : 1);
     const fainted = v.update(dt, { depth, exposure, nearFire: !!this.effects.fireNear(p, FIRE_REACH) });
     if (torch && (this.torchLeft -= dt * (this.sheltered ? 1 : 1 + 2 * this.climate.rain)) <= 0) {
       this.torchLeft = TORCH_SECONDS;
@@ -601,7 +624,7 @@ export class Game {
   private castLine(x: number, z: number): void {
     const pool = this.pool, c = this.climate;
     if (Math.hypot(pool.x - x, pool.z - z) > 12) Object.assign(pool, { x, z, tired: 0 });
-    this.line = new Line(abundance({ depth: -heightAt(x, z), sun: c.sun[1], rain: c.rain, tired: pool.tired }));
+    this.line = new Line(abundance({ depth: -heightAt(x, z), sun: c.sun[1], rain: c.rain, tired: pool.tired }) * (1 + 0.7 * this.gift('souplesse')));
     this.tackle.cast(x, z);
     this.sound.play('lancer');
   }
@@ -657,13 +680,14 @@ export class Game {
   }
 
   private harvest(plot: Structure): void {
-    const { matter } = plot.crop!, n = yieldOf(matter);
+    const picked = reap(plot.crop!);
     this.camp.sow(plot, undefined);
     this.sound.play('croissance');
     if (!this.hand.busy) this.hand.play('prendre');
-    this.receive(matter, n);
-    this.announce(`+ ${n} ${matter.name}`);
+    for (const [m, n] of picked) this.receive(m, n);
+    this.announce(picked.map(([m, n]) => `+ ${n} ${m.name}`).join('   '));
     this.discover('recolte');
+    if (picked.some(([m]) => isVariety(m))) this.discover('variete');
     this.saveState();
   }
 
@@ -728,7 +752,9 @@ export class Game {
     if (sprouts(m)) return { label: `Semer : ${m.name}`, motion: 'poser', run: () => {
       if (!this.spend(m)) return;
       this.sound.play('creuser');
-      this.camp.sow(plot, { matter: m, since: this.climate.days, water: [] });
+      const crop: Crop = { matter: m, since: this.climate.days, water: [] };
+      for (const s of this.camp.built) if (s !== plot && s.crop && Math.hypot(s.x - plot.x, s.z - plot.z) < DRIFT) mingle(crop, s.crop);
+      this.camp.sow(plot, crop);
       this.toast(this.camp.moist(plot, days) ? 'La terre se referme dessus. Elle a bu, cela ira vite.' : 'La terre se referme dessus. Elle est claire, et elle a soif.');
       this.discover('parcelle');
       this.saveState();
@@ -816,10 +842,12 @@ export class Game {
     this.sound.play('prendre');
     this.receive(m);
     this.announce(`+ ${m.name} (${this.bag.count(m.key)})`);
+    if (isVariety(m) && this.known.has('age')) this.discover('sauvage');
   }
 
   /** Tout ce qui entre au sac passe par ici : un outil neuf va droit à la ceinture. */
   private receive(m: Matter, n = 1): void {
+    this.world.awakening?.circle.note(m);
     if (!this.bag.count(m.key)) this.bench.mark(m);
     if (isTool(m)) this.belt.place(m.key, (k) => this.isToolKey(k));
     else if (m.plan) this.belt.offer(m.key);
@@ -941,7 +969,7 @@ export class Game {
 
   /** Le geste découle des aptitudes de l'objet et de ce qui est devant le joueur. */
   private findGesture(): Gesture | null {
-    return this.folkGesture() ?? this.ownGesture() ?? (this.held ? null : this.undoGesture(false)) ?? this.suggest() ?? this.undoGesture();
+    return this.folkGesture() ?? this.stoneGesture() ?? this.ownGesture() ?? (this.held ? null : this.undoGesture(false)) ?? this.suggest() ?? this.undoGesture();
   }
 
   /** Avec ceux qui vivent ici : laisser une offrande, saluer, ou tendre ce qu'on tient. */
@@ -975,6 +1003,47 @@ export class Game {
         this.gain(r.back!);
         this.discover('echange');
         this.saveState();
+      });
+    } };
+  }
+
+  /** Au cercle : écouter une pierre, mains vides, ou lui tendre ce qu'on tient. */
+  private stoneGesture(): Gesture | null {
+    const a = this.world.awakening, stone = a && !this.player.aboard ? a.facing(this.eye, this.forward) : -1;
+    if (!a || stone < 0) return null;
+    const { circle } = a, m = this.held, { days } = this.climate, call = circle.calls(days).find((c) => c.stone === stone);
+    if (!m) return { label: 'Poser la paume', motion: 'poser', run: () => {
+      this.sound.play('pierre');
+      this.toast(call?.lit ? 'Elle est tiède, et ne bat plus : elle a eu ce qu’elle attendait.'
+        : call ? `Sous ta paume, la pierre bat. Elle attend ${murmur(call)}.`
+        : circle.rests(days) ? 'Froide. Tout le cercle reprend souffle.' : 'Froide. Celle-ci n’appelle pas, mais d’autres luisent.');
+    } };
+    if (!call || call.lit) return null;
+    return { label: `Tendre à la pierre : ${m.name}`, motion: 'poser', run: () => {
+      const { wrong } = hear(m, call, circle.age);
+      if (wrong.length) {
+        this.sound.play('pierre');
+        const [first, next] = wrong;
+        return this.toast(next ? `La pierre reste froide : ${first}, et ${next}.` : `La pierre tiédit, puis renonce. Presque : ${first}.`);
+      }
+      const tone = ageHue(circle.age).getHex();
+      if (!this.spend(m)) return;
+      const got = circle.offer(m, stone, days);
+      if (!got) return this.receive(m);
+      const heart = a.heart(stone), spot = new THREE.Object3D();
+      spot.position.copy(heart).y -= 0.5;
+      this.sound.play('resonance');
+      this.effects.glow(spot, tone, 16, got.closes ? 14 : 7, 0.12);
+      this.effects.particles.burst('etincelle', heart, 14);
+      // Autour du cercle, les choses oublient leur poids un moment.
+      for (const p of this.items.pickups) if (p.home.distanceTo(heart) < 16) p.lift = got.closes ? 14 : 6;
+      this.saveState();
+      this.toast(CHANGES[got.gift][got.first ? 0 : 1]);
+      this.later(6, () => this.discover('eveil'));
+      if (got.closes) this.later(7, () => {
+        this.sound.play('levitation');
+        if (this.known.has('age')) this.toast('Le cercle se tait. Autour de toi, l’île change encore de couleur.');
+        this.discover('age');
       });
     } };
   }
@@ -1336,7 +1405,7 @@ export class Game {
     this.world.forest.shake(tree);
     const cut = new THREE.Vector3(t.x, this.eye.y - 0.35, t.z), toward = this.eye.clone().sub(cut).setY(0).normalize();
     this.effects.particles.burst('copeau', cut.addScaledVector(toward, 0.28), 11, toward);
-    w.done += bite * 0.6;
+    w.done += bite * 0.6 * (1 + 0.6 * this.gift('durete'));
     // Un tranchant de métal détache deux branches d'un coup.
     const many = Math.min(w.left, w.done < 1 ? 0 : w.done < 2 ? 1 : 2);
     if (many) w.done = 0;
@@ -1382,7 +1451,7 @@ export class Game {
     const p = this.items.drop(m, x, z);
     this.items.collect(p);
     this.effects.particles.burst('etincelle', p.home.clone().setY(p.home.y + 0.25), 16);
-    this.effects.ignite(p.object, burnTime(m) * this.shielded(x, z), four ? 0.34 : 0.55 + 0.3 * m.props.inflammabilite);
+    this.effects.ignite(p.object, burnTime(m) * (1 + this.gift('inflammabilite')) * this.shielded(x, z), four ? 0.34 : 0.55 + 0.3 * m.props.inflammabilite);
     // Dans le four, seules les bûches du feu se voient.
     if (four) p.object.visible = false;
     this.discover('feu');
@@ -1429,7 +1498,7 @@ export class Game {
       lands: {
         ...this.lands,
         [isle.id]: {
-          ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), ...(this.world.settlers?.rules.folk.length && { village: this.world.settlers.rules.toJSON() }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
+          ...(this.world.awakening && { waking: this.world.awakening.circle.toJSON() }), ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), ...(this.world.settlers?.rules.folk.length && { village: this.world.settlers.rules.toJSON() }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
           left: this.items.pickups.filter((p) => !p.natural).slice(-MAX_LEFT).map(({ matter, home }) => [matter, +home.x.toFixed(2), +home.z.toFixed(2)] as [Matter, number, number]),
         },
       },

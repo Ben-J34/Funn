@@ -12,6 +12,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 - **On se comprend par les mains.** Les habitants ne parlent pas : ils miment un manque, on y répond. La confiance se gagne en silence et se perd d'un geste ; jamais de marchand, de monnaie ni de quête écrite.
 - **L'île se quitte.** Un but, jamais annoncé : l'épave donne le cap, la barre ne laisse passer qu'un radeau prêt.
 - **La première île apprend, la seconde ouvre.** Trois jours de mer mènent à une île plus vaste (lagon, mangrove, rivière, plaine, volcan éteint, pierres gravées) où d'autres vivent. On n'emporte que ce que le radeau porte ; le reste attend, et l'on peut toujours revenir.
+- **Rien ne s'achève.** Pas de dernière quête ni de générique : la seconde île change d'âge en âge selon ce qu'on lui offre, et invente toujours de nouvelles matières. Ne jamais écrire de fin.
 - **Le feu transforme, la terre rend.** Une chaleur enfermée change la matière : la terre durcit, la pierre verte pleure du métal, le métal prend la forme du moule. Ce qui vit encore se sème.
 - **Survie douce.** Froid et faim poussent à agir ; s'effondrer fait perdre du temps, jamais le sac ni les découvertes.
 - **Tout se réutilise.** Un objet assemblé est une matière comme une autre.
@@ -21,7 +22,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, four, cultures, sac, démarche, prise de la main, ouvrages solides, étoffes, jungle, élagage, départ, sauvegarde, grande île, marche et rencontre des habitants, village
+npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, four, cultures, sac, démarche, prise de la main, ouvrages solides, étoffes, jungle, élagage, départ, sauvegarde, grande île, marche et rencontre des habitants, village, pierres, croisements
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
@@ -39,7 +40,7 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 6. Ne pas ajouter de lumière en cours de partie (recompilation de tous les matériaux) : utiliser la réserve de `Effects.glow()`.
 7. Avant de toucher au rendu, lire `.claude/skills/webgpu-threejs-tsl/`. Avant de modeler ou d'animer avec Blender, lire `.claude/skills/blender/`.
 8. Donner un `instanceCount` à toute `InstancedBufferGeometry` dès sa création : il vaut l'infini par défaut, ce que WebGPU refuse et que WebGL2 tolère sans rien dire.
-9. `sort.ts`, `belt.ts` et `kiln.ts` ne nomment pas non plus de matière (testé). Tout ce qui entre au sac en jeu passe par `Game.receive()`.
+9. `sort.ts`, `belt.ts`, `kiln.ts` et `breed.ts` ne nomment pas non plus de matière (testé). Tout ce qui entre au sac en jeu passe par `Game.receive()`.
 10. Une seule île est chargée à la fois. Changer d'île, c'est sauvegarder puis recharger la page (`leaveWith()`), jamais reconstruire le monde en place. `isle` (`src/world/isle.ts`) dit où l'on est ; ce qui n'existe que sur une île se décide à la construction.
 11. Tout changement du format de sauvegarde passe par `parse()` (`src/survival/save.ts`), qui doit encore relire les parties plus anciennes (testé).
 
@@ -124,6 +125,16 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
   - Grenier et établi sont des coffres (`Structure.stash`) dont les premières réserves se voient ; `stores()` dit ce que le grenier accepte. `SHELVES` (`ui/bench.ts`) leur donne leurs mots.
   - Ponton : `Camp.deckAt()` donne sa hauteur, rampe comprise, relayée à `Items.groundAt()`, `Person.floor` et `Player.planks`. C'est le seul maillage ajouté au contrôleur en cours de partie (`Player.setDecks()`).
   - Les ouvrages se bâtissent partout ; on ne vient s'installer que sur la grande île. Sauvé dans `lands.grande.village`.
+- **Cercle de pierres** : règles dans `src/survival/stones.ts` (sans Three.js), mise en scène dans `src/world/awakening.ts`. C'est le moteur de l'évolution sans fin.
+  - `callsOf(âge)` : trois pierres appellent chacune une qualité (une ou deux propriétés, trois plus tard), tirée d'un vrai mélange : une réponse existe toujours (testé sur douze âges). `leeway()` resserre l'écart admis. Un appel sans réponse change au bout de deux jours.
+  - Paume sur la pierre : `murmur()` dit ce qu'elle attend. Objet en main : sa gravure rougeoie selon l'accord (`hear()`), et un refus dit ce qui cloche, sans rien prendre.
+  - Chaque offrande est un don, la propriété la plus saillante de l'objet (`salient()`). `force()` va de 0 à 1 et décroît d'un cinquième à chaque âge (`FADE`) : l'île penche, elle ne se remplit jamais.
+  - Effets : dureté, filons et coups plus forts ; feu, volcan qui fume, nuits moins froides ; souplesse, mer qui luit, pêche ; vivant, floraison, pousse et repousse ; instabilité, aurore, croisements plus surprenants.
+  - `awake.ts` : uniforms lus par le ciel, la mer, le sol et les pierres (`force`, `hue`, `seatState`) ; il n'importe aucun autre module du monde, pour éviter les cycles. `ageHue()` donne une teinte par âge, sans rose ni rouge. Tout est dans les shaders dès le départ : aucun matériau ni lumière en cours de partie.
+  - `bloom.ts` : fleurs instanciées, placées une fois ; chacune s'ouvre quand le vivant dépasse son seuil, du cercle vers la plage.
+  - Sauvé dans `lands.grande.waking`. Rien de tout cela n'existe sur la première île.
+- **Variétés** (`src/craft/breed.ts`, sans nom de matière) : une matière aux propriétés déplacées, clé `racine~…`, nom accordé d'après ce qui la distingue. `cross()` croise deux semis voisins (`mingle()`, à moins de `DRIFT` mètres), `reap()` rend moitié plante, moitié enfant ; `Circle.strain()` fait dériver une matière sauvage sur trois à chaque âge (`Items.wild`, hors de vue). Même union, même enfant.
+  - Leur teinte vient de `kinOf()`, lue objet par objet (`onObjectUpdate`) sur les matériaux partagés : aucun matériau de plus.
 - **Essaims** (`src/world/swarms.ts`) : papillons, lucioles, poissons, entièrement dans le vertex shader. Papillons et lucioles suivent le joueur dans un carré qui se referme sur lui-même. 
 - **Temps et météo** (`src/survival/climate.ts`, sans Three.js) : tout découle de `days`, seul nombre sauvegardé. Cycle de 20 min, dont 64 % de jour ; dépressions déterministes, toujours annoncées par les nuages. Froid de la nuit et de la pluie dans `chill` ; un toit (`abri`) protège le joueur et le feu.
 - **Ciel** (`src/world/sky.ts`) : table `HOURS` de teintes par hauteur de soleil, interpolée dans des uniforms. Une seule lumière directionnelle, soleil puis lune ; elle change de direction à `HANDOVER`, où son éclat est nul. L'ambiance est recalculée dans la même texture quand le soleil a bougé de `skyStep`. Three ne rafraîchit un matériau sans nœud que si `environmentIntensity` change : `SkyCycle` la fait varier d'un écart infime, ne pas l'enlever.
@@ -140,4 +151,4 @@ WebGPU exige HTTPS ou `localhost` : par l'adresse IP du réseau local, un télé
 
 ## Suite envisagée
 
-La grande île : le mystère des pierres et une vraie fin. Aussi : usure des outils, écume persistante.
+Toujours sans fin : saisons, habitants qui changent avec les âges, bêtes qui varient elles aussi. Aussi : usure des outils, écume persistante.

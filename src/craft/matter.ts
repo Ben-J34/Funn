@@ -52,18 +52,18 @@ export const BASES: Record<BaseId, Matter> = {
   pierre: base('pierre', 'Pierre', 1.2, {
     durete: 0.92, inflammabilite: 0, souplesse: 0.03, vivant: 0, instabilite: 0.06,
   }),
-  bois: base('bois', 'Bois', 0.6, {
+  bois: { ...base('bois', 'Bois', 0.6, {
     durete: 0.52, inflammabilite: 0.75, souplesse: 0.25, vivant: 0.25, instabilite: 0.04,
-  }),
+  }), masculine: true },
   liane: base('liane', 'Liane', 0.25, {
     durete: 0.12, inflammabilite: 0.4, souplesse: 0.94, vivant: 0.62, instabilite: 0.08,
   }),
   algue: base('algue', 'Algue étrange', 0.2, {
     durete: 0.04, inflammabilite: 0.15, souplesse: 0.7, vivant: 0.9, instabilite: 0.88,
   }),
-  silex: base('silex', 'Silex', 0.5, {
+  silex: { ...base('silex', 'Silex', 0.5, {
     durete: 0.97, inflammabilite: 0, souplesse: 0, vivant: 0, instabilite: 0.1,
-  }),
+  }), masculine: true },
   fougere: base('fougere', 'Fougère sèche', 0.15, {
     durete: 0.08, inflammabilite: 0.7, souplesse: 0.74, vivant: 0.24, instabilite: 0.03,
   }),
@@ -83,9 +83,9 @@ export const BASES: Record<BaseId, Matter> = {
   peau: base('peau', 'Peau', 0.3, {
     durete: 0.16, inflammabilite: 0.2, souplesse: 0.84, vivant: 0.1, instabilite: 0.03,
   }),
-  os: base('os', 'Os', 0.3, {
+  os: { ...base('os', 'Os', 0.3, {
     durete: 0.62, inflammabilite: 0.06, souplesse: 0.08, vivant: 0.08, instabilite: 0.05,
-  }),
+  }), masculine: true },
   // La pêche. Le second ne monte que la nuit, au large.
   poisson: { ...base('poisson', 'Poisson', 0.5, {
     durete: 0.14, inflammabilite: 0.08, souplesse: 0.5, vivant: 0.54, instabilite: 0.14,
@@ -97,19 +97,19 @@ export const BASES: Record<BaseId, Matter> = {
   toile: base('toile', 'Toile à voile', 0.4, {
     durete: 0.08, inflammabilite: 0.85, souplesse: 0.88, vivant: 0, instabilite: 0.03,
   }),
-  cuivre: base('cuivre', 'Cuivre', 0.8, {
+  cuivre: { ...base('cuivre', 'Cuivre', 0.8, {
     durete: 0.7, inflammabilite: 0, souplesse: 0.42, vivant: 0, instabilite: 0.36,
-  }),
+  }), masculine: true },
   fer: base('fer', 'Clous de forge', 0.4, {
     durete: 0.95, inflammabilite: 0, souplesse: 0.12, vivant: 0, instabilite: 0.05,
   }),
   // La grande île.
-  bambou: base('bambou', 'Bambou', 0.3, {
+  bambou: { ...base('bambou', 'Bambou', 0.3, {
     durete: 0.5, inflammabilite: 0.68, souplesse: 0.3, vivant: 0.3, instabilite: 0.03,
-  }),
-  sel: base('sel', 'Sel', 0.2, {
+  }), masculine: true },
+  sel: { ...base('sel', 'Sel', 0.2, {
     durete: 0.2, inflammabilite: 0, souplesse: 0.04, vivant: 0, instabilite: 0.02,
-  }),
+  }), masculine: true },
   nacre: base('nacre', 'Nacre', 0.15, {
     durete: 0.68, inflammabilite: 0, souplesse: 0.04, vivant: 0.04, instabilite: 0.03,
   }),

@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
+import { force, hue } from './awake';
 import { isle } from './isle';
 import {
+  If,
   Fn, cameraPosition, clamp, exp, float, floor, fog, fract, max, mix, normalize, positionWorld, pow, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import type { Climate } from '../survival/climate';
@@ -57,6 +59,8 @@ export const sunColor: N = color(HOURS[4].tint);
 export const hazeBase: N = color(HOURS[4].base);
 export const zenith: N = color(HOURS[4].zenith);
 export const daylight: N = uniform(1);
+/** 1 quand la nuit est faite : ce qui luit ne luit qu'alors. */
+export const dark: N = smoothstep(0.62, 0.2, daylight);
 const glow: N = color(HOURS[4].glow);
 const cloudLit: N = color(HOURS[4].lit);
 const cloudShade: N = color(HOURS[4].shade);
@@ -107,6 +111,20 @@ export function createSky(tex: Textures) {
     return smoothstep(0.15, 0.02, away).mul(smoothstep(0.97, 1, h).pow(2).mul(1.8).add(0.22)).mul(smoothstep(0.969, 0.97, h)).mul(twinkle).mul(smoothstep(0.04, 0.4, dir.y));
   });
 
+  /** Voiles qui ondulent quand l'île penche vers le ciel : des plis serrés, hauts et flous vers le zénith. */
+  const aurora: N = Fn(([dir]: N[]) => {
+    const out: N = vec3(0).toVar(), much: N = force.instabilite.mul(dark);
+    If(much.greaterThan(0.01), () => {
+      const up: N = max(dir.y, 0).toVar(), p: N = dir.xz.div(up.add(0.22)).toVar();
+      const bend: N = (texture(tex.noise, p.mul(0.045).add(vec2(time.mul(0.0011), time.mul(0.0007)))) as N).level(0).r.sub(0.5).mul(9);
+      const fold = (shift: number, thin: number): N => pow(sin(p.x.mul(0.5).add(p.y.mul(0.9)).add(bend).add(shift).add(time.mul(0.03))).abs().oneMinus(), thin);
+      const rays: N = (texture(tex.noise, vec2(p.x.mul(0.35).add(bend.mul(0.12)), p.y.mul(0.05).add(time.mul(0.004)))) as N).level(0).g.mul(1.1).add(0.35);
+      const veil: N = fold(0, 2.6).add(fold(1.3, 4).mul(0.6)).mul(rays).mul(smoothstep(0.03, 0.22, up)).mul(smoothstep(1, 0.45, up));
+      out.assign(mix(hue, hue.zxy, smoothstep(0.25, 0.75, up)).mul(veil).mul(much).mul(0.3));
+    });
+    return out;
+  });
+
   // Brume : plus dense au ras de l'eau, avec des bancs qui passent.
   const toFrag: N = positionWorld.sub(cameraPosition);
   const dist: N = toFrag.length();
@@ -122,7 +140,7 @@ export function createSky(tex: Textures) {
     const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
     const dir: N = normalize(positionWorld.sub(cameraPosition)).toVar();
     const sky: N = skyColor(dir).toVar();
-    m.colorNode = withStars ? sky.rgb.add(vec3(0.8, 0.9, 1).mul(starField(dir)).mul(stars).mul(float(1).sub(sky.a))) : sky.rgb;
+    m.colorNode = withStars ? sky.rgb.add(vec3(0.8, 0.9, 1).mul(starField(dir)).mul(stars).add(isle.id === 'grande' ? aurora(dir) : vec3(0)).mul(float(1).sub(sky.a))) : sky.rgb;
     return m;
   };
   const sphere = new THREE.SphereGeometry(1, 32, 24);

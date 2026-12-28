@@ -47,6 +47,8 @@ export interface BenchActions {
   /** Met à la ceinture, ou l'en retire. */
   strap(matter: Matter): void;
   close(): void;
+  /** Où en est l'île, en une ligne ; rien tant que son cercle n'a pas été vu. */
+  chronicle(): string | null;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = ''): HTMLElementTagNameMap[K] {
@@ -357,6 +359,8 @@ export class Bench {
       head.append(el('b', `${found}/${branch.items.length}`));
       box.append(head);
       if (!this.unfolded!.has(branch.name)) return box;
+      const news = branch.items[0].id === 'eveil' ? this.actions.chronicle() : null;
+      if (news) box.append(el('p', news, 'news'));
       for (const d of branch.items) {
         const state = insight(d.id, this.known);
         if (state === 'inconnu') continue;

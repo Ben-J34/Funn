@@ -52,7 +52,7 @@ it('n’a pas de dernier âge : on y répond toujours, et l’île change à cha
 it('refuse sans rien prendre, et dit ce qui cloche', () => {
   const call = { stone: 0, wants: [{ prop: 'durete' as const, value: 0.95 }, { prop: 'vivant' as const, value: 0 }] };
   expect(hear(silex, call, 0)).toEqual({ accord: 1, wrong: [] });
-  expect(hear(liane, call, 0).wrong).toEqual(['pas assez dur', 'trop vivant']);
+  expect(hear(liane, call, 0).wrong).toEqual(['ce n’est pas assez dur', 'c’est trop vivant']);
   expect(hear(bois, call, 0).accord).toBeGreaterThan(hear(liane, call, 0).accord);
   expect(murmur(call)).toBe('quelque chose de très dur et sans vie');
   const c = new Circle(undefined, 5), [first] = c.calls(5);

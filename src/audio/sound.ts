@@ -5,7 +5,7 @@
 export type Ground = 'sable' | 'roche' | 'herbe' | 'eau' | 'bois';
 export type Cue =
   | 'prendre' | 'assembler' | 'entailler' | 'frapper' | 'lancer' | 'manger' | 'batir' | 'allumer' | 'cuire'
-  | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'rame' | 'fouiller' | 'creuser' | 'defourner';
+  | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'rame' | 'fouiller' | 'creuser' | 'defourner' | 'pierre';
 
 export interface Ambience {
   /** Proximité de la mer, 0 à 1, et côté où elle se trouve (-1 gauche, 1 droite). */
@@ -231,6 +231,11 @@ export class Sound {
         break;
       case 'resonance':
         [196, 197.6, 588].forEach((freq, i) => n({ freq, dur: 5, gain: i < 2 ? 0.13 : 0.03, attack: 0.6 }));
+        break;
+      case 'pierre':
+        // Deux battements sourds, au rythme de la gravure.
+        for (const at of [0, 0.42]) n({ freq: 98, to: 82, dur: 0.5, gain: 0.3 - at * 0.25, attack: 0.02, at });
+        n({ freq: 392, dur: 1.4, gain: 0.02, attack: 0.3 });
         break;
       case 'levitation':
         n({ freq: 140, to: 420, dur: 2.4, gain: 0.12, attack: 0.5 });

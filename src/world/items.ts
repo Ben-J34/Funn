@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { float, mix, normalMap, normalView, positionGeometry, positionWorld, sin, smoothstep, texture, time, uv, vec2, vec3 } from 'three/tsl';
+import { float, materialColor, materialEmissive, mix, normalMap, normalView, positionGeometry, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
-import { BASES, type BaseId, type Matter } from '../craft/matter';
+import { isVariety, origin } from '../craft/breed';
+import { BASES, type BaseId, type Matter, type Property } from '../craft/matter';
 import { rng } from '../core/noise';
 import { DETAIL } from '../core/renderer';
 import { drape, gain, rockMaterial, sway, woodMaterial } from './materials';
@@ -329,6 +330,28 @@ const SMALL_DAUB = daub(0.9, 0.7).rotateX(-Math.PI / 2).translate(0, 0.03, 0.35)
 /** Lien noué en collier, à plat. */
 const LOOP = new THREE.TorusGeometry(0.14, 0.006, 5, 40).rotateX(Math.PI / 2).translate(0, 0.012, 0);
 
+const PLAIN_KIN = { tint: new THREE.Vector3(1, 1, 1), glow: new THREE.Vector3() };
+/** Teinte propre à une variété, d'après ce qui la distingue ; rien pour une matière ordinaire. */
+export function kinOf(m: Matter): typeof PLAIN_KIN | null {
+  if (!isVariety(m)) return null;
+  const root = origin(m).props, tint = new THREE.Vector3(1, 1, 1), more = (k: Property) => m.props[k] - root[k];
+  const lean = (d: number, r: number, g: number, b: number) => tint.multiply(TINT.set(1, 1, 1).lerp(TINT_TO.set(r, g, b), Math.min(1, Math.max(0, d) * 2.2)));
+  lean(more('durete'), 0.7, 0.82, 1.15);
+  lean(-more('durete'), 1.35, 1.12, 1.2);
+  lean(more('inflammabilite'), 1.7, 0.75, 0.35);
+  lean(more('souplesse'), 0.8, 1.35, 0.75);
+  lean(more('vivant'), 0.75, 1.5, 0.6);
+  lean(-more('vivant'), 1.5, 1.45, 1.3);
+  return { tint, glow: new THREE.Vector3(0.05, 0.42, 0.36).multiplyScalar(Math.max(0, more('instabilite')) * 1.2) };
+}
+const TINT = new THREE.Vector3(), TINT_TO = new THREE.Vector3();
+/** Laisse chaque objet teinter une matière partagée : aucun matériau de plus par variété. */
+function kindred(m: THREE.MeshStandardNodeMaterial): void {
+  const read = (k: 'tint' | 'glow'): N => (uniform(new THREE.Vector3()) as N).onObjectUpdate(({ object }: { object: THREE.Object3D }) => ((object.userData.kin as typeof PLAIN_KIN | undefined) ?? PLAIN_KIN)[k]);
+  m.colorNode = ((m.colorNode ?? materialColor) as N).mul(read('tint'));
+  m.emissiveNode = ((m.emissiveNode ?? materialEmissive) as N).add(read('glow'));
+}
+
 /** Là où vont les objets ramassés : à hauteur de ceinture. */
 const POCKET = new THREE.Vector3();
 
@@ -341,9 +364,16 @@ export class Items {
   private readonly rocks: MeshBVH;
   private readonly fetched: { object: THREE.Object3D; from: THREE.Vector3; t: number }[] = [];
 
+  /** Ce que l'île fait naître à la place d'une matière semée, selon son rang ; la même tant que rien ne s'éveille. */
+  wild: (base: Matter, i: number) => Matter = (m) => m;
+  /** Hâte avec laquelle repousse ce qu'on a ramassé. */
+  haste = 1;
+
   constructor(readonly tex: Textures, models: Models, rockCollider: THREE.Mesh, private readonly trunks: readonly Trunk[]) {
     this.looks = buildLooks(tex, models);
     this.works = workLooks(tex);
+    for (const { mat } of Object.values(this.looks)) kindred(mat as THREE.MeshStandardNodeMaterial);
+    kindred(this.works.pousse);
     this.rocks = new MeshBVH(rockCollider.geometry.clone());
     if (WRECKED) {
       this.scatter();
@@ -353,6 +383,12 @@ export class Items {
 
   /** Aspect d'un objet, déduit de ce qu'il contient : manche, têtes, liens, algues. */
   mesh(matter: Matter): THREE.Group {
+    const group = this.figure(matter), kin = kinOf(matter);
+    if (kin) for (const o of group.children) o.userData.kin = kin;
+    return group;
+  }
+
+  private figure(matter: Matter): THREE.Group {
     const group = new THREE.Group();
     const rand = rng([...matter.key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7));
     const count = (id: BaseId) => Math.min(4, matter.content[id] ?? 0);
@@ -872,6 +908,24 @@ export class Items {
     return p.matter;
   }
 
+  /** Un nouvel âge : ce qui est loin du joueur a changé quand il y revient ; le reste changera en repoussant. */
+  turnOver(eye: THREE.Vector3, away: number): void {
+    this.pickups.forEach((p, i) => {
+      if (p.natural && p.home.distanceTo(eye) >= away) this.renew(p, i);
+    });
+  }
+  private renew(p: Pickup, i: number): void {
+    const now = this.wild(BASES[Object.keys(p.matter.content)[0] as BaseId], i);
+    if (now.key === p.matter.key) return;
+    const object = this.mesh(now);
+    object.position.copy(p.object.position);
+    object.rotation.copy(p.object.rotation);
+    object.visible = p.object.visible;
+    this.group.remove(p.object);
+    this.group.add(object);
+    Object.assign(p, { matter: now, object, dim: false });
+  }
+
   update(dt: number, eye: THREE.Vector3, target: Pickup | null, now: number, sea: (x: number, z: number) => number): void {
     for (let i = this.fetched.length - 1; i >= 0; i--) {
       const f = this.fetched[i];
@@ -882,13 +936,14 @@ export class Items {
       this.group.remove(f.object);
       this.fetched.splice(i, 1);
     }
-    for (const p of this.pickups) {
+    for (const [i, p] of this.pickups.entries()) {
       if (p.away > 0) {
-        p.away -= dt;
+        p.away -= dt * this.haste;
         // Jamais sous les yeux du joueur.
         if (p.away <= 0 && p.home.distanceTo(eye) < 12) p.away = 5;
         if (p.away > 0) continue;
         p.away = 0;
+        if (p.natural) this.renew(p, i);
       }
       // Trop petit pour se voir de loin.
       const far = p.home.distanceTo(eye);
