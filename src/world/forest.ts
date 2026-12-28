@@ -32,7 +32,7 @@ function giant(level: number): THREE.BufferGeometry {
     s.tube([0, 0.4, 1].map((t) => fork.clone().add(v(0, -0.5 + 1.75 * t ** 0.8, 0)).addScaledVector(out, long * t)), (t) => 0.13 - 0.09 * t, level ? 3 : 5, 0.35, (t) => t * 0.1, 0.55);
   }
   // Cime en dôme : des bouquets tournés vers le dehors, sombres au cœur.
-  const many = [84, 34, 13][level], size = [1.7, 2.5, 3.8][level];
+  const many = [96, 50, 26][level], size = [1.6, 2.15, 2.9][level];
   for (let i = 0; i < many; i++) {
     const t = (i + 0.5) / many, a = i * 2.39996, flat = Math.sqrt(1 - (1 - t * 1.25) ** 2 || 0) || 0.9;
     const wide = 3.1 * (0.82 + 0.3 * fbm(Math.cos(a) * 1.7, Math.sin(a) * 1.7, 5, 2)), deep = i % 4 === 0 ? 0.6 : 1;
@@ -112,7 +112,7 @@ function mangrove(level: number): THREE.BufferGeometry {
     const a = i * 2.2 + 0.6, out = v(Math.cos(a), 0, Math.sin(a)), long = 1.1 + rand() * 0.6;
     s.tube([0, 0.5, 1].map((t) => fork.clone().add(v(0, 0.9 * t ** 0.8, 0)).addScaledVector(out, long * t)), (t) => 0.075 - 0.05 * t, 4, 0.5, (t) => t * 0.1, 0.6);
   }
-  const many = [44, 20, 9][level], size = [1.15, 1.65, 2.4][level];
+  const many = [52, 28, 15][level], size = [1.1, 1.5, 2.0][level];
   for (let i = 0; i < many; i++) {
     const t = (i + 0.5) / many, a = i * 2.39996, wide = 2 * Math.sqrt(t) * (0.85 + rand() * 0.3), deep = i % 4 === 0 ? 0.6 : 1;
     const p = fork.clone().add(v(Math.cos(a) * wide * deep, 0.55 + (1 - t) * 1.1 * deep, Math.sin(a) * wide * deep)), dir = v(Math.cos(a) * (0.3 + t), 0.5 + rand() * 0.4, Math.sin(a) * (0.3 + t));

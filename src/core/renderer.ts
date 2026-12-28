@@ -1,5 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { builtinAOContext, mix, mrt, normalView, pass, saturation, screenUV, smoothstep, vec3, vec4 } from 'three/tsl';
+import {
+  Fn, If, Loop, builtinAOContext, exp, float, getViewPosition, interleavedGradientNoise, lightShadowMatrix, mix, mrt, normalView, pass, rtt, saturation, screenCoordinate, screenSize, screenUV, smoothstep, texture, uniform, vec2, vec3, vec4,
+} from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import type { N } from '../world/tsl';
@@ -11,8 +13,39 @@ export interface View {
   renderer: THREE.WebGPURenderer;
   backend: Backend;
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void;
+  /** Astre dont les rayons se voient dans l'air, là où les ombres le découpent. Qualité PC seulement. */
+  shafts: Shafts | null;
   /** À appeler à chaque mesure de FPS : baisse la résolution si la machine peine durablement. */
   adapt(fps: number): void;
+}
+
+export interface Shafts {
+  light: THREE.DirectionalLight;
+  /** Direction et teinte de l'astre, densité de la brume. */
+  dir: N; tint: N; haze: N;
+}
+
+/** Portée des rayons dans l'air, en mètres, et pas du parcours. */
+const REACH = 42, STEPS = 18;
+
+/** Lumière que l'air renvoie entre l'œil et le décor : pleine au soleil, nulle dans l'ombre des arbres. */
+function airlight({ light, dir, tint, haze }: Shafts, depth: N, camera: THREE.PerspectiveCamera): N {
+  const world: N = uniform(camera.matrixWorld), back: N = uniform(camera.projectionMatrixInverse);
+  return Fn(() => {
+    const view: N = getViewPosition(screenUV, depth.sample(screenUV).r, back) as N, eye: N = world.mul(vec4(0, 0, 0, 1)).xyz.toVar();
+    const span: N = world.mul(vec4(view, 1)).xyz.sub(eye).toVar(), far: N = span.length().toVar(), ray: N = span.div(far).toVar(), long: N = far.min(REACH).toVar();
+    const step: N = long.div(STEPS), go: N = step.mul(interleavedGradientNoise(screenCoordinate.xy) as N).toVar(), lit: N = float(0).toVar();
+    Loop(STEPS, () => {
+      const at: N = (lightShadowMatrix(light) as N).mul(vec4(eye.add(ray.mul(go)), 1)).toVar(), s: N = vec3(at.x, at.y.oneMinus(), at.z).toVar();
+      const inside: N = s.x.greaterThan(0).and(s.x.lessThan(1)).and(s.y.greaterThan(0)).and(s.y.lessThan(1)).and(s.z.lessThan(1));
+      If(inside, () => void lit.addAssign((texture(light.shadow.map!.depthTexture!, s.xy) as N).compare(s.z).r)).Else(() => void lit.addAssign(1));
+      go.addAssign(step);
+    });
+    const toward: N = ray.dot(dir).max(0);
+    // Peu de chose dos au soleil, un voile franc vers lui : c'est là que les troncs découpent des rayons.
+    const glow: N = toward.pow(3).mul(0.34).add(toward.pow(14).mul(0.5)).add(0.03);
+    return vec4(tint.mul(glow).mul(exp(long.mul(haze).mul(-2.4)).oneMinus()).mul(lit.div(STEPS)), 1);
+  })() as N;
 }
 
 /** Calque de ce que l'occlusion ambiante ignore : herbe, feuilles, menus objets. Elle les redessinerait pour rien. */
@@ -42,8 +75,10 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
   const isWebGPU = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
   let pipeline: THREE.RenderPipeline | null = null;
   let slow = 0;
+  let finish: ((rays: N) => N) | null = null, dressed = false, depth: N | null = null;
 
-  return {
+  const self: View = {
+    shafts: null,
     renderer,
     backend: isWebGPU ? 'WebGPU' : 'WebGL2',
     adapt(fps) {
@@ -75,13 +110,31 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
         const main = pass(scene, camera);
         // Elle n'assombrit que la lumière indirecte : le soleil direct a déjà ses ombres.
         main.contextNode = builtinAOContext(shade.getTextureNode().sample(screenUV).r);
-        const color: N = main.getTextureNode('output');
-        const lit: N = color.rgb.add((bloom(color, 0.2, 0.6, 0.95) as N).rgb);
-        const edge: N = smoothstep(0.35, 0.95, screenUV.sub(0.5).length());
-        const graded: N = saturation(lit, 1.08).mul(mix(vec3(1), vec3(0.72, 0.75, 0.8), edge));
-        pipeline.outputNode = vec4(graded, 1);
+        const color: N = main.getTextureNode('output'), halo: N = (bloom(color, 0.2, 0.6, 0.95) as N).rgb;
+        finish = (rays) => {
+          // Netteté : chaque point s'écarte un peu de la moyenne de ses voisins, sans jamais les dépasser de beaucoup.
+          const near = (x: number, y: number): N => color.sample(screenUV.add(vec2(x, y).div(screenSize))).rgb.min(4);
+          const here: N = color.rgb, soft: N = near(1, 0).add(near(-1, 0)).add(near(0, 1)).add(near(0, -1)).mul(0.25).toVar();
+          const crisp: N = here.add(here.min(4).sub(soft).mul(0.26).clamp(here.mul(-0.22), here.mul(0.22))).max(0);
+          const lit: N = crisp.add(halo).add(rays);
+          const edge: N = smoothstep(0.35, 0.95, screenUV.sub(0.5).length());
+          // Un peu de contraste autour du gris moyen, comme un tirage photo.
+          const graded: N = saturation(lit, 1.04).div(0.18).pow(1.04).mul(0.18).mul(mix(vec3(1), vec3(0.76, 0.78, 0.82), edge));
+          return vec4(graded, 1);
+        };
+        pipeline.outputNode = finish(vec3(0));
+        depth = pre.getTextureNode('depth');
+      } else if (!dressed && self.shafts?.light.shadow.map?.depthTexture) {
+        // Les rayons lisent la carte d'ombre, qui n'existe qu'une fois la première image dessinée.
+        dressed = true;
+        const air: N = rtt(airlight(self.shafts, depth!, camera));
+        air.setResolutionScale(0.5);
+        const tap = (x: number, y: number): N => air.sample(screenUV.add(vec2(x, y).mul(2.6).div(screenSize))).rgb;
+        pipeline.outputNode = finish!(tap(1, 0.4).add(tap(-0.4, 1)).add(tap(-1, -0.4)).add(tap(0.4, -1)).mul(0.25));
+        pipeline.needsUpdate = true;
       }
       pipeline.render();
     },
   };
+  return self;
 }

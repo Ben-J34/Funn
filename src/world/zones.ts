@@ -1,9 +1,11 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cameraPosition, cos, cross, float, floor, fract, mix, normalLocal, positionGeometry, sin, smoothstep, uniform, vec3 } from 'three/tsl';
+import { Fn, attribute, cos, cross, float, fract, mix, normalLocal, positionGeometry, sin, smoothstep, vec3 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import { fbm, rng, smoothstep as ease } from '../core/noise';
 import { DETAIL } from '../core/renderer';
+import { KIND, unpackSpot, walker, type Crop } from './crop';
 import { Sculpt, foliageMaterial } from './foliage';
+import { herbCrop, litterCrop } from './herbs';
 import { throughLight, toView, windSway } from './materials';
 import { isle } from './isle';
 import { hiddenByRelief } from './sight';
@@ -124,35 +126,10 @@ function tiles(full: THREE.Mesh, segments: number, material: THREE.Material, ran
   return out;
 }
 
-/** Ce que l'on sème dans une zone. */
-interface Crop {
-  geometry: THREE.BufferGeometry;
-  material: THREE.Material;
-  /** Essais par zone. */
-  tries: number;
-  range: number;
-  shadow: boolean;
-  /** Part de la taille enfoncée dans le sol. */
-  sink: number;
-  /** Taille de la touffe posée en (x, z), ou 0 si rien n'y pousse. */
-  sow(x: number, z: number, rand: () => number): number;
-}
-
 interface Patch { mesh: THREE.Mesh | null; crop: Crop; x: number; z: number; total: number; /** Altitude du sommet des plantes. */ top: number; seed: number; sown: boolean; /** Touffes d'origine, si on en a arraché. */ full?: Float32Array }
 
 /** Sol dégagé par une construction. */
 export interface Bare { x: number; z: number; radius: number }
-
-/** Rang d'une touffe dans sa zone (0 à 1) et taille : les dernières s'effacent les premières avec la distance. */
-function unpackSpot(range: number): { at: N; size: N; turn: N; thin: N } {
-  const spot: N = attribute('spot', 'vec4');
-  const rank: N = fract(spot.w), size: N = floor(spot.w).div(1000);
-  const away: N = spot.xyz.distance(cameraPosition).div(range);
-  const share: N = smoothstep(1, 0.16, away);
-  // Moins de touffes, mais plus larges : la masse reste la même, sans apparition brutale.
-  const shown: N = smoothstep(rank.sub(0.02), rank.add(0.1), share);
-  return { at: spot.xyz, size: size.mul(shown), turn: fract(spot.x.mul(12.9).add(spot.z.mul(78.2))).mul(6.283), thin: mix(float(1), float(2.4), away.min(1)) };
-}
 
 /** Buissons bas et drus au pied des falaises et sur les replats : verts, ou bruyère aux pointes fanées. */
 function shrubCrop(q: Quality, ground: Ground): Crop {
@@ -187,7 +164,7 @@ function shrubCrop(q: Quality, ground: Ground): Crop {
   geometry.setAttribute('leafTone', new THREE.Float32BufferAttribute(tint, 2));
   geometry.setIndex(index);
 
-  const range = q.detailRange * 1.25, material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.9 });
+  const range = q.detailRange * 1.25, material = new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide, roughness: 0.9, specularIntensity: 0.15 });
   const spot: N = attribute('spot', 'vec4'), leaf: N = attribute('leafTone', 'vec2');
   const kind: N = smoothstep(0.52, 0.6, fract(spot.x.mul(3.7).add(spot.z.mul(1.9)))).toVertexStage();
   const tipped: N = smoothstep(0.72, 1, leaf.x);
@@ -256,9 +233,6 @@ function undergrowth(q: Quality, ground: Ground, tex: Textures, broad: boolean):
   };
 }
 
-/** Le joueur couche l'herbe sur son passage. */
-export const walker: N = uniform(new THREE.Vector3(0, -99, 0));
-
 function grassCrop(q: Quality, ground: Ground): Crop {
   const rand = rng(12), pos: number[] = [], index: number[] = [], pivot: number[] = [];
   const BLADES = 11, STEPS = q.smallShadows ? 3 : 2;
@@ -279,18 +253,18 @@ function grassCrop(q: Quality, ground: Ground): Crop {
   geometry.setAttribute('spine', new THREE.Float32BufferAttribute(pivot, 2));
   geometry.setIndex(index);
 
-  const material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 1 });
+  const material = new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide, roughness: 1, specularIntensity: 0.1 });
   const tip: N = (positionGeometry as N).y.div(0.7).max(0);
   const spot: N = attribute('spot', 'vec4'), spine: N = attribute('spine', 'vec2');
   const hue: N = fract(spot.x.mul(7.31).add(spot.z.mul(3.77)).add(spine.x.mul(9))).toVertexStage();
   // Pied brun et sombre, pointe verte ou blondie selon le brin.
-  const tone: N = mix(vec3(0.045, 0.042, 0.018), mix(vec3(0.125, 0.15, 0.05), vec3(0.34, 0.27, 0.13), hue.mul(hue)), tip.pow(0.75)).toVar();
+  const tone: N = mix(vec3(0.045, 0.042, 0.018), mix(vec3(0.085, 0.13, 0.026), vec3(0.3, 0.215, 0.085), hue.mul(hue)), tip.pow(0.75)).toVar();
   material.colorNode = tone;
   // Normale du sol, à peine tournée par brin : les deux faces prennent la même lumière, sans scintiller.
   material.normalNode = toView(vec3(spine.x.mul(4), 1, spine.y.mul(4)).normalize());
   material.emissiveNode = throughLight(tone, tip);
   material.positionNode = Fn(() => {
-    const { at, size, turn, thin } = unpackSpot(q.detailRange);
+    const { at, size, turn, thin } = unpackSpot(q.bladeRange);
     const g: N = positionGeometry;
     const flat: N = spine.add(g.xz.sub(spine).mul(thin)).toVar();
     const c: N = cos(turn), s: N = sin(turn);
@@ -305,7 +279,7 @@ function grassCrop(q: Quality, ground: Ground): Crop {
   })() as N;
 
   return {
-    geometry, material, tries: Math.round(q.grass * CELL * CELL), range: q.detailRange, shadow: q.smallShadows, sink: 0.03,
+    geometry, material, tries: Math.round(q.grass * CELL * CELL), range: q.bladeRange, shadow: false, sink: 0.03,
     sow(x, z, r) {
       const h = ground.at(x, z), dense = meadow(x, z, h);
       // En lisière, l'herbe est plus rare et plus courte.
@@ -327,8 +301,9 @@ function pebbleCrop(q: Quality, ground: Ground, geometry: THREE.BufferGeometry, 
   return {
     geometry, material, tries: Math.round(q.pebbles * CELL * CELL), range: q.detailRange * 0.7, shadow: q.smallShadows, sink: -0.2,
     sow(x, z, r) {
-      if (beachMask(x, z) < 0.35) return 0;
       const h = ground.at(x, z);
+      // Dans les terres, des cailloux affleurent par plaques là où l'herbe manque.
+      if (beachMask(x, z) < 0.35) return h < 0.8 || ground.slope(x, z) > 0.9 || fbm(x * 0.12, z * 0.12, 96, 3) < 0.1 + r() * 0.3 ? 0 : 0.02 + r() ** 4 * 0.12;
       if (h < -0.6 || h > 2.6 || r() > 0.25 + 0.75 * ease(-0.2, 1.7, h)) return 0;
       return fbm(x * 0.16, z * 0.16, 21, 3) < r() * 0.5 - 0.05 ? 0 : 0.018 + r() ** 5 * 0.13;
     },
@@ -345,7 +320,7 @@ export class Zones {
   constructor(q: Quality, private readonly ground: Ground, full: THREE.Mesh, soil: THREE.Material, pebble: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardNodeMaterial }, tex: Textures) {
     this.staged = tiles(full, ground.segments, soil, q.lodRange);
     for (const s of this.staged) this.group.add(s.mesh);
-    const crops = [grassCrop(q, ground), shrubCrop(q, ground), pebbleCrop(q, ground, pebble.geometry, pebble.material), undergrowth(q, ground, tex, false), undergrowth(q, ground, tex, true)];
+    const crops = [grassCrop(q, ground), shrubCrop(q, ground), pebbleCrop(q, ground, pebble.geometry, pebble.material), undergrowth(q, ground, tex, false), undergrowth(q, ground, tex, true), herbCrop(q, ground, tex), litterCrop(q, ground, tex)];
     for (let j = 0; j < CELLS; j++) {
       for (let i = 0; i < CELLS; i++) {
         const x = (i - CELLS / 2 + 0.5) * CELL, z = (j - CELLS / 2 + 0.5) * CELL;
@@ -437,7 +412,7 @@ export class Zones {
     for (let i = 0; i < p.crop.tries; i++) {
       const x = p.x + (rand() - 0.5) * CELL, z = p.z + (rand() - 0.5) * CELL, size = p.crop.sow(x, z, rand);
       if (!size) continue;
-      const y = this.ground.at(x, z) - p.crop.sink * size;
+      const y = this.ground.at(x, z) - p.crop.sink * (size % KIND);
       low = Math.min(low, y);
       high = Math.max(high, y);
       spots.push(x, y, z, Math.round(size * 1000));

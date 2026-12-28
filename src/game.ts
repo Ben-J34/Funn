@@ -45,7 +45,7 @@ import { bounce, touch, type Vec } from './world/solids';
 import { wrap } from './world/steer';
 import { freshAt, heightAt, jungle, shoreZ, slopeAt } from './world/terrain';
 import { LADDER, SPOTS, WRECK, WRECKED, deckAt, type SpotId } from './world/wreck';
-import { walker } from './world/zones';
+import { walker } from './world/crop';
 
 /** Aptitude minimale pour qu'un geste soit proposé. */
 const ABLE = 0.25;

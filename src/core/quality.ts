@@ -32,6 +32,16 @@ export interface Quality {
   grass: number;
   shrubs: number;
   detailRange: number;
+  /** Touffes d'herbes mêlées (cartes) par mètre carré de prairie, et leur portée ; portée des brins modelés, plus courte. */
+  herbs: number;
+  herbRange: number;
+  bladeRange: number;
+  /** Paquets de feuilles mortes par mètre carré de sous-bois. */
+  litter: number;
+  /** Image des nuages : son côté, les pas du rayon, et en combien de bandes on la recalcule. */
+  cloudSize: number;
+  cloudSteps: number;
+  cloudBands: number;
   /** Fougères et grandes feuilles par mètre carré de jungle. */
   ferns: number;
   /** Jusqu'où un arbre de la jungle garde toute sa finesse, et jusqu'où il porte une ombre même hors du champ. */
@@ -72,9 +82,16 @@ const QUALITIES: Record<QualityName, Quality> = {
     boulderDetail: 14,
     treeDetail: 1,
     pebbles: 2.6,
-    grass: 13,
-    shrubs: 0.42,
+    grass: 5,
+    shrubs: 0.3,
     detailRange: 58,
+    herbs: 11,
+    herbRange: 70,
+    bladeRange: 22,
+    litter: 2.4,
+    cloudSize: 1536,
+    cloudSteps: 26,
+    cloudBands: 24,
     ferns: 0.62,
     treeRange: 15,
     treeShade: 26,
@@ -104,9 +121,16 @@ const QUALITIES: Record<QualityName, Quality> = {
     boulderDetail: 9,
     treeDetail: 0.45,
     pebbles: 1.3,
-    grass: 3.4,
-    shrubs: 0.2,
+    grass: 3,
+    shrubs: 0.14,
     detailRange: 34,
+    herbs: 6.5,
+    herbRange: 40,
+    bladeRange: 16,
+    litter: 1.1,
+    cloudSize: 768,
+    cloudSteps: 16,
+    cloudBands: 24,
     ferns: 0.34,
     treeRange: 13,
     treeShade: 18,

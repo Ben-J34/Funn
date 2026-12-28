@@ -8,7 +8,7 @@ import { isle } from './isle';
 import { WORLD_SIZE, heightAt, shoreZ } from './terrain';
 import type { Textures } from './textures';
 import type { N } from './tsl';
-import { walker } from './zones';
+import { walker } from './crop';
 
 /**
  * Petite vie sans règles : papillons le jour, lucioles la nuit, bancs de poissons dans les hauts-fonds.

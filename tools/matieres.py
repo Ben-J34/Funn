@@ -26,6 +26,8 @@ MATTERS = {
     'torchis': ('brown_mud_dry', 0.6),
     'falaise': ('rock_face_03', 0.55),
     'humus': ('forest_leaves_03', 0.85),
+    'litiere': ('forest_leaves_02', 1.0),
+    'cailloutis': ('river_small_rocks', 0.6),
 }
 
 

@@ -5,6 +5,8 @@ import {
   If,
   Fn, cameraPosition, clamp, exp, float, floor, fog, fract, max, mix, normalize, positionWorld, pow, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
+import type { Quality } from '../core/quality';
+import { Clouds, cloudTone } from './clouds';
 import type { Climate } from '../survival/climate';
 import type { Textures } from './textures';
 import type { N } from './tsl';
@@ -33,8 +35,8 @@ const HOURS: Hour[] = [
   { at: HANDOVER, base: [0.036, 0.048, 0.08], glow: [0, 0, 0], zenith: [0.009, 0.016, 0.04], lit: [0.07, 0.066, 0.085], shade: [0.022, 0.028, 0.046], rim: [0, 0, 0], tint: [0.8, 0.7, 0.75], power: 0, disc: 0, daylight: 0.19, fog: 0.007 },
   { at: -0.03, base: [0.085, 0.1, 0.145], glow: [0.52, 0.2, 0.1], zenith: [0.024, 0.04, 0.09], lit: [0.2, 0.15, 0.17], shade: [0.062, 0.07, 0.1], rim: [0.7, 0.22, 0.1], tint: [1, 0.45, 0.22], power: 0.5, disc: 0.55, daylight: 0.48, fog: 0.007 },
   { at: 0.07, base: [0.145, 0.175, 0.23], glow: [1.0, 0.45, 0.2], zenith: [0.05, 0.085, 0.16], lit: [0.35, 0.3, 0.31], shade: [0.11, 0.13, 0.175], rim: [1.05, 0.42, 0.17], tint: [1, 0.6, 0.34], power: 5.2, disc: 0.95, daylight: 0.76, fog: 0.008 },
-  { at: 0.2, base: [0.2, 0.255, 0.32], glow: [1.0, 0.56, 0.29], zenith: [0.075, 0.125, 0.21], lit: [0.44, 0.42, 0.43], shade: [0.16, 0.19, 0.245], rim: [1.0, 0.5, 0.24], tint: [1, 0.72, 0.46], power: 6.8, disc: 1, daylight: 1, fog: 0.0085 },
-  { at: 0.65, base: [0.31, 0.4, 0.49], glow: [0.5, 0.44, 0.36], zenith: [0.085, 0.17, 0.32], lit: [0.72, 0.73, 0.75], shade: [0.33, 0.37, 0.43], rim: [0.4, 0.36, 0.3], tint: [1, 0.93, 0.82], power: 4.6, disc: 1.05, daylight: 1.55, fog: 0.0048 },
+  { at: 0.2, base: [0.2, 0.255, 0.32], glow: [1.0, 0.56, 0.29], zenith: [0.055, 0.108, 0.21], lit: [0.66, 0.55, 0.47], shade: [0.15, 0.18, 0.245], rim: [1.0, 0.5, 0.24], tint: [1, 0.72, 0.46], power: 6.8, disc: 1, daylight: 1, fog: 0.0085 },
+  { at: 0.65, base: [0.235, 0.37, 0.54], glow: [0.42, 0.37, 0.3], zenith: [0.03, 0.092, 0.26], lit: [1.15, 1.12, 1.07], shade: [0.3, 0.37, 0.49], rim: [0.4, 0.37, 0.32], tint: [1, 0.94, 0.83], power: 6.6, disc: 1.05, daylight: 1.55, fog: 0.0032 },
 ];
 
 const now: Hour = structuredClone(HOURS[4]);
@@ -69,7 +71,7 @@ const overcast: N = uniform(0);
 const stars: N = uniform(0);
 /** Taille de l'île, rapportée à la première : la montagne cache le couchant plus loin. */
 const SPAN = isle.size / 240;
-const fogDensity: N = uniform(HOURS[4].fog);
+export const fogDensity: N = uniform(HOURS[4].fog);
 /** Part de la lueur que reçoit la brume de l'île : pleine quand l'astre est côté mer. */
 const behind: N = uniform(1);
 
@@ -79,7 +81,8 @@ export const hazeColor: N = Fn(([dir]: N[]) => {
   return hazeBase.add(glow.mul(pow(s, 4).mul(0.42).add(pow(s, 24).mul(0.7))));
 });
 
-export function createSky(tex: Textures) {
+export function createSky(tex: Textures, q: Quality) {
+  const clouds = new Clouds(q, tex, sunDir, overcast);
   /** Ciel complet ; l'alpha donne la part cachée par les nuages. */
   const skyColor: N = Fn(([dir]: N[]) => {
     const up = max(dir.y, 0).toVar();
@@ -94,7 +97,11 @@ export function createSky(tex: Textures) {
     const shade = clamp(puff(p.add(sunDir.xz.mul(0.02))).sub(n).mul(5).add(0.5), 0, 1);
     const lit = mix(cloudLit, cloudShade, shade.mul(0.6).add(cover.mul(0.4)))
       .add(cloudRim.mul(pow(s, 3)).mul(float(1.25).sub(cover.mul(0.85))));
-    col.assign(mix(col, lit, cover.mul(0.85)));
+    // Un voile d'altitude, léger par beau temps ; dessous, les cumulus, que la distance ramène à la teinte de l'horizon.
+    col.assign(mix(col, lit, cover.mul(overcast.mul(0.5).add(0.3))));
+    const heap = clouds.read(dir, tex).toVar();
+    col.assign(mix(col, mix(col, cloudTone(heap, cloudLit, cloudShade, cloudRim, s), smoothstep(-0.02, 0.2, up).mul(0.75).add(0.25)), heap.a));
+    cover.assign(max(cover.mul(0.4), heap.a));
     // Disque voilé de l'astre.
     const disc = smoothstep(0.9993, 0.9998, s).mul(9).add(pow(s, 350).mul(1.6));
     return vec4(col.add(sunColor.mul(disc).mul(float(1).sub(cover.mul(0.75)))), cover as N);
@@ -136,11 +143,13 @@ export function createSky(tex: Textures) {
   const open: N = max(behind, smoothstep(75 * SPAN, 130 * SPAN, positionWorld.xz.length()));
   const fogNode: N = fog(hazeBase.add(hazeColor(normalize(toFrag)).sub(hazeBase).mul(open)), factor);
 
+  /** Ce que le sol renvoie vers le haut : une clarté chaude qui remplit le dessous des feuilles et des roches. */
+  const bounce: N = vec3(0.3, 0.255, 0.165).mul(daylight.mul(0.62)).mul(overcast.mul(-0.4).add(1)).mul(sunDir.y.max(0.12).mul(0.7).add(0.4));
   const material = (withStars: boolean) => {
     const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
     const dir: N = normalize(positionWorld.sub(cameraPosition)).toVar();
     const sky: N = skyColor(dir).toVar();
-    m.colorNode = withStars ? sky.rgb.add(vec3(0.8, 0.9, 1).mul(starField(dir)).mul(stars).add(isle.id === 'grande' ? aurora(dir) : vec3(0)).mul(float(1).sub(sky.a))) : sky.rgb;
+    m.colorNode = withStars ? sky.rgb.add(vec3(0.8, 0.9, 1).mul(starField(dir)).mul(stars).add(isle.id === 'grande' ? aurora(dir) : vec3(0)).mul(float(1).sub(sky.a))) : mix(sky.rgb, bounce, smoothstep(0.02, -0.12, dir.y));
     return m;
   };
   const sphere = new THREE.SphereGeometry(1, 32, 24);
@@ -154,10 +163,10 @@ export function createSky(tex: Textures) {
   const bakeScene = new THREE.Scene();
   bakeScene.add(bakeDome);
 
-  return { dome, skyColor, fogNode, bakeScene };
+  return { dome, skyColor, fogNode, bakeScene, clouds };
 }
 
-const AMBIENT = 0.75;
+const AMBIENT = 0.8;
 /** Secondes au moins entre deux calculs de l'éclairage d'ambiance. */
 const BAKE_PAUSE = 2;
 
@@ -169,12 +178,13 @@ export class SkyCycle {
   private target: THREE.CubeRenderTarget | null = null;
   private baked = [9, 9];
   private pause = 0;
+  private seen = 9;
   private flash = 0;
   private tick = 0;
   private nextFlash = 12;
 
   /** `step` : écart de hauteur du soleil qui justifie de recalculer l'ambiance. */
-  constructor(renderer: THREE.WebGPURenderer, private readonly scene: THREE.Scene, private readonly bakeScene: THREE.Scene, private readonly light: THREE.DirectionalLight, private readonly step: number) {
+  constructor(private readonly renderer: THREE.WebGPURenderer, private readonly scene: THREE.Scene, private readonly bakeScene: THREE.Scene, private readonly clouds: Clouds, private readonly light: THREE.DirectionalLight, private readonly step: number) {
     this.pmrem = new THREE.PMREMGenerator(renderer);
   }
 
@@ -216,6 +226,9 @@ export class SkyCycle {
       cloudLit.value.addScalar(add * 1.6);
     }
 
+    // Quand l'heure saute (réveil, traversée), tout le ciel change d'un coup.
+    this.clouds.update(this.renderer, Math.abs(sun[1] - this.seen) > 0.05);
+    this.seen = sun[1];
     this.pause -= dt;
     const moved = Math.abs(sun[1] - this.baked[0]) + Math.abs(grey - this.baked[1]) * 0.4;
     // Près de l'horizon les teintes filent plus vite : on recalcule plus souvent.

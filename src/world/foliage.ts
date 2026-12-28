@@ -107,18 +107,18 @@ export class Sculpt {
 }
 
 /** Matière commune aux plantes de la jungle. `tint` : 0 à 1, propre à chaque pied ; `normal` : normale en espace monde. */
-export function foliageMaterial(tex: Textures, tint: N, normal: N): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, alphaTest: 0.42 });
+export function foliageMaterial(tex: Textures, tint: N, normal: N): THREE.MeshPhysicalNodeMaterial {
+  // Presque sans reflet : à contre-jour, un éclat rasant blanchirait des houppiers entiers.
+  const m = new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide, alphaTest: 0.36, alphaToCoverage: true, specularIntensity: 0.12 });
   const limb: N = attribute('limb', 'vec4'), leaf: N = limb.z;
   // Une finesse de moins que la normale : de loin, les découpes restent nettes.
   const blade: N = (texture(tex.leaves, uv()) as N).bias(-0.8).toVar();
   const rind: N = gain((texture(tex.photo.ecorce.c, uv()) as N).rgb);
-  const green: N = blade.rgb.mul(mix(vec3(0.95, 1.2, 0.8), vec3(1.55, 1.6, 0.9), tint));
+  const green: N = blade.rgb.mul(mix(vec3(0.6, 0.86, 0.42), vec3(1.12, 1.24, 0.56), tint));
   const rust: N = vec3(blade.g).mul(vec3(0.95, 0.62, 0.34));
   const tone: N = mix(mix(mix(vec3(0.12, 0.1, 0.075), vec3(0.23, 0.21, 0.18), limb.w), vec3(0.2, 0.23, 0.07), step(1.5, limb.w)).mul(rind), mix(green, rust, limb.w), leaf).mul(limb.y).toVar();
   m.colorNode = vec4(tone, mix(float(1), blade.a, leaf));
   m.normalNode = toView((normal as N).toVertexStage().normalize());
-  // Mat : un reflet rasant blanchirait des bouquets entiers.
   m.roughness = 0.9;
   m.emissiveNode = tone.mul(filtered).mul(leaf).add(throughLight(tone.mul(vec3(0.8, 1, 0.28)), limb.y.mul(leaf).mul(0.26)));
   return m;

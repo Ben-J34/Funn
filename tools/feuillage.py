@@ -85,19 +85,19 @@ def bouquet(leaves, rand):
     out = Image.new('RGBA', (S, S))
     # Une branche ramifiée ; les rameaux du fond d'abord, plus sombres.
     twigs = [((512, 1016), 0, 640, 1.0)]
-    for i, t in enumerate((0.16, 0.3, 0.42, 0.55, 0.68, 0.8)):
+    for i, t in enumerate((0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)):
         for side in (-1, 1):
-            twigs.append(((512, 1016 - 640 * t), side * (64 - 30 * t), 400 - 190 * t, 0.62 + 0.1 * (i % 3)))
+            twigs.append(((512, 1016 - 640 * t), side * (74 - 38 * t + rand.uniform(-8, 8)), (440 - 210 * t) * rand.uniform(0.8, 1.12), 0.5 + 0.17 * (i % 4)))
     for (x0, y0), lean, long, light in sorted(twigs, key=lambda t: t[3]):
         a = np.radians(lean)
         path = [(x0 + np.sin(a) * long * t, y0 - np.cos(a) * long * t) for t in np.linspace(0, 1, 8)]
         stem(out, path, 9 if lean else 14, (62, 58, 34, 255))
-        many = 12 if lean else 14
+        many = 26 if lean else 32
         for i in range(many):
-            t = 0.2 + 0.8 * i / (many - 1)
+            t = 0.12 + 0.88 * i / (many - 1)
             side = -1 if i % 2 else 1
-            put(out, leaves[rand.integers(len(leaves))], x0 + np.sin(a) * long * t, y0 - np.cos(a) * long * t, -lean + side * (70 - 40 * t + rand.uniform(-12, 12)), (190 - 50 * t) * rand.uniform(0.8, 1.15), 0.95, light * rand.uniform(0.85, 1.12))
-        put(out, leaves[1], *path[-1], -lean, 150, 0.95, light)
+            put(out, leaves[rand.integers(len(leaves))], x0 + np.sin(a) * long * t, y0 - np.cos(a) * long * t, -lean + side * (72 - 40 * t + rand.uniform(-22, 22)), (122 - 30 * t) * rand.uniform(0.7, 1.2), 0.95, light * rand.uniform(0.62, 1.2))
+        put(out, leaves[1], *path[-1], -lean, 100, 0.95, light)
     return out
 
 

@@ -23,7 +23,7 @@ import { Person, loadPeople } from './world/people';
 import { FOLK } from './survival/meeting';
 import { CLEARED, createTraces, hearthSolids } from './world/traces';
 import { Rain } from './world/rain';
-import { SkyCycle, createSky, daylight, sunDir } from './world/sky';
+import { SkyCycle, createSky, daylight, fogDensity, sunColor, sunDir } from './world/sky';
 import { heightAt, shoreZ } from './world/terrain';
 import { rockMaterial, soaked, terrainMaterial, windForce, woodMaterial } from './world/materials';
 import { Animals } from './world/animals';
@@ -79,7 +79,7 @@ async function boot(): Promise<void> {
   const folkFiles = first ? null : loadPeople([...FOLK], tex, q.folkRange);
   await step('Le jour se lève', 0.1);
 
-  const sky = createSky(tex);
+  const sky = createSky(tex, q);
   sky.dome.layers.set(DETAIL);
   scene.add(sky.dome);
   scene.fogNode = sky.fogNode;
@@ -97,7 +97,8 @@ async function boot(): Promise<void> {
   sun.shadow.camera.layers.enable(DETAIL);
   sun.shadow.autoUpdate = q.shadowEvery === 1;
   scene.add(sun, sun.target);
-  const cycle = new SkyCycle(renderer, scene, sky.bakeScene, sun, q.skyStep);
+  view.shafts = { light: sun, dir: sunDir, tint: sunColor, haze: fogDensity };
+  const cycle = new SkyCycle(renderer, scene, sky.bakeScene, sky.clouds, sun, q.skyStep);
   cycle.onLightning = (far) => sound.thunder(far);
   const rain = new Rain(q);
   scene.add(rain.mesh);
