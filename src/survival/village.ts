@@ -148,7 +148,7 @@ export class Hamlet {
     if (ripe) {
       // Elle garde un pied pour replanter, et met de côté les variétés nées du voisinage.
       const { matter, beside } = ripe.crop!;
-      for (const [m, n] of reap(ripe.crop!)) store.add(m, m.key === matter.key ? n - 1 : n);
+      for (const [m, n] of reap(ripe.crop!, now)) store.add(m, m.key === matter.key ? n - 1 : n);
       ripe.crop = { matter, ...(beside && { beside }), since: now, water: s.well ? [now] : [] };
       return;
     }

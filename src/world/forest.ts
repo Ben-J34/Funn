@@ -4,6 +4,7 @@ import type { Quality } from '../core/quality';
 import { rng } from '../core/noise';
 import { DETAIL } from '../core/renderer';
 import { Sculpt, foliageMaterial } from './foliage';
+import { evergreen } from './year';
 import { blown, gustAt, windForce } from './gusts';
 import { TREES, shakeTree } from './plants';
 import { MANGROVE, river } from './grande';
@@ -44,10 +45,10 @@ function giant(level: number): THREE.BufferGeometry {
   const rand = rng(31), s = new Sculpt(v(0, 5.6, 0)), sides = [9, 6, 4][level];
   const lean = (t: number) => v(0.5 * t * t, 5.4 * t, -0.35 * t * t);
   s.tube(Array.from({ length: [7, 5, 3][level] }, (_, i) => lean(i / ([7, 5, 3][level] - 1))), (t) => 0.2 + 0.1 * (1 - t) + 0.3 * Math.exp(-t * 11), sides, 0.35, () => 0, 0.8);
-  const fork = lean(1), limbs = [6, 5, 0][level];
+  const fork = lean(1), limbs = [6, 5, 3][level];
   for (let i = 0; i < limbs; i++) {
     const a = i * 2.4 + 0.4, out = v(Math.cos(a), 0, Math.sin(a)), long = 2.1 + rand() * 1.1;
-    s.tube([0, 0.4, 1].map((t) => fork.clone().add(v(0, -0.5 + 1.75 * t ** 0.8, 0)).addScaledVector(out, long * t)), (t) => 0.13 - 0.09 * t, level ? 3 : 5, 0.35, (t) => t * 0.1, 0.55);
+    s.tube((level === 2 ? [0, 1] : [0, 0.4, 1]).map((t) => fork.clone().add(v(0, -0.5 + 1.75 * t ** 0.8, 0)).addScaledVector(out, long * t)), (t) => 0.13 - 0.09 * t, level ? 3 : 5, 0.35, (t) => t * 0.1, 0.55);
   }
   crown(s, level, rand, [
     { at: fork.clone().add(v(0.1, 1.75, -0.1)), wide: 1.65, high: 1.05 },
@@ -125,9 +126,10 @@ function mangrove(level: number): THREE.BufferGeometry {
     const a = i * 2.39996 + rand() * 0.4, reach = 0.75 + rand() * 0.95, from = 0.85 + rand() * 0.75;
     s.tube([[0, 0.25, 0.45, 0.65, 0.82, 1], [0, 0.3, 0.55, 0.78, 1], [0, 0.6, 1]][level].map((t) => v(Math.cos(a) * reach * Math.sin(t * 1.57), from * (1 - t ** 2.2) - 0.75 * t ** 3, Math.sin(a) * reach * Math.sin(t * 1.57))), (t) => 0.055 - 0.022 * t, level ? 3 : 5, 0.7, () => 0, 0.7);
   }
-  for (let i = 0; i < [5, 4, 0][level]; i++) {
+  // De loin aussi, il faut des branches : sans elles, la cime flotte au-dessus du tronc.
+  for (let i = 0; i < [5, 4, 3][level]; i++) {
     const a = i * 2.2 + 0.6, out = v(Math.cos(a), 0, Math.sin(a)), long = 1.1 + rand() * 0.6;
-    s.tube([0, 0.5, 1].map((t) => fork.clone().add(v(0, 0.9 * t ** 0.8, 0)).addScaledVector(out, long * t)), (t) => 0.075 - 0.05 * t, 4, 0.5, (t) => t * 0.1, 0.6);
+    s.tube((level === 2 ? [0, 1] : [0, 0.5, 1]).map((t) => fork.clone().add(v(0, 0.9 * t ** 0.8, 0)).addScaledVector(out, long * t)), (t) => 0.075 - 0.05 * t, level === 2 ? 3 : 4, 0.5, (t) => t * 0.1, 0.6);
   }
   crown(s, level, rand, Array.from({ length: 5 }, (_, i) => {
     const a = i * 2.2 + 0.6, out = i ? 0.95 + 0.4 * ((i * 0.618) % 1) : 0.1;
@@ -321,7 +323,7 @@ export class Forest {
       const level = d < q.treeRange ? 0 : d < q.treeRange * 2.3 ? 1 : 2, k = all.indexOf(this.batches[t.species]![level]);
       const { spot, form } = all[k], i = all[k].n++ * 4;
       (spot.array as Float32Array).set([t.x, t.y - 0.08, t.z, t.yaw], i);
-      (form.array as Float32Array).set([t.size, t.high, (id * 0.618) % 1, id], i);
+      (form.array as Float32Array).set([t.size, t.high, t.species === 'paletuvier' ? evergreen((id * 0.618) % 1) : (id * 0.618) % 1, id], i);
       stamps[k] = (stamps[k] * 31 + id) % 1000003;
       this.shown++;
     }

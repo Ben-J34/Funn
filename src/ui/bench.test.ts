@@ -39,7 +39,7 @@ const buttons = (text: string) => root.all.filter((n) => n.tag === 'button' && n
 function open(known: Set<DiscoveryId>) {
   const bag = new Bag(), none = () => {};
   for (const m of Object.values(BASES)) bag.add(m, 2);
-  const bench = new make(bag, new Belt(), known, { paint: none } as unknown as Thumbs, { assemble: () => null, drop: none, hold: none, eat: none, release: none, holding: () => null, stow: none, strap: none, close: none, chronicle: () => null });
+  const bench = new make(bag, new Belt(), known, { paint: none } as unknown as Thumbs, { assemble: () => null, drop: none, hold: none, eat: none, release: none, holding: () => null, stow: none, strap: none, close: none, chronicle: () => null, almanac: () => '' });
   bench.toggle(true, 'carnet');
   for (const b of BRANCHES) if (root.all.find((n) => n.className === 'fold' && n.textContent.startsWith(b.name))!.attributes['aria-expanded'] === 'false') buttons(b.name)[0].onclick!();
   return bench;

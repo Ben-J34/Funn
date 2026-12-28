@@ -6,6 +6,7 @@ import { fbm, rng, smoothstep as ease } from '../core/noise';
 import { DETAIL } from '../core/renderer';
 import { KIND, unpackSpot, walker, type Crop } from './crop';
 import { Sculpt, foliageMaterial } from './foliage';
+import { grassy } from './year';
 import { herbCrop, litterCrop } from './herbs';
 import { filtered, throughLight, toView, windSway } from './materials';
 import { isle } from './isle';
@@ -173,7 +174,8 @@ function shrubCrop(q: Quality, ground: Ground): Crop {
   const kind: N = smoothstep(0.52, 0.6, fract(spot.x.mul(3.7).add(spot.z.mul(1.9)))).toVertexStage();
   const tipped: N = smoothstep(0.72, 1, leaf.x);
   const green: N = mix(vec3(0.04, 0.05, 0.02), vec3(0.13, 0.16, 0.062), leaf.x), heath: N = mix(vec3(0.05, 0.045, 0.022), mix(vec3(0.12, 0.115, 0.055), vec3(0.24, 0.13, 0.16), tipped), leaf.x);
-  const tone: N = mix(green, heath, kind).mul(leaf.y.mul(0.35).add(0.75)).toVar();
+  const plain: N = mix(green, heath, kind).mul(leaf.y.mul(0.35).add(0.75));
+  const tone: N = mix(plain, grassy(plain, fract(spot.x.mul(5.1).add(spot.z.mul(2.3))).toVertexStage(), leaf.x), 0.7).toVar();
   material.colorNode = tone;
   const spun = (v: N, turn: N): N => vec3(v.x.mul(cos(turn)).add(v.z.mul(sin(turn))), v.y, v.z.mul(cos(turn)).sub(v.x.mul(sin(turn))));
   const turnOf: N = fract(spot.x.mul(12.9).add(spot.z.mul(78.2))).mul(6.283);
@@ -263,10 +265,11 @@ function grassCrop(q: Quality, ground: Ground): Crop {
   const hue: N = fract(spot.x.mul(7.31).add(spot.z.mul(3.77)).add(spine.x.mul(9))).toVertexStage();
   // Pied brun et sombre, pointe verte ou blondie selon le brin.
   const tone: N = mix(vec3(0.045, 0.042, 0.018), mix(vec3(0.085, 0.13, 0.026), vec3(0.3, 0.215, 0.085), hue.mul(hue)), tip.pow(0.75)).toVar();
-  material.colorNode = tone;
+  const live: N = grassy(tone, hue, tip).toVar();
+  material.colorNode = live;
   // Normale du sol, à peine tournée par brin : les deux faces prennent la même lumière, sans scintiller.
   material.normalNode = toView(vec3(spine.x.mul(4), 1, spine.y.mul(4)).normalize());
-  material.emissiveNode = throughLight(tone, tip).add(tone.mul(filtered).mul(0.8));
+  material.emissiveNode = throughLight(live, tip).add(live.mul(filtered).mul(0.8));
   material.positionNode = Fn(() => {
     const { at, size, turn, thin } = unpackSpot(q.bladeRange);
     const g: N = positionGeometry;

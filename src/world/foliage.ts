@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, mix, step, texture, uv, vec3, vec4 } from 'three/tsl';
+import { attribute, float, mix, select, step, texture, uv, vec3, vec4 } from 'three/tsl';
 import { filtered, gain, throughLight, toView } from './materials';
 import type { Textures } from './textures';
 import type { N } from './tsl';
+import { leafing, leafy } from './year';
 
 /** Cases de l'atlas des feuillages (`tools/feuillage.py`) : colonne et rangée, à partir du bas. L'attache est en bas, au milieu. */
 export const LEAF = { bouquet: [0, 2], fronde: [1, 2], palme: [0, 1], feuille: [1, 1], houppe: [0, 0], cime: [1, 0] } as const;
@@ -117,11 +118,13 @@ export function foliageMaterial(tex: Textures, tint: N, normal: N): THREE.MeshPh
   const blade: N = (texture(tex.leaves, uv()) as N).bias(-0.8).toVar();
   const rind: N = gain((texture(tex.photo.ecorce.c, uv()) as N).rgb);
   const green: N = blade.rgb.mul(mix(vec3(0.6, 0.86, 0.42), vec3(1.12, 1.24, 0.56), tint));
+  // Palmes, frondes et larges feuilles restent vertes ; bouquets et cimes tournent, puis s'éclaircissent.
+  const cell: N = uv(), falls: N = select(cell.y.lessThan(1 / 3).or(cell.y.greaterThan(2 / 3).and(cell.x.lessThan(0.5))), float(1), float(0)), { turned, bare } = leafing(tint, falls);
   const rust: N = vec3(blade.g).mul(vec3(0.95, 0.62, 0.34));
-  const tone: N = mix(mix(mix(vec3(0.17, 0.142, 0.108), vec3(0.27, 0.25, 0.215), limb.w), vec3(0.2, 0.23, 0.07), step(1.5, limb.w)).mul(rind), mix(green, rust, limb.w), leaf).mul(limb.y).toVar();
-  m.colorNode = vec4(tone, mix(float(1), blade.a, leaf));
+  const tone: N = mix(mix(mix(vec3(0.17, 0.142, 0.108), vec3(0.27, 0.25, 0.215), limb.w), vec3(0.2, 0.23, 0.07), step(1.5, limb.w)).mul(rind), mix(leafy(green, tint, turned), rust, limb.w), leaf).mul(limb.y).toVar();
+  m.colorNode = vec4(tone, mix(float(1), blade.a.mul(float(1).sub(bare)), leaf));
   m.normalNode = toView((normal as N).toVertexStage().normalize());
   m.roughness = 0.9;
-  m.emissiveNode = tone.mul(filtered).mul(leaf.mul(0.45).add(0.55)).add(throughLight(tone.mul(vec3(0.8, 1, 0.28)), limb.y.mul(leaf).mul(0.26)));
+  m.emissiveNode = tone.mul(filtered).mul(leaf.mul(0.45).add(0.55)).add(throughLight(tone.mul(mix(vec3(0.8, 1, 0.28), vec3(1, 0.8, 0.3), turned)), limb.y.mul(leaf).mul(0.26)));
   return m;
 }

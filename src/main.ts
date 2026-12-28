@@ -14,6 +14,7 @@ import { bindFullscreen, onResize, resumeFullscreen } from './ui/screen';
 import { Thumbs } from './ui/thumbs';
 import { Sound } from './audio/sound';
 import { Climate } from './survival/climate';
+import { ASTIR } from './survival/seasons';
 import { load } from './survival/save';
 import { LANDFALL } from './survival/voyage';
 import { HEARTH } from './world/grande';
@@ -37,6 +38,7 @@ import { Items } from './world/items';
 import { loadModels } from './world/models';
 import { createStrand } from './world/strand';
 import { Swarms } from './world/swarms';
+import { turnYear } from './world/year';
 import { Raft } from './world/raft';
 import { Tackle } from './world/tackle';
 import { Forest, plantJungle } from './world/forest';
@@ -209,6 +211,7 @@ async function boot(): Promise<void> {
   rootShade(tex, [...rocks.boulders.map((b): [number, number, number] => [b.mesh.position.x, b.mesh.position.z, b.size * 0.75]), ...trunks.map((t): [number, number, number] => [t.x, t.z, t.radius * 0.4])]);
   wind.update(0, climate.days, climate.sun[1], climate.clouds);
   shareWind();
+  turnYear(climate.days, climate.soaked);
   cycle.update(climate, 0);
   // Les alentours sont semés avant la première image ; le reste, à mesure qu'on s'en approche.
   zones.update(spawn, 60);
@@ -234,8 +237,9 @@ async function boot(): Promise<void> {
     zones.update(eye);
     game.update(dt, clock.getElapsed());
     forest.update(eye, camera, dt);
+    turnYear(climate.days, climate.soaked);
     cycle.update(climate, dt);
-    swarms.update(daylight.value, climate.rain, eye);
+    swarms.update(daylight.value, climate.rain, eye, ASTIR.lezard(climate.days));
     rain.update(climate.rain, eye, game.sheltered, dt);
     soaked.value = climate.soaked;
     if (raft.exists) ocean.calm.value.set(raft.group.position.x, raft.group.position.z);

@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Fn, attribute, cos, float, mix, normalLocal, positionGeometry, select, sin, uniform, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, rng } from '../core/noise';
+import { ASTIR } from '../survival/seasons';
 import type { Items } from './items';
 import type { Forest, Trunk } from './forest';
 import { PLAIN } from './grande';
@@ -105,6 +106,8 @@ const KINDS: Record<Species, Kind> = {
 };
 
 export interface Animal {
+  /** Son rang dans son espèce, de 0 à 1 : les derniers s'absentent les premiers. */
+  rank: number;
   species: Species;
   kind: Kind;
   object: THREE.Object3D;
@@ -245,6 +248,10 @@ export class Animals {
   /** Une volée part : l'oreille l'apprend avant l'œil. */
   onFlush: (at: THREE.Vector3) => void = () => {};
 
+  /** L'heure de l'île : à chaque saison ses bêtes. */
+  private days = 0;
+  private leapt = false;
+
   /** Ouvrages du joueur : on les contourne. */
   wall: (x: number, z: number) => boolean = () => false;
 
@@ -267,7 +274,7 @@ export class Animals {
         object.castShadow = species !== 'lezard';
         object.position.set(x, heightAt(x, z), z);
         this.group.add(object);
-        this.list.push({ species, kind: KINDS[species], object, home: new THREE.Vector2(x, z), yaw: this.rand() * 6.28, heading: 0, pace: 0, alert: 0, falling: 0, hp: KINDS[species].hp, mood: this.rand() * 4, state: 'repos', stride: 0, gone: 0 });
+        this.list.push({ rank: (i + 0.5) / n, species, kind: KINDS[species], object, home: new THREE.Vector2(x, z), yaw: this.rand() * 6.28, heading: 0, pace: 0, alert: 0, falling: 0, hp: KINDS[species].hp, mood: this.rand() * 4, state: 'repos', stride: 0, gone: 0 });
         i++;
       }
     };
@@ -373,7 +380,10 @@ export class Animals {
     return true;
   }
 
-  update(dt: number, now: number, eye: THREE.Vector3, running: boolean, gullsOut: boolean): void {
+  update(dt: number, now: number, eye: THREE.Vector3, running: boolean, gullsOut: boolean, days: number): void {
+    // Après un somme ou une traversée, chacune est déjà à sa place.
+    this.leapt = Math.abs(days - this.days) > 0.03;
+    this.days = days;
     for (const a of this.list) this.live(a, dt, now, eye, running);
     for (const f of this.flocks) this.flutter(f, dt, now, eye, running);
     for (const g of this.gulls) {
@@ -387,6 +397,10 @@ export class Animals {
       const beat = Math.max(0, Math.sin(now * 0.5 + g.phase * 2)) ** 3, t8 = now * 8 + g.phase;
       g.object.userData.pose.set(Math.sin(t8) * 0.5 * beat + 0.1 + 0.03 * Math.sin(now * 1.3 + g.phase), Math.sin(t8 - 1.1) * 0.7 * beat - 0.22, 0, 0);
     }
+  }
+
+  private asleep(a: Animal): boolean {
+    return a.rank > ASTIR[a.species](this.days);
   }
 
   private live(a: Animal, dt: number, now: number, eye: THREE.Vector3, running: boolean): void {
@@ -403,6 +417,7 @@ export class Animals {
     if (a.gone > 0) {
       a.gone -= dt;
       if (a.gone > 0) return;
+      if (this.asleep(a)) { a.gone = 8; return; }
       if (Math.hypot(a.home.x - eye.x, a.home.y - eye.z) < 14) { a.gone = 10; return; }
       p.set(a.home.x, heightAt(a.home.x, a.home.y), a.home.y);
       a.hp = k.hp;
@@ -411,6 +426,12 @@ export class Animals {
     }
     const dx = p.x - eye.x, dz = p.z - eye.z, d = Math.hypot(dx, dz);
     a.object.visible = d < 60;
+    // Elle s'en va hors de vue, et revient avec la belle saison.
+    if ((d > 60 || this.leapt) && this.asleep(a)) {
+      a.gone = 8;
+      a.object.visible = false;
+      return;
+    }
     if (d > 70) return;
     a.mood -= dt;
     const wary = k.wary * (running ? 2 : 1);

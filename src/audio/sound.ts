@@ -19,6 +19,8 @@ export interface Ambience {
   fire: number;
   firePan: number;
   night: boolean;
+  /** Part des insectes et des oiseaux qu'on entend à cette saison. */
+  stir: number;
   /** Épaisseur de la jungle alentour, 0 à 1. */
   jungle: number;
 }
@@ -134,9 +136,9 @@ export class Sound {
     set(L.feu, a.fire * 0.16, 170 + 60 * Math.sin(t * 5), a.firePan * 0.7);
     // Stridulation : plus grave et plus dense la nuit, par vagues ; la pluie la fait taire.
     const buzz = 0.55 + 0.45 * Math.sin(t * 0.21) * Math.sin(t * 0.083 + 1), rasp = 0.6 + 0.4 * Math.sin(t * (a.night ? 19 : 31));
-    set(L.insectes, a.jungle * buzz * rasp * (1 - Math.min(1, a.rain * 2)) * (a.night ? 0.1 : 0.055), a.night ? 4100 : 5600);
+    set(L.insectes, a.jungle * buzz * rasp * (1 - Math.min(1, a.rain * 2)) * a.stir * (a.night ? 0.1 : 0.055), a.night ? 4100 : 5600);
     if (a.jungle > 0.1 && a.rain < 0.3 && (this.nextSong -= dt) <= 0) {
-      this.nextSong = (a.night ? 5 : 2.5) + Math.random() * 9;
+      this.nextSong = ((a.night ? 5 : 2.5) + Math.random() * 9) / (0.25 + 0.75 * a.stir);
       this.song(a.night, 0.02 + 0.02 * a.jungle);
     }
     if (Math.random() < a.fire * dt * 13) {

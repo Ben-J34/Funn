@@ -10,6 +10,7 @@ import { isle } from './isle';
 import { WORLD_SIZE } from './terrain';
 import { REEFS, SOILS, type Textures } from './textures';
 import type { N } from './tsl';
+import { grassy, rime, rousse } from './year';
 
 /** Projection sur trois axes : ni UV ni étirement sur les parois. À créer une fois par matériau, puis à appeler par texture. */
 function facing(p: N, n: N): (tex: THREE.Texture, scale: number, layer?: number) => { value: N; normal: N } {
@@ -162,14 +163,14 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   /** Herbe et ombre portée par les rochers, relevées à l'échelle de l'île. */
   const plan: N = (texture(tex.height, p.xz.div(WORLD_SIZE).add(0.5)) as N).level(0).toVar();
   const blade: N = texture(tex.noise, p.xz.mul(1.7)).g;
-  const grass: N = mix(vec3(0.034, 0.045, 0.012), vec3(0.15, 0.148, 0.045), texture(tex.noise, p.xz.mul(0.31)).g.mul(0.6).add(blade.mul(0.4))).mul(sod);
+  const grass: N = grassy(mix(vec3(0.034, 0.045, 0.012), vec3(0.15, 0.148, 0.045), texture(tex.noise, p.xz.mul(0.31)).g.mul(0.6).add(blade.mul(0.4))).mul(sod), blade, float(0));
 
   // Le relief fin de la roche décide où le sable s'accumule : transitions nettes, pas de fondu mou.
   const steep: N = smoothstep(0.80, 0.90, n.y.sub(relief.sub(0.5).mul(0.3)).sub(smoothstep(3, 7, p.y).mul(0.06))).toVar();
   const green: N = smoothstep(1.9, 3.4, p.y.add(blotch.sub(0.5).mul(3)).add(blade.sub(0.5).mul(1.4))).mul(steep);
   // Entre les touffes : brindilles, feuilles sèches et mousse, telles que photographiées, et des plaques de cailloux.
   const strewn: N = turned.mul(0.36), gritty: N = p.xz.mul(0.31);
-  const fallen: N = soil('litiere', strewn).pow(2.2).mul(vec3(0.6, 0.7, 0.62)).toVar(), stones: N = gain(soil('cailloutis', gritty)).mul(mix(vec3(0.12, 0.105, 0.085), vec3(0.3, 0.265, 0.21), blotch)).toVar();
+  const fallen: N = soil('litiere', strewn).pow(2.2).mul(mix(vec3(0.6, 0.7, 0.62), vec3(0.8, 0.66, 0.48), rousse)).toVar(), stones: N = gain(soil('cailloutis', gritty)).mul(mix(vec3(0.12, 0.105, 0.085), vec3(0.3, 0.265, 0.21), blotch)).toVar();
   const broad: N = texture(tex.noise, p.xz.mul(0.037).add(0.15)).r, torn: N = blade.sub(0.5).mul(0.22);
   const bed: N = smoothstep(0.44, 0.56, broad.add(torn)).mul(0.85).toVar();
   const stony: N = smoothstep(0.6, 0.68, texture(tex.noise, p.xz.mul(0.029).add(0.7)).r.add(torn)).toVar();
@@ -193,7 +194,7 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   // Près du volcan, le sol nu est une cendre noire où l'herbe reprend par touffes.
   const cinder: N = ash ? mix(vec3(0.05, 0.047, 0.048), vec3(0.115, 0.1, 0.095), blade).mul(shot.r).mul(ash.tone.mul(2.4)) : null;
   const lawn: N = mix(mix(grass, fallen, bed), stones, stony), open: N = mix(mix(sand, mix(litter, fallen, bed.mul(0.6)), turf.mul(0.85)), lawn, green), ground: N = ash ? mix(open, cinder, ash.much.mul(float(1).sub(smoothstep(0.35, 0.8, plan.g).mul(0.75)))) : open;
-  const dry: N = mix(cliff, mix(ground, floor, deep), steep).mul(float(1).sub(plan.b.mul(0.42)));
+  const dry: N = mix(cliff, rime(mix(ground, floor, deep), blade.mul(0.5).add(blotch.mul(0.5)), green.max(turf).mul(float(1).sub(deep.mul(0.7)))), steep).mul(float(1).sub(plan.b.mul(0.42)));
   // Les rides ne marquent que par endroits ; ailleurs le sable est lisse, piétiné par la mer.
   const ripples: N = smoothstep(0.38, 0.66, texture(tex.noise, p.xz.mul(0.052).add(0.2)).r).mul(0.42).add(0.1).toVar();
   const waves: N = ride.xy.sub(0.5).mul(ripples).add(grain.xy.sub(0.5).mul(float(1.3).mul(float(1).sub(far.mul(0.7)))));

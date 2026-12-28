@@ -10,6 +10,7 @@ import { Clouds, cloudTone } from './clouds';
 import type { Climate } from '../survival/climate';
 import type { Textures } from './textures';
 import type { N } from './tsl';
+import { brumes, pluies, rousse } from './year';
 
 type RGB = [number, number, number];
 
@@ -199,7 +200,7 @@ export class SkyCycle {
       const l = (c[0] + c[1] + c[2]) / 3;
       out.set(l + (c[0] - l) * keep, l + (c[1] - l) * keep, l * 1.04 + (c[2] - l) * keep).multiplyScalar(dim);
     };
-    const keep = 1 - 0.65 * grey;
+    const mist = brumes.value as number, keep = 1 - 0.65 * grey - 0.3 * mist * (1 - grey);
     veil(hazeBase.value, h.base, keep, 1 - 0.42 * grey);
     veil(zenith.value, h.zenith, keep, 1 + 0.15 * grey);
     veil(glow.value, h.glow, keep, 1 - 0.9 * grey);
@@ -211,10 +212,11 @@ export class SkyCycle {
     behind.value = Math.min(1, Math.max(0.2, 0.6 + 2 * sunDir.value.z));
     stars.value = Math.min(1, Math.max(0, (-0.08 - sun[1]) / 0.2)) * (1 - grey);
     daylight.value = h.daylight * (1 - 0.35 * grey);
-    fogDensity.value = h.fog * isle.haze * (1 + 0.5 * grey + 0.7 * rain);
+    fogDensity.value = h.fog * isle.haze * (1 + 0.5 * grey + 0.7 * rain) * (1 + 1.5 * mist + 0.25 * pluies.value);
 
-    this.light.color.setRGB(h.tint[0], h.tint[1], h.tint[2]);
-    this.light.intensity = h.power * (1 - 0.93 * grey);
+    // Un peu plus d'ambre quand l'herbe a blondi.
+    this.light.color.setRGB(h.tint[0], h.tint[1] * (1 - 0.05 * rousse.value), h.tint[2] * (1 - 0.14 * rousse.value));
+    this.light.intensity = h.power * (1 - 0.93 * grey) * (1 - 0.18 * mist);
 
     this.storm(climate, dt);
     // Three ne rafraîchit un matériau sans nœud (écorce, animaux) que si cette intensité change :

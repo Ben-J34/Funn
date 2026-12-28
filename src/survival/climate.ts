@@ -1,3 +1,5 @@
+import { bite, calmDays, seasonOf, sunShare } from './seasons';
+
 /**
  * Le temps qui passe et le temps qu'il fait. Tout découle de `days`, seul nombre à sauvegarder :
  * même instant, même ciel. Aucune dépendance au rendu.
@@ -11,7 +13,7 @@ export const DAWN = (DAWN_ANGLE / Math.PI) * DAYLIGHT;
 
 /** Orbite inclinée : lever sur la mer, près de l'épave, midi à 51°, coucher derrière la montagne. */
 const EAST = 1.92;
-const TILT_UP = 0.78, TILT_SIDE = Math.sqrt(1 - TILT_UP * TILT_UP);
+const TILT_UP = 0.78;
 
 /** Côté du couchant, à plat (x, z). */
 export const WEST: [number, number] = [-Math.cos(EAST), -Math.sin(EAST)];
@@ -22,7 +24,9 @@ export function sunAt(days: number): Vec {
   const t = days - Math.floor(days);
   const a = t < DAYLIGHT ? (t / DAYLIGHT) * Math.PI : Math.PI * (1 + (t - DAYLIGHT) / (1 - DAYLIGHT));
   const c = Math.cos(a), s = Math.sin(a), ex = Math.cos(EAST), ez = Math.sin(EAST);
-  return [ex * c - ez * TILT_SIDE * s, TILT_UP * s, ez * c + ex * TILT_SIDE * s];
+  // Selon la saison, l'orbite se couche : midi plus ou moins haut, lever et coucher au même endroit.
+  const up = TILT_UP * sunShare(days), side = Math.sqrt(1 - up * up);
+  return [ex * c - ez * side * s, up * s, ez * c + ex * side * s];
 }
 
 const smooth = (a: number, b: number, x: number) => {
@@ -39,7 +43,7 @@ export function stormAt(days: number): number {
   let force = 0;
   const now = Math.floor(days * 2);
   for (const i of [now - 1, now, now + 1]) {
-    if (i < 1 || (i > 1 && chance(i) < 0.5)) continue;
+    if (i < 1 || (i > 1 && chance(i) < calmDays[seasonOf(i / 2)])) continue;
     const first = i === 1;
     const center = first ? 0.46 : i * 0.5 + 0.15 + 0.2 * chance(i + 0.3);
     const width = first ? 0.12 : 0.1 + 0.08 * chance(i + 0.6);
@@ -79,7 +83,7 @@ export class Climate {
   /** Multiplie le refroidissement : 1 à l'aube par temps sec. */
   get chill(): number {
     const h = this.sun[1];
-    return 1 - 0.35 * smooth(0.25, 0.6, h) * (1 - this.clouds) + 0.6 * smooth(0, -0.25, h) + 0.7 * this.rain;
+    return 1 - 0.35 * smooth(0.25, 0.6, h) * (1 - this.clouds) + 0.6 * smooth(0, -0.25, h) + 0.7 * this.rain + bite(this.days);
   }
 
   /** Dormir ou s'effondrer : la nuit passe d'un trait, une sieste ne prend qu'un moment. */

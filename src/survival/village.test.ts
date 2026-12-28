@@ -76,7 +76,7 @@ it('cultive de vraies parcelles : récolte, ressème, arrose', () => {
   const ripe: Crop = { matter: igname, since: 1, water: [1, 2, 3] }, plots: Site['plots'] = [{ crop: ripe }, {}];
   const h = new Hamlet({ folk: [{ who: 'semeuse', since: 10 }], seen: 10, done: {}, owed: 0, turn: 0 }, 10), s = site({ store: bag([poisson, 5]), plots });
   expect(growth(ripe, 10)).toBe(1);
-  h.advance(s, 11, true);
+  h.advance(s, 10.9, true);
   expect(s.store!.count(igname.key)).toBeGreaterThan(0);
   expect(plots.every((p) => p.crop && p.crop.since >= 10 && p.crop.water.length > 0)).toBe(true);
 });

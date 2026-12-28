@@ -1,6 +1,7 @@
 import { breeds, cross } from '../craft/breed';
 import { BASES, pieceCount, type BaseId, type Matter } from '../craft/matter';
 import { stormAt } from './climate';
+import { bounty, vigour } from './seasons';
 
 /**
  * Cultiver : ce qui vit encore pousse, d'autant plus vite que la terre a bu. Tout se calcule d'après `days` ;
@@ -45,16 +46,16 @@ export const damp = (c: Pick<Crop, 'water'>, days: number): boolean =>
 export function growth(c: Crop, days: number): number {
   let g = 0;
   const rate = (1 + c.matter.props.instabilite) * (1 + soil.rich);
-  for (let t = c.since; t < days && g < 1; t += STEP) g += (Math.min(STEP, days - t) * rate) / (damp(c, t) ? WET : DRY);
+  for (let t = c.since; t < days && g < 1; t += STEP) g += (Math.min(STEP, days - t) * rate * vigour(t)) / (damp(c, t) ? WET : DRY);
   return Math.min(1, g);
 }
 
 /** Ce que rend un pied : toujours plus qu'on n'a planté. */
 export const yieldOf = (m: Matter): number => 2 + Math.round(2 * m.props.vivant);
 
-/** Ce que l'on cueille : la plante semée et, si une autre poussait à côté, leur enfant. */
-export function reap(c: Crop): [Matter, number][] {
-  const n = yieldOf(c.matter), child = c.beside ? cross(c.matter, c.beside, soil.bold) : c.matter;
+/** Ce que l'on cueille ce jour-là : la plante semée et, si une autre poussait à côté, leur enfant. */
+export function reap(c: Crop, days = 0): [Matter, number][] {
+  const n = yieldOf(c.matter) + bounty(days), child = c.beside ? cross(c.matter, c.beside, soil.bold) : c.matter;
   return child.key === c.matter.key ? [[c.matter, n]] : [[c.matter, Math.ceil(n / 2)], [child, Math.floor(n / 2)]];
 }
 

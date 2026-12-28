@@ -183,6 +183,7 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
 .fold::after, .found::after { content: ''; width: 7px; height: 7px; margin: 0 4px 4px 0; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .fold[aria-expanded='true']::after, .found[aria-expanded='true']::after { margin-bottom: -4px; transform: rotate(225deg); }
 .found { min-height: 36px; margin: -8px 0 0; font: 400 17px/1.2 Georgia, serif; }
+.almanac { margin: 0 0 10px; font-size: 14px; font-style: italic; color: var(--dim); }
 .branch .news { margin: 0 0 12px 27px; font-size: 14px; font-style: italic; color: var(--dim); }
 .branch .dark { margin: 0 0 12px 27px; font-size: 13px; color: var(--dim); opacity: 0.7; }
 .node { position: relative; margin-left: 6px; padding: 0 0 14px 20px; border-left: 1px solid var(--line); }

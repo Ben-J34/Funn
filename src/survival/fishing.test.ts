@@ -25,7 +25,7 @@ it('donne plus au large et aux heures basses, moins au même endroit', () => {
   expect(abundance({ ...day, depth: 4 })).toBeGreaterThan(abundance(day));
   expect(abundance({ ...day, sun: 0 })).toBeGreaterThan(abundance(day));
   expect(abundance({ ...day, tired: 3 })).toBeLessThan(abundance(day) / 2);
-  expect(speciesAt(4, true, 0.1)).toBe('lanterne');
-  expect(speciesAt(4, false, 0.1)).toBe('poisson');
-  expect(speciesAt(0.6, true, 0.1)).toBe('poisson');
+  expect(speciesAt(4, 1, 0.1)).toBe('lanterne');
+  expect(speciesAt(4, 0, 0.1)).toBe('poisson');
+  expect(speciesAt(0.6, 1, 0.1)).toBe('poisson');
 });

@@ -11,17 +11,19 @@ export interface Waters {
   rain: number;
   /** Prises récentes au même endroit : le coin se tait. */
   tired: number;
+  /** Ce que la saison fait monter ; 1 d'ordinaire. */
+  shoals?: number;
 }
 
 /** 1 pour une plage calme en plein jour ; divise le temps d'attente. */
 export function abundance(w: Waters): number {
   const low = Math.max(0, 1 - Math.abs(w.sun) / 0.3);
-  return ((0.8 + 0.5 * Math.min(1, w.depth / 3)) * (1 + 0.4 * low) * (1 + 0.3 * w.rain)) / (1 + 0.6 * w.tired);
+  return ((0.8 + 0.5 * Math.min(1, w.depth / 3)) * (1 + 0.4 * low) * (1 + 0.3 * w.rain) * (w.shoals ?? 1)) / (1 + 0.6 * w.tired);
 }
 
-/** Ce qui mord : la nuit, au large, quelque chose qui luit. */
-export function speciesAt(depth: number, night: boolean, roll: number): 'poisson' | 'lanterne' {
-  return night && depth > 1.6 && roll < 0.45 ? 'lanterne' : 'poisson';
+/** Ce qui mord : au large, quand l'eau est sombre (`dark` : 1 la nuit), quelque chose qui luit. */
+export function speciesAt(depth: number, dark: number, roll: number): 'poisson' | 'lanterne' {
+  return depth > 1.6 && roll < 0.45 * dark ? 'lanterne' : 'poisson';
 }
 
 export class Line {

@@ -18,6 +18,7 @@ import { isVariety } from './craft/breed';
 import type { Property } from './craft/matter';
 import type { Awakening } from './world/awakening';
 import { ageHue } from './world/awake';
+import { ASTIR, TURNS, almanac, gloom, seasonOf, shoals, vigour, yearAt, type Season } from './survival/seasons';
 import { Line, abundance, speciesAt } from './survival/fishing';
 import { Vitals } from './survival/vitals';
 import { Gait } from './player/gait';
@@ -205,6 +206,7 @@ export class Game {
   private readonly climate: Climate;
   private readonly sound: Sound;
   private sky = { night: false, clouds: false };
+  private season: Season | null = null;
   /** Abri où l'on se tient, s'il a un toit. */
   private shelter: ShelterState | null = null;
   get sheltered(): boolean {
@@ -240,6 +242,7 @@ export class Game {
       stow: (matter, n, into) => this.stow(matter, n, into),
       close: () => this.toggleBench(false),
       chronicle: () => (this.known.has('pierres') && this.world.awakening ? chronicle(this.world.awakening.circle, this.climate.days) : null),
+      almanac: () => almanac(this.climate.days),
     });
     this.syncBag();
     this.hold(this.bag.list().find((x) => x.matter.key === this.recall)?.matter ?? null);
@@ -431,7 +434,7 @@ export class Game {
     this.fly(dt, now);
     this.scatter(dt);
     this.fish(dt, now, free);
-    this.animals.update(dt, now, this.eye, this.player.running, !this.climate.night && this.climate.rain < 0.3);
+    this.animals.update(dt, now, this.eye, this.player.running, !this.climate.night && this.climate.rain < 0.3, this.climate.days);
     const visitor = { eye: this.eye, forward: this.forward, running: this.player.running, night: this.climate.night };
     this.world.folk?.update(dt, visitor);
     this.world.awakening?.update(dt, this.climate.days, this.eye, this.held);
@@ -490,6 +493,10 @@ export class Game {
     if (dusk && !this.sky.night) this.toast('Le jour baisse. La nuit sera froide.');
     else if (clouds && !this.sky.clouds) this.toast('Le vent tourne. Ça sent la pluie.');
     this.sky = { night: dusk, clouds };
+    this.items.vigour = vigour(c.days);
+    const season = seasonOf(c.days);
+    if (season !== (this.season ??= season)) this.later(6, () => this.toast(TURNS[season]));
+    this.season = season;
   }
 
   /** Force d'un don de l'île, de 0 à 1 ; nulle là où rien ne s'éveille. */
@@ -516,6 +523,7 @@ export class Game {
       fire: at ? 1 / (1 + (Math.hypot(at.x - p.x, at.z - p.z) / 2.2) ** 2) : 0,
       firePan: at ? side(at.x - p.x, at.z - p.z) : 0,
       night: climate.night,
+      stir: 0.12 + 0.88 * ASTIR.lezard(climate.days),
       jungle: jungle(p.x, p.z, h),
     });
   }
@@ -628,7 +636,7 @@ export class Game {
   private castLine(x: number, z: number): void {
     const pool = this.pool, c = this.climate;
     if (Math.hypot(pool.x - x, pool.z - z) > 12) Object.assign(pool, { x, z, tired: 0 });
-    this.line = new Line(abundance({ depth: -heightAt(x, z), sun: c.sun[1], rain: c.rain, tired: pool.tired }) * (1 + 0.7 * this.gift('souplesse')));
+    this.line = new Line(abundance({ depth: -heightAt(x, z), sun: c.sun[1], rain: c.rain, tired: pool.tired, shoals: shoals(c.days) }) * (1 + 0.7 * this.gift('souplesse')));
     this.tackle.cast(x, z);
     this.sound.play('lancer');
   }
@@ -639,7 +647,7 @@ export class Game {
     this.reel();
     if (result === 'effarouche') return this.toast('Trop tôt. Ce n’était qu’un frémissement.');
     if (result === 'rien') return;
-    const m = BASES[speciesAt(-heightAt(x, z), this.climate.night, Math.random())];
+    const m = BASES[speciesAt(-heightAt(x, z), this.climate.night ? 1 : gloom(this.climate.days), Math.random())];
     this.pool.tired++;
     this.sound.play('eau');
     this.effects.particles.burst('embrun', this.tackle.at.clone().setY(this.world.sea(x, z) + 0.1), 18);
@@ -684,7 +692,7 @@ export class Game {
   }
 
   private harvest(plot: Structure): void {
-    const picked = reap(plot.crop!);
+    const picked = reap(plot.crop!, this.climate.days);
     this.camp.sow(plot, undefined);
     this.sound.play('croissance');
     if (!this.hand.busy) this.hand.play('prendre');
@@ -1337,7 +1345,9 @@ export class Game {
     const { x, z } = this.eye, a = Math.random() * 6.283, d = 2 + Math.random() * 9, at = new THREE.Vector3(x + Math.sin(a) * d, 0, z + Math.cos(a) * d);
     const h = heightAt(at.x, at.z), blow = wind.force * wind.gust(at.x, at.z), roll = Math.random() / dt;
     if (jungle(at.x, at.z, h) > 0.25) {
-      if (roll < (blow - 0.45) * 5) this.effects.particles.burst('feuille', at.setY(h + 3 + Math.random() * 2.5), 1);
+      const { rousse } = yearAt(this.climate.days);
+      // À la saison rousse, elles tombent même sans vent.
+      if (roll < (blow - 0.45) * 5 + rousse * 2.2) this.effects.particles.burst(Math.random() < rousse ? 'rousse' : 'feuille', at.setY(h + 3 + Math.random() * 2.5), 1);
     } else if (h > 0.35 && h < 2.2 && this.climate.soaked < 0.3 && roll < (blow - 1) * 22) {
       this.effects.particles.burst('sable', at.setY(h + 0.05), 1, new THREE.Vector3(wind.x, 0, wind.z).multiplyScalar(2.5));
     }

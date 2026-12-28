@@ -49,6 +49,8 @@ export interface BenchActions {
   close(): void;
   /** Où en est l'île, en une ligne ; rien tant que son cercle n'a pas été vu. */
   chronicle(): string | null;
+  /** La saison, en une ligne. */
+  almanac(): string;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = ''): HTMLElementTagNameMap[K] {
@@ -352,7 +354,7 @@ export class Bench {
     const felt = (b: (typeof BRANCHES)[number]) => b.items.filter((d) => insight(d.id, this.known) === 'pressenti').length;
     // Au premier regard, la première catégorie où il reste une idée à creuser.
     this.unfolded ??= new Set([(BRANCHES.find(felt) ?? BRANCHES[0]).name]);
-    return BRANCHES.map((branch) => {
+    const branches = BRANCHES.map((branch) => {
       const box = el('section', '', 'branch'), found = branch.items.filter((d) => this.known.has(d.id)).length, ideas = felt(branch);
       const head = this.fold(branch.name, branch.name, 'fold');
       if (ideas) head.append(el('em', ideas > 1 ? `${ideas} idées` : '1 idée'));
@@ -394,6 +396,7 @@ export class Bench {
       if (dark) box.append(el('p', dark > 1 ? `${dark} autres, encore dans l’ombre` : 'Une autre, encore dans l’ombre', 'dark'));
       return box;
     });
+    return [el('p', this.actions.almanac(), 'almanac'), ...branches];
   }
 
   /** Titre qui déplie ou replie ce qui le suit. */

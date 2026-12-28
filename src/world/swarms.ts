@@ -131,9 +131,9 @@ export class Swarms {
     this.group.add(this.butterflies, this.fireflies, this.fish);
   }
 
-  /** `day` : 1 en plein jour, 0 la nuit ; la pluie met tout le monde à l'abri. */
-  update(day: number, rain: number, eye: THREE.Vector3): void {
-    const dry = Math.max(0, 1 - rain * 3), ease = (v: number) => Math.max(0, Math.min(1, v));
+  /** `day` : 1 en plein jour, 0 la nuit ; la pluie met tout le monde à l'abri. `stir` : part des insectes en vie à cette saison. */
+  update(day: number, rain: number, eye: THREE.Vector3, stir = 1): void {
+    const dry = Math.max(0, 1 - rain * 3) * stir, ease = (v: number) => Math.max(0, Math.min(1, v));
     this.out.value.set(ease((day - 0.45) * 3) * dry, ease((0.42 - day) * 5) * dry);
     this.butterflies.visible = this.out.value.x > 0.01;
     this.fireflies.visible = this.out.value.y > 0.01;

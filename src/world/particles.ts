@@ -6,7 +6,7 @@ import type { Textures } from './textures';
 import type { N } from './tsl';
 import { wind } from './wind';
 
-export type Puff = 'copeau' | 'etincelle' | 'embrun' | 'sable' | 'motte' | 'fumee' | 'escarbille' | 'feuille';
+export type Puff = 'copeau' | 'etincelle' | 'embrun' | 'sable' | 'motte' | 'fumee' | 'escarbille' | 'feuille' | 'rousse';
 
 interface Recipe {
   color: [number, number, number];
@@ -36,6 +36,7 @@ const RECIPES: Record<Puff, Recipe> = {
   fumee: { color: [0.3, 0.3, 0.31], vary: 0.2, size: 0.11, grow: 0.3, life: 3.6, speed: 0.1, up: 0.75, gravity: -0.1, drag: 0.25, alpha: 0.16 },
   escarbille: { color: [3.4, 1.3, 0.25], vary: 0.3, size: 0.008, grow: 0, life: 1.5, speed: 0.28, up: 1.15, gravity: -0.5, drag: 0.4, alpha: 1, glow: true },
   feuille: { color: [0.13, 0.15, 0.045], vary: 0.5, size: 0.034, grow: 0, life: 5.5, speed: 0.35, up: 0, gravity: 1.7, drag: 2.3, alpha: 1, sail: 0.45, flutter: 2.4 },
+  rousse: { color: [0.34, 0.16, 0.04], vary: 0.55, size: 0.038, grow: 0, life: 6.5, speed: 0.35, up: 0, gravity: 1.6, drag: 2.4, alpha: 1, sail: 0.45, flutter: 2.6 },
 };
 
 interface Grain { r: Recipe; p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; shade: number; size: number }

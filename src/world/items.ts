@@ -368,6 +368,8 @@ export class Items {
   wild: (base: Matter, i: number) => Matter = (m) => m;
   /** Hâte avec laquelle repousse ce qu'on a ramassé. */
   haste = 1;
+  /** Et ce que la saison y change. */
+  vigour = 1;
 
   constructor(readonly tex: Textures, models: Models, rockCollider: THREE.Mesh, private readonly trunks: readonly Trunk[]) {
     this.looks = buildLooks(tex, models);
@@ -938,7 +940,7 @@ export class Items {
     }
     for (const [i, p] of this.pickups.entries()) {
       if (p.away > 0) {
-        p.away -= dt * this.haste;
+        p.away -= dt * this.haste * this.vigour;
         // Jamais sous les yeux du joueur.
         if (p.away <= 0 && p.home.distanceTo(eye) < 12) p.away = 5;
         if (p.away > 0) continue;
