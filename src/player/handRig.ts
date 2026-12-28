@@ -262,7 +262,7 @@ export class HandRig {
       if (f === 3 && !sheet) for (let t = 1; t > 0; t -= 0.1) {
         const b = a.map((x, j) => x + Math.max(0, pose[2][j] * 0.85 - x) * t), points = this.bend(f, b);
         let room = true;
-        for (let s = 0; s < 3; s++) for (let k = 1; k <= 5; k++) room &&= gauge(p.copy(points[s]).lerp(points[s + 1], k / 5)) > pads[s] * 0.5;
+        for (let s = 0; s < 3; s++) for (let k = 1; k <= 5; k++) room &&= gauge(p.copy(points[s]).lerp(points[s + 1], k / 5)) > pads[s] * 0.2;
         if (room) { a.splice(0, 3, ...b); break; }
       }
       pose.push(a);

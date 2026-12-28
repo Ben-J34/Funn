@@ -56,11 +56,11 @@ export const GRIPS: Partial<Record<NonNullable<Matter['plan']>, Grip>> = {
   houe: TOOL,
   torche: { ...TOOL, at: -0.2, along: [-0.26, 0.93, -0.24] },
   couteau: { ...TOOL, at: -0.03, along: [-0.48, 0.78, -0.38], edge: [-0.55, -0.55, -0.63], scale: 0.72 },
-  lance: { at: -0.2, along: [-0.22, 0.24, -0.95], edge: [0, 1, 0], elbow: [0.25, -0.75, 0.6], scale: 0.62 },
+  lance: { at: -0.2, along: [-0.22, 0.24, -0.95], edge: [0, 1, 0], elbow: [0.62, -0.5, 0.6], scale: 0.62 },
   rame: { at: -0.36, along: [-0.44, -0.3, -0.85], edge: [0.3, 0.85, -0.42], elbow: [0.25, -0.78, 0.55], scale: 0.62 },
   pelle: { ...TOOL, at: -0.12 },
   fanal: { ...TOOL, at: -0.18, along: [-0.24, 0.92, -0.26] },
-  longuevue: { at: 0.06, along: [-0.3, 0.3, -0.9], edge: [0, 1, 0], elbow: [0.34, -0.8, 0.5], scale: 0.72 },
+  longuevue: { at: 0.06, along: [-0.3, 0.3, -0.9], edge: [0, 1, 0], elbow: [0.6, -0.5, 0.6], scale: 0.72 },
   panier: { at: 0, along: [-0.85, 0.05, -0.52], edge: [0, 1, 0], elbow: [0.35, -0.4, 0.85], scale: 0.5, hung: true },
   canne: { at: -ROD / 2 + 0.2, along: [-0.32, 0.76, -0.56], edge: [0, 0.6, 0.8], elbow: [0.1, -0.75, 0.55], scale: 0.62 },
 };
