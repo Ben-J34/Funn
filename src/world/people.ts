@@ -3,10 +3,11 @@ import { attribute, float, mix, normalMap, sin, smoothstep, texture, uv, vec2, v
 import { DETAIL } from '../core/renderer';
 import { embossed } from '../player/skin';
 import type { Sign, Who } from '../survival/meeting';
-import { gain } from './materials';
+import { gain, windForce } from './materials';
 import { HOLDING, SIGNS, armsAt } from './signs';
 import { Route, wrap, type Blocked, type Walker } from './steer';
 import { Stride } from './stride';
+import { Strand, type Limb, type Vec } from './sway';
 import { heightAt } from './terrain';
 import type { Textures } from './textures';
 import type { N } from './tsl';
@@ -20,10 +21,12 @@ const FILES = import.meta.glob('../assets/gens/*.glb', { query: '?url', import: 
 type Tint = [number, number, number];
 interface Look { skin: Tint; hair: Tint; iris: Tint; /** Pagne, bandeau, châle, ceinture. */ dyes: [Tint, Tint, Tint, Tint] }
 
+/** La même toile grossière pour tous, ni teinte ni blanchie ; l'ancienne porte un châle plus sombre. */
+const RAW: Tint = [0.25, 0.188, 0.122], CORD: Tint = [0.085, 0.056, 0.036];
 const LOOKS: Record<Who, Look> = {
-  ancienne: { skin: [0.27, 0.145, 0.09], hair: [0.19, 0.178, 0.165], iris: [0.07, 0.035, 0.016], dyes: [[0.3, 0.25, 0.18], [0.1, 0.13, 0.15], [0.25, 0.07, 0.035], [0.1, 0.07, 0.045]] },
-  pecheur: { skin: [0.24, 0.12, 0.07], hair: [0.022, 0.016, 0.013], iris: [0.06, 0.028, 0.012], dyes: [[0.09, 0.13, 0.16], [0.2, 0.2, 0.2], [0.2, 0.2, 0.2], [0.23, 0.17, 0.1]] },
-  vanniere: { skin: [0.33, 0.18, 0.11], hair: [0.02, 0.014, 0.012], iris: [0.075, 0.034, 0.014], dyes: [[0.36, 0.3, 0.21], [0.32, 0.13, 0.035], [0.2, 0.2, 0.2], [0.09, 0.055, 0.035]] },
+  ancienne: { skin: [0.31, 0.155, 0.09], hair: [0.19, 0.178, 0.165], iris: [0.07, 0.035, 0.016], dyes: [RAW, RAW, [0.13, 0.075, 0.045], CORD] },
+  pecheur: { skin: [0.355, 0.17, 0.092], hair: [0.034, 0.02, 0.013], iris: [0.075, 0.034, 0.014], dyes: [RAW, RAW, RAW, CORD] },
+  vanniere: { skin: [0.375, 0.182, 0.1], hair: [0.026, 0.016, 0.011], iris: [0.085, 0.04, 0.016], dyes: [RAW, RAW, RAW, CORD] },
 };
 
 /** Place d'un point dans les masques du fichier : voir `pack()` dans l'outil. */
@@ -54,12 +57,12 @@ function hairOf(tex: Textures, look: Look): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, alphaTest: 0.42 }), k: N = mask().toVar(), at: N = uv();
   // La barbe : des poils plus fins que le ruban, clairsemés à la racine comme à la pointe.
   const beard: N = smoothstep(0.15, 0.22, k.y).mul(smoothstep(0.42, 0.32, k.y)).toVar();
-  const strand: N = (texture(tex.noise, vec2(at.x.mul(mix(float(0.42), float(1.3), beard)).add(k.x.mul(17)), at.y.mul(0.05).add(k.x.mul(5)))) as N).g.toVar();
+  const strand: N = (texture(tex.noise, vec2(at.x.mul(mix(float(0.95), float(1.3), beard)).add(k.x.mul(17)), at.y.mul(0.05).add(k.x.mul(5)))) as N).g.toVar();
   const edge: N = at.x.sub(0.5).abs().mul(2), lash: N = smoothstep(0.6, 0.7, k.y);
-  m.opacityNode = mix(strand.mul(1.5).add(0.32).sub(edge.pow(3).mul(0.6)).sub(at.y.pow(2.5).mul(0.55)).sub(beard.mul(float(0.22).add(smoothstep(0.35, 0, at.y).mul(0.4)))), (texture(tex.noise, vec2(at.x.mul(2.2), at.y.mul(0.04))) as N).g.mul(1.3).add(0.08).sub(at.y.mul(0.75)), lash) as N;
+  m.opacityNode = mix(strand.mul(1.9).add(0.12).sub(edge.pow(3).mul(0.6)).sub(at.y.pow(2.5).mul(0.55)).sub(beard.mul(float(0.22).add(smoothstep(0.35, 0, at.y).mul(0.4)))), (texture(tex.noise, vec2(at.x.mul(2.2), at.y.mul(0.04))) as N).g.mul(1.3).add(0.08).sub(at.y.mul(0.75)), lash) as N;
   /** Un sourcil laisse voir la peau : ses poils sont plus clairs que la chevelure. */
   const brow: N = smoothstep(0.35, 0.45, k.y).mul(float(1).sub(lash));
-  const tone: N = mix(vec3(...look.hair), vec3(...look.hair).mul(0.55).add(vec3(...look.skin).mul(0.3)), brow).mul(mix(float(0.55), float(1.5), strand)).mul(k.x.mul(0.5).add(0.75));
+  const tone: N = mix(vec3(...look.hair), vec3(...look.hair).mul(0.55).add(vec3(...look.skin).mul(0.3)), brow).mul(mix(float(0.35), float(1.75), strand)).mul(k.x.mul(0.5).add(0.75));
   m.colorNode = mix(tone, vec3(0.012), lash).mul(smoothstep(0, 0.5, k.w).mul(0.6).add(0.4));
   m.aoNode = k.w.mul(0.75).add(0.25);
   m.roughnessNode = mix(float(0.62), float(0.4), strand);
@@ -83,21 +86,24 @@ function eyeOf(tex: Textures, look: Look): THREE.MeshStandardNodeMaterial {
 
 /** Tissu filé et tissé à la main : grosse trame, teinture inégale, bandes tissées, bords usés. */
 function clothOf(tex: Textures, look: Look): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide }), k: N = mask().toVar(), at: N = uv(), kind: N = k.x.mul(4);
+  const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, alphaTest: 0.5 }), k: N = mask().toVar(), at: N = uv(), kind: N = k.x.mul(4);
   const weave: N = at.mul(3.4).toVar(), noise: N = (texture(tex.noise, at.mul(0.9)) as N).toVar();
   const pick = (a: N, b: N, c: N, d: N): N => mix(mix(mix(a, b, smoothstep(0.5, 0.6, kind)), c, smoothstep(1.5, 1.6, kind)), d, smoothstep(2.5, 2.6, kind));
   const [a, b, c, d] = look.dyes.map((t) => vec3(...t) as N);
   let tone: N = pick(a, b, c, d).mul(noise.r.mul(0.6).add(0.7));
-  // Trois filets clairs près du bas du châle et du bandeau.
-  const band: N = smoothstep(0.55, 0.8, sin(at.y.mul(230))).mul(smoothstep(0.05, 0.055, at.y)).mul(smoothstep(0.135, 0.13, at.y)).mul(smoothstep(0.5, 0.6, kind)).mul(smoothstep(2.6, 2.5, kind));
-  tone = mix(tone, vec3(0.5, 0.42, 0.3), band.mul(0.7));
-  const rope: N = smoothstep(2.5, 2.6, kind), twist: N = sin(at.x.mul(520).add(at.y.mul(900)));
+  const rope: N = smoothstep(2.5, 2.6, kind).toVar(), twist: N = sin(at.x.mul(900).add(at.y.mul(1200)));
+  // L'ourlet s'est effiloché : des fils clairs, de plus en plus rares vers le bout.
+  const loose: N = float(1).sub(k.z).mul(float(1).sub(rope)).toVar(), thread: N = (texture(tex.noise, vec2(at.x.mul(9), at.y.mul(0.35))) as N).g;
+  tone = mix(tone, tone.mul(1.5), smoothstep(0.35, 0.8, loose));
+  m.opacityNode = mix(float(1), thread.mul(1.7).add(0.62).sub(smoothstep(0.45, 1, loose).mul(1.15)), smoothstep(0.35, 0.5, loose)) as N;
+  // La goutte du collier : une pierre polie.
+  const pearl: N = rope.mul(k.z).toVar();
   const shot: N = gain((texture(tex.photo.lin.c, weave) as N).rgb);
   // Le bas traîne dans l'herbe et la poussière.
   const soil: N = smoothstep(0.45, 0.05, k.y).mul(smoothstep(0.35, 0.65, noise.g)).mul(0.45);
-  m.colorNode = mix(tone.mul(mix(shot, vec3(twist.mul(0.28).add(0.85)), rope)), vec3(0.13, 0.1, 0.07), soil).mul(smoothstep(0, 0.7, k.w).mul(0.7).add(0.3));
+  m.colorNode = mix(tone.mul(mix(shot, vec3(twist.mul(0.28).add(0.85)), rope)), vec3(0.13, 0.1, 0.07), soil).mul(mix(vec3(1), vec3(1.5, 1.9, 2.2), pearl)).mul(smoothstep(0, 0.7, k.w).mul(0.7).add(0.3));
   m.aoNode = k.w.mul(0.8).add(0.2);
-  m.roughnessNode = float(0.93);
+  m.roughnessNode = mix(float(0.93), float(0.35), pearl);
   m.normalNode = normalMap(vec3((texture(tex.photo.lin.d, weave) as N).xy, 1), vec2(0.9));
   return m;
 }
@@ -155,6 +161,7 @@ export class Person {
     });
     this.group.add(scene);
     this.group.updateMatrixWorld(true);
+    this.hang();
     this.fingers = { L: this.hand('L'), R: this.hand('R') };
     const spot = (name: string) => this.bones[name].getWorldPosition(new THREE.Vector3()), flat = (p: THREE.Vector3): [number, number] => [p.y, p.z];
     const hip = spot('upperleg01L'), foot = spot('footL');
@@ -316,6 +323,50 @@ export class Person {
     if (t > this.blink + 0.16) this.blink = t + (Math.sin(t * 77) > 0.75 ? 0.22 : 2.2 + Math.abs(Math.sin(t * 13.7)) * 3.2);
     const shut = Math.max(0, 1 - Math.abs(t - this.blink - 0.08) / 0.08), down = clamp(wantPitch - this.pitch, 0, 0.3) * 0.7;
     for (const s of ['L', 'R']) turn(`orbicularis03${s}`, Math.max(down, shut * LID), 0, 0);
+    this.sway(dt);
+  }
+
+  /** Pans du pagne et cheveux longs : des files d'os que la simulation oriente (`sway.ts`). */
+  private readonly hung: { bones: THREE.Bone[]; up: THREE.Object3D; at: THREE.Vector3[]; body: [string, string][]; strand: Strand; /** Pour un pan : la cuisse qu'il couvre, sa place par rapport à elle, et le côté du dehors. */ thigh?: { bone: THREE.Bone; at: THREE.Vector3[]; out: THREE.Vector3 } }[] = [];
+  private readonly spotOf = (name: string): Vec => new THREE.Vector3().setFromMatrixPosition(this.bones[name].matrixWorld).toArray();
+  private limbsOf(names: [string, string][]): Limb[] {
+    return names.map(([a, b]) => ({ a: this.spotOf(a), b: this.spotOf(b) }));
+  }
+  private hang(): void {
+    for (const tag of ['pagneA', 'pagneB', 'pagneC', 'pagneD', 'pagneE', 'pagneF', 'mecheF', 'mecheG', 'mecheB']) {
+      const bones = [1, 2, 3, 4].map((j) => this.bones[tag + j]);
+      if (!bones.every(Boolean)) continue;
+      const hair = tag.startsWith('meche'), sum = new THREE.Vector3(), at = bones.map((o) => sum.add(o.position).clone());
+      const body: [string, string][] = hair ? [['spine04', 'neck01'], ['neck01', 'head'], ['clavicleL', 'upperarm01L'], ['clavicleR', 'upperarm01R'], ['spine01', 'clavicleL'], ['spine01', 'clavicleR']] : [['upperleg01L', 'lowerleg01L'], ['upperleg01R', 'lowerleg01R'], ['lowerleg01L', 'footL'], ['lowerleg01R', 'footR']];
+      const leg = this.bones[at[0].x > 0 ? 'upperleg01L' : 'upperleg01R'], hip = new THREE.Vector3(...this.spotOf(leg.name)), spots = bones.map((o) => new THREE.Vector3(...this.spotOf(o.name)));
+      const thigh = hair ? undefined : { bone: leg, at: spots.map((p) => p.clone().sub(hip)), out: new THREE.Vector3(spots[0].x, 0, spots[0].z - hip.z).normalize() };
+      this.hung.push({ bones, up: bones[0].parent!, at, body, thigh, strand: new Strand(bones.map((o) => this.spotOf(o.name)), this.limbsOf(body), hair ? 0.05 : 0.06) });
+    }
+  }
+  private sway(dt: number): void {
+    if (this.plain) {
+      for (const h of this.hung) for (const o of h.bones) o.quaternion.identity();
+      return;
+    }
+    this.group.updateWorldMatrix(true, true);
+    const gust = windForce.value * (0.55 + 0.45 * Math.sin(this.time * 1.7 + this.seed) * Math.sin(this.time * 0.63)), wind: Vec = [gust * 1.5, 0, gust * 0.8];
+    const turn = new THREE.Quaternion(), back = new THREE.Quaternion(), want = new THREE.Vector3(), rest = new THREE.Vector3(), held = new THREE.Vector3();
+    for (const { bones, up, at, body, strand, thigh } of this.hung) {
+      up.getWorldQuaternion(turn);
+      // La cuisse emporte le pan qu'elle pousse, et laisse pendre celui dont elle s'éloigne.
+      const follow = thigh ? 0.5 + 0.4 * clamp(-thigh.bone.rotation.x * 4 * thigh.out.z, -1, 1) : 0;
+      const goal = at.map((p, i) => {
+        rest.copy(p).applyMatrix4(up.matrixWorld);
+        return (thigh && i ? rest.lerp(held.copy(thigh.at[i]).applyMatrix4(thigh.bone.matrixWorld), follow) : rest).toArray();
+      });
+      strand.update(dt, goal, this.limbsOf(body), wind, thigh ? held.copy(thigh.out).applyQuaternion(turn).toArray() : null);
+      for (let j = 0; j < 3; j++) {
+        const [a, b] = [strand.points[j], strand.points[j + 1]];
+        want.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize().applyQuaternion(back.copy(turn).invert());
+        bones[j].quaternion.setFromUnitVectors(rest.copy(at[j + 1]).sub(at[j]).normalize(), want);
+        turn.multiply(bones[j].quaternion);
+      }
+    }
   }
 
   private readonly rests: Record<string, THREE.Vector3> = {};
