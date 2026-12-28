@@ -33,6 +33,8 @@ import { isle, type IsleId } from './world/isle';
 import { settleTrees } from './world/plants';
 import type { Raft } from './world/raft';
 import type { Tackle } from './world/tackle';
+import { bounce, touch, type Vec } from './world/solids';
+import { wrap } from './world/steer';
 import { freshAt, heightAt, jungle, shoreZ, slopeAt } from './world/terrain';
 import { LADDER, SPOTS, WRECK, WRECKED, deckAt, type SpotId } from './world/wreck';
 import { walker } from './world/zones';
@@ -95,7 +97,7 @@ interface World {
 }
 
 /** Objet lancé, en vol. */
-interface Throw { matter: Matter; object: THREE.Object3D; velocity: THREE.Vector3; damage: number }
+interface Throw { matter: Matter; object: THREE.Object3D; velocity: THREE.Vector3; damage: number; /** Déjà frappé quelqu'un ou une bête. */ spent: boolean; /** Temps passé presque immobile, et en tout. */ rest: number; age: number }
 
 /** Geste possible à cet instant avec l'objet tenu. */
 interface Gesture { label: string; motion?: Motion; run: () => void }
@@ -1178,24 +1180,74 @@ export class Game {
     this.effects.group.add(object);
     const velocity = this.forward.clone().multiplyScalar(speed);
     velocity.y += 1.4;
-    this.thrown.push({ matter: m, object, velocity, damage });
+    this.thrown.push({ matter: m, object, velocity, damage, spent: false, rest: 0, age: 0 });
   }
 
+  /** Un objet lancé tombe, cogne, rebondit, roule et s'arrête : sol, rochers, troncs et ouvrages l'arrêtent. */
   private fly(dt: number): void {
+    const STEP = 0.008, BALL = 0.08;
     for (let i = this.thrown.length - 1; i >= 0; i--) {
-      const t = this.thrown[i], p = t.object.position, steps = Math.ceil(dt / 0.015);
+      const t = this.thrown[i], p = t.object.position, v = t.velocity, { durete, souplesse } = t.matter.props, steps = Math.max(1, Math.ceil(dt / STEP)), h = dt / steps;
+      // Un long manche se fiche ou se couche ; un galet dur rebondit.
+      const long = !!t.matter.plan, spring = long ? 0.08 : Math.max(0.05, 0.42 * durete - 0.2 * souplesse), rub = long ? 0.35 : 0.14;
+      const knock = (n: Vec, deep: number, grip: number) => {
+        p.x += n[0] * deep;
+        p.y += n[1] * deep;
+        p.z += n[2] * deep;
+        const force = -(v.x * n[0] + v.y * n[1] + v.z * n[2]), at = v.toArray() as Vec;
+        bounce(at, n, spring, grip);
+        v.fromArray(at);
+        if (force > 2.5) this.sound.play('frapper');
+      };
+      t.age += dt;
       let landed = false;
+      const solids = this.camp.around(p.x, p.z, 1 + v.length() * dt);
       for (let k = 0; k < steps && !landed; k++) {
-        t.velocity.y -= (9.8 * dt) / steps;
-        p.addScaledVector(t.velocity, dt / steps);
-        const prey = this.animals.hitBy(p);
-        if (prey) this.wound(prey, t.damage);
-        const struck = !prey && !!this.world.folk?.hitBy(p);
-        if (struck) this.toast('Ils reculent tous ensemble. Il faudra du temps.');
-        landed = !!prey || struck || p.y <= this.items.groundAt(p.x, p.z) || p.y < -0.4;
+        v.y -= 9.8 * h;
+        p.addScaledVector(v, h);
+        if (!t.spent) {
+          const prey = this.animals.hitBy(p), struck = !prey && !!this.world.folk?.hitBy(p);
+          if (prey) this.wound(prey, t.damage);
+          if (struck) this.toast('Ils reculent tous ensemble. Il faudra du temps.');
+          if (prey || struck) {
+            t.spent = true;
+            v.multiplyScalar(-0.12);
+          }
+        }
+        const ground = heightAt(p.x, p.z), deck = this.items.groundAt(p.x, p.z) - ground;
+        if (p.y - BALL < ground) {
+          const e = 0.15, n = new THREE.Vector3(heightAt(p.x - e, p.z) - heightAt(p.x + e, p.z), e * 2, heightAt(p.x, p.z - e) - heightAt(p.x, p.z + e)).normalize();
+          knock(n.toArray() as Vec, (ground + BALL - p.y) * n.y, Math.hypot(v.x, v.z) < 1 ? 0.3 : rub);
+        }
+        // Le pont de l'épave n'est pas un rocher : on le sonde par le dessus.
+        if (deck > 0.3 && p.y > ground + deck - 0.3 && p.y - BALL < ground + deck) knock([0, 1, 0], ground + deck + BALL - p.y, 0.3);
+        const rock = this.items.rockTouch(p, BALL);
+        if (rock) knock(rock.n.toArray() as Vec, rock.deep, rub);
+        const trunk = this.world.forest.trunkAt(p.x, p.z, BALL);
+        if (trunk && p.y < trunk.y + trunk.high) {
+          const dx = p.x - trunk.x, dz = p.z - trunk.z, d = Math.hypot(dx, dz) || 1;
+          knock([dx / d, 0, dz / d], trunk.radius + BALL - d, rub);
+        }
+        for (const s of solids) {
+          const { gap, n } = touch([p.x, p.y, p.z], s);
+          // Rien ne s'arrête sur un toit ni sur un coffre : tout y glisse.
+          if (gap < BALL) knock(n, BALL - gap, n[1] > 0.2 ? 0 : rub);
+        }
+        if (p.y < -0.25 && ground < -0.3) {
+          landed = true;
+          this.sound.play('plouf');
+          this.effects.particles.burst('embrun', p.clone().setY(this.world.sea(p.x, p.z) + 0.05), 7);
+        }
       }
-      if (t.matter.plan) t.object.rotation.set(0, Math.atan2(t.velocity.x, t.velocity.z) - Math.PI / 2, Math.atan2(t.velocity.y, Math.hypot(t.velocity.x, t.velocity.z)), 'YXZ');
-      else t.object.rotation.x += dt * 9;
+      const speed = v.length();
+      t.rest = speed < 0.45 ? t.rest + dt : 0;
+      const lie = Math.min(1, t.rest / 0.25);
+      if (long && speed > 2 && !t.spent) t.object.rotation.set(0, Math.atan2(v.x, v.z) - Math.PI / 2, Math.atan2(v.y, Math.hypot(v.x, v.z)), 'YXZ');
+      else if (long || lie) {
+        t.object.rotation.z *= Math.exp(-dt * 14);
+        t.object.rotation.x = wrap(t.object.rotation.x) * Math.exp(-dt * 14);
+      } else t.object.rotation.x += dt * Math.min(9, speed * 3);
+      if (t.rest > 0.35 || t.age > 9) landed = true;
       if (!landed) continue;
       this.effects.group.remove(t.object);
       this.thrown.splice(i, 1);
@@ -1206,7 +1258,8 @@ export class Game {
         x -= (x / r) * 0.5;
         z -= (z / r) * 0.5;
       }
-      this.items.drop(t.matter, x, z);
+      const lain = this.items.drop(t.matter, x, z);
+      lain.object.rotation.y = t.object.rotation.y;
     }
   }
 

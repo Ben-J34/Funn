@@ -740,7 +740,7 @@ def save_glb(path, meshes, heads, parents, names):
     for name, m in meshes.items():
         out.append({'name': name, 'primitives': [{'indices': acc(m['tris'].ravel().astype('I'), 'SCALAR', 34963), 'attributes': {
             'POSITION': acc(m['p'].astype('f'), 'VEC3', 34962), 'NORMAL': acc(unit(m['n']).astype('f'), 'VEC3', 34962), 'TEXCOORD_0': acc(m['uv'].astype('f'), 'VEC2', 34962),
-            'JOINTS_0': acc(m['joints'].astype('B'), 'VEC4', 34962), 'WEIGHTS_0': acc(m['weights'].astype('f'), 'VEC4', 34962), '_MASK': acc((np.clip(m['mask'], 0, 1) * 255).round().astype('B'), 'VEC4', 34962, True)}}]})
+            'JOINTS_0': acc(m['joints'].astype('B'), 'VEC4', 34962), 'WEIGHTS_0': acc(m['weights'].astype('f'), 'VEC4', 34962), **({'_MASK': acc((np.clip(m['mask'], 0, 1) * 255).round().astype('B'), 'VEC4', 34962, True)} if 'mask' in m else {})}}]})
         roots.append(len(nodes))
         nodes.append({'name': name, 'mesh': len(out) - 1, 'skin': 0})
     doc = {'asset': {'version': '2.0', 'generator': 'funn tools/personnage.py'}, 'scene': 0, 'scenes': [{'nodes': roots}], 'nodes': nodes, 'meshes': out, 'skins': [skin],

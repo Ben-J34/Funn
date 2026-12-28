@@ -675,6 +675,13 @@ export class Items {
     return p;
   }
 
+  /** Rocher que touche une bille de rayon `r` : de combien elle y entre, et par où elle en sort. */
+  rockTouch(p: THREE.Vector3, r: number): { deep: number; n: THREE.Vector3 } | null {
+    const hit = this.rocks.closestPointToPoint(p, undefined, 0, r);
+    if (!hit) return null;
+    return { deep: r - hit.distance, n: p.clone().sub(hit.point).normalize() };
+  }
+
   /** Sol, dessus de rocher ou pont de l'épave ; `above` : hauteur d'où l'on sonde. */
   groundAt(x: number, z: number, above = 1.6): number {
     const deck = deckAt(x, z);

@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type * as THREE from 'three/webgpu';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { HandRig } from './handRig';
 
 let rig: HandRig;
 beforeAll(async () => {
-  const file = readFileSync(new URL('../assets/main.glb', import.meta.url));
-  const { scene } = await new GLTFLoader().parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer, '');
+  const file = readFileSync(new URL('../assets/bras/bras.glb', import.meta.url));
+  const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer, '');
   let mesh: THREE.SkinnedMesh | undefined;
   scene.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o as THREE.SkinnedMesh; });
   rig = new HandRig(mesh!);

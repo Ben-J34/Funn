@@ -9,6 +9,7 @@ import { PLOT, damp, growth, readCrop, type Crop } from '../survival/garden';
 import { daub, lattice, type Items } from './items';
 import { plotGroup } from './plot';
 import { kilnGeometry } from './pottery';
+import { board, moved, rod, shove, type Solid } from './solids';
 import { heightAt } from './terrain';
 import type { Bare } from './zones';
 
@@ -43,8 +44,6 @@ const FOOT = 0.55;
 
 /** Demi-largeur du passage, dans la façade d'une cabane. */
 const GAP = 0.52;
-/** Place que prend un coffre. */
-const CHEST = 0.42;
 /** Four : son encombrement, et le fond de sa gueule, où l'on pose les pièces. */
 const KILN = 0.62, HOB = 0.3;
 const KILN_SHAPE = kilnGeometry();
@@ -120,6 +119,7 @@ export class Camp {
     o.traverse((c) => c.userData.own && (c as THREE.Mesh).geometry.dispose());
     this.bodies.delete(s);
     this.hinges.delete(s);
+    this.hard.delete(s);
     this.shown.delete(s);
   }
 
@@ -274,6 +274,7 @@ export class Camp {
   /** Ouvre ou ferme une porte. */
   swing(s: Structure): void {
     s.ajar = !s.ajar;
+    this.hard.delete(s);
   }
 
   /** `open` : coffre dont on regarde le contenu. */
@@ -325,33 +326,68 @@ export class Camp {
     return s.matter;
   }
 
-  /** Repousse un corps hors des murs. Modifie `p`. */
-  block(p: THREE.Vector3): void {
-    for (const s of [...this.built, ...this.fixtures]) {
-      const kind = kindOf(s.matter), dx = p.x - s.x, dz = p.z - s.z;
-      if (s.stash || s.matter.plan === 'four') {
-        const away = Math.hypot(dx, dz), room = (s.stash ? CHEST : KILN) + SHOULDER * 0.6;
-        if (away < room && away > 1e-4) [p.x, p.z] = [s.x + (dx / away) * room, s.z + (dz / away) * room];
-      }
-      if (!kind || Math.abs(dx) > 3 || Math.abs(dz) > 3) continue;
-      const c = Math.cos(s.yaw), n = Math.sin(s.yaw), places = sides(kind), [w, d] = SIZE[kind];
-      const at = new THREE.Vector2(...this.local(s, dx, dz)), fences: [THREE.Vector2, THREE.Vector2][] = [];
-      for (const p of s.parts ?? []) {
-        if (p.side !== undefined) fences.push(places[p.side]);
-        else if (p.matter.plan === 'porte') {
-          // Porte fermée, la façade est d'un seul tenant.
-          const row = s.ajar ? [[-w, -GAP], [GAP, w]] : [[-w, w]];
-          for (const [a, b] of row) fences.push([new THREE.Vector2(a, d), new THREE.Vector2(b, d)]);
+  private readonly hard = new Map<Structure, Solid[]>();
+  /** Ce qui arrête un corps dans un ouvrage : perches, pans, murs, porte, coffre. */
+  private solids(s: Structure): Solid[] {
+    const known = this.hard.get(s);
+    if (known) return known;
+    const kind = kindOf(s.matter), parts = s.parts ?? [], out: Solid[] = [];
+    if (s.stash) out.push(board([0, 0, 0], [0, 0.44, 0], [1, 0, 0], 0.88, 0.58));
+    else if (s.matter.plan === 'four') out.push(rod([0, 0, 0], [0, 0.35, 0], KILN));
+    else if (s.matter.plan === 'foyer') out.push(rod([0, 0, 0], [0, 0.1, 0], 0.3));
+    else if (s.matter.plan === 'nasse') out.push(rod([0, 0.1, 0], [0, 0.2, 0], 0.22));
+    if (kind) {
+      const [w, d, h] = SIZE[kind], high = s.high ?? 2.05, roof = kind !== 'cabane' || parts.some((p) => slotOf(p.matter) === 'toit');
+      if (kind === 'roche') {
+        for (const x of [-1, 1]) out.push(rod([x * (w - 0.1), -0.5, d], [x * (w - 0.13), 1.62, d - 0.04], 0.042));
+        out.push(board([0, high, -d - 0.15], [0, 1.5, d + 0.25], [1, 0, 0], w * 2 + 0.15, 0.08));
+      } else if (kind === 'tente') {
+        for (const x of [-1, 1]) for (const [z, r] of [[0.75, 0.045], [-1.5, 0.04]]) out.push(rod([x * 1.25, -0.2, z], [x * 1.2, 1.85, 0], r));
+        out.push(rod([-1.45, 1.78, 0], [1.45, 1.78, 0], 0.045), board([0, 1.82, 0], [0, -0.05, -1.5], [1, 0, 0], 2.7, 0.1));
+      } else {
+        for (const x of [-1, 1]) {
+          for (const z of [-1, 1]) out.push(rod([x * w, -0.6, z * d], [x * w, h, z * d], 0.06));
+          out.push(rod([x * w, h, -d], [x * w, h, d], 0.05));
+          if (roof) out.push(board([0, RIDGE + 0.05, 0], [x * (w + 0.35), h - 0.12, 0], [0, 0, 1], d * 2 + 0.55, 0.1));
         }
       }
-      for (const [a, b] of fences) {
-        const ab = b.clone().sub(a), t = Math.min(1, Math.max(0, at.clone().sub(a).dot(ab) / ab.lengthSq()));
-        const off = at.clone().sub(a.clone().addScaledVector(ab, t)), gap = off.length();
-        if (gap < SHOULDER && gap > 1e-4) at.addScaledVector(off, (SHOULDER - gap) / gap);
+      const upright = (ax: number, az: number, bx: number, bz: number) => out.push(board([(ax + bx) / 2, -FOOT, (az + bz) / 2], [(ax + bx) / 2, h, (az + bz) / 2], [bx - ax, 0, bz - az], Math.hypot(bx - ax, bz - az), 0.09));
+      for (const p of parts) {
+        if (p.side !== undefined) {
+          const [a, b] = sides(kind)[p.side];
+          upright(a.x, a.y, b.x, b.y);
+        } else if (p.matter.plan === 'porte') {
+          upright(-w, d, -GAP, d);
+          upright(GAP, d, w, d);
+          if (s.ajar) upright(-GAP + 0.02, d, -GAP + 0.02 - 0.32, d + 0.94);
+          else upright(-GAP, d, GAP, d);
+        }
       }
-      p.x = s.x + at.x * c + at.y * n;
-      p.z = s.z - at.x * n + at.y * c;
     }
+    const placed = out.map((o) => moved(o, s.x, heightAt(s.x, s.z), s.z, s.yaw));
+    this.hard.set(s, placed);
+    return placed;
+  }
+
+  /** Meubles du décor, autour d'un point : seul ce que l'on lance les y heurte, le joueur a déjà leur maillage. */
+  aside: { x: number; z: number; solids: Solid[] } = { x: 1e9, z: 0, solids: [] };
+
+  /** Corps durs à portée d'un point. */
+  around(x: number, z: number, reach = 0): Solid[] {
+    const near = Math.hypot(this.aside.x - x, this.aside.z - z) < 6 ? this.aside.solids : [];
+    return [...near, ...[...this.built, ...this.fixtures].flatMap((s) => (Math.hypot(s.x - x, s.z - z) < (kindOf(s.matter) ? 2.6 : 0.8) + reach ? this.solids(s) : []))];
+  }
+
+  /** Repousse un corps debout hors des ouvrages. Modifie `p`. */
+  block(p: THREE.Vector3): void {
+    const by = this.around(p.x, p.z, SHOULDER), off = by.length ? shove(p.x, p.z, heightAt(p.x, p.z), by, SHOULDER) : null;
+    if (off) [p.x, p.z] = [p.x + off[0], p.z + off[1]];
+  }
+
+  /** Un corps de rayon `radius` ne peut pas se tenir là. */
+  closed(x: number, z: number, radius: number, high?: number): boolean {
+    const by = this.around(x, z, radius);
+    return by.length > 0 && shove(x, z, heightAt(x, z), by, radius, high) !== null;
   }
 
   /** Matière du contenu qui tient un rôle, à défaut la première de la liste. */

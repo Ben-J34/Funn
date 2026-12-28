@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { mix, normalMap, texture, uv, vec2, vec3 } from 'three/tsl';
+import { uniform } from 'three/tsl';
 import type { Matter } from '../craft/matter';
 import { ROD, type Items } from '../world/items';
-import { gain } from '../world/materials';
+import type { Models } from '../world/models';
 import type { Textures } from '../world/textures';
 import type { N } from '../world/tsl';
 import type { Gait } from './gait';
@@ -29,7 +29,7 @@ const MOVES: Record<Motion, Move> = {
   poser: { seconds: 0.75, hit: 0.45, keys: [[0, 0, 0, 0, 0, 0, 0], [0.45, -0.32, 0.18, -0.14, -0.06, -0.24, -0.3], [0.58, -0.3, 0.18, -0.14, -0.05, -0.22, -0.3], [1, 0, 0, 0, 0, 0, 0]] },
 };
 
-const TURN = new THREE.Quaternion(), SWING = new THREE.Quaternion(), ELBOW = new THREE.Vector3(), BACK = new THREE.Vector3();
+const TURN = new THREE.Quaternion(), SWING = new THREE.Quaternion(), ELBOW = new THREE.Vector3();
 
 const ease = (t: number) => t * t * (3 - 2 * t);
 
@@ -64,51 +64,6 @@ const GRIPS: Partial<Record<NonNullable<Matter['plan']>, Grip>> = {
 /** Rayons que les doigts savent entourer. */
 const [SLIM, BROAD] = [0.008, 0.036];
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-
-/** Tube le long de z, à section ovale : `rings` donne pour chaque anneau z et ses demi-axes x et y. */
-function sleeveOf(rings: [z: number, x: number, y: number][], sides: number): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(1, 1, 1, sides, rings.length - 1, true).rotateY(Math.PI / 2), p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const [z, x, y] = rings[Math.floor(i / (sides + 1))];
-    p.setXYZ(i, p.getX(i) * x, p.getZ(i) * y, z);
-  }
-  return g;
-}
-
-/** Avant-bras, manche de chemise et lambeau noué au poignet, l'articulation à l'origine, le coude vers z. */
-function armGeometry({ x, y }: { x: number; y: number }): { arm: THREE.BufferGeometry; sleeve: THREE.BufferGeometry; band: THREE.BufferGeometry } {
-  const swell = (t: number) => t * t * (3 - 2 * t);
-  const arm = sleeveOf(Array.from({ length: 12 }, (_, i): [number, number, number] => {
-    const t = i / 11, k = swell(t);
-    return [t * 0.24, (x + (0.036 - x) * k) * 0.97, (y + (0.037 - y) * k) * 0.97];
-  }), 20);
-  arm.computeVertexNormals();
-  arm.setAttribute('rest', new THREE.BufferAttribute((arm.attributes.position.array as Float32Array).map((c, i) => (i % 3 === 2 ? c + 0.08 : c)), 3));
-  arm.setAttribute('grain', new THREE.BufferAttribute(Float32Array.from(arm.attributes.uv.array, (c, i) => (i & 1 ? c * 0.24 : c * 0.21)), 2));
-  arm.setAttribute('limb', new THREE.BufferAttribute(new Float32Array(arm.attributes.position.count * 4), 4));
-  arm.setAttribute('shade', new THREE.BufferAttribute(new Float32Array(arm.attributes.position.count).fill(1), 1));
-
-  const sleeve = sleeveOf(Array.from({ length: 30 }, (_, i): [number, number, number] => [0.13 + i * 0.01, 0.043 + i * 0.0005, 0.044 + i * 0.0005]), 24), p = sleeve.attributes.position;
-  // Bord déchiré, étoffe froissée.
-  for (let i = 0; i < p.count; i++) {
-    const a = ((i % 25) % 24) * 0.262, k = 1 + 0.045 * Math.sin(a * 3 + p.getZ(i) * 40) + 0.035 * Math.sin(p.getZ(i) * 150 + 1.6 * Math.sin(a * 2)) + 0.02 * Math.sin(a * 5 - p.getZ(i) * 71);
-    p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) + (i < 25 ? 0.016 * Math.sin(a * 5) + 0.01 * Math.sin(a * 8) : 0));
-  }
-  sleeve.computeVertexNormals();
-
-  // Trois tours d'étoffe qui se chevauchent : ils cachent la jointure.
-  const band = sleeveOf(Array.from({ length: 25 }, (_, i): [number, number, number] => {
-    const t = i / 24, turn = (t * 3.2) % 1, k = 1.1 + 0.075 * (1 - turn) - 0.05 * Math.max(0, turn - 0.85) + 0.02 * Math.sin(i * 2.3) - 0.16 * Math.max(0, Math.abs(t - 0.5) - 0.44) * 10;
-    const wide = 1 + 0.03 * t;
-    return [-0.007 + t * 0.042, x * k * wide + 0.001, y * k * wide * 0.98 + 0.001];
-  }), 28), b = band.attributes.position;
-  for (let i = 0; i < b.count; i++) {
-    const a = ((i % 29) % 28) * 0.2244;
-    b.setZ(i, b.getZ(i) + 0.0045 * Math.sin(a + 0.6) + 0.0012 * Math.sin(a * 4 + Math.floor(i / 29)));
-  }
-  band.computeVertexNormals();
-  return { arm, sleeve, band };
-}
 
 /** Points de chaque pièce d'un objet, dans le repère de l'objet. */
 function cloud(object: THREE.Object3D): THREE.Vector3[][] {
@@ -200,7 +155,8 @@ export class Hand {
   /** Ce que la paume tient. */
   readonly palm = new THREE.Group();
   private readonly wrist = new THREE.Group();
-  private readonly forearm = new THREE.Group();
+  /** Flexion du poignet, lue par le shader : axe et angle, dans le repère du poing. */
+  private readonly bend = { axis: uniform(new THREE.Vector3(1, 0, 0)) as N, angle: uniform(0) as N };
   private move: { motion: Motion; t: number; hit: (() => void) | null } | null = null;
   /** 0 : main baissée hors champ ; 1 : en place. */
   private raised = 0;
@@ -222,30 +178,15 @@ export class Hand {
   /** Largeur de l'image sur sa hauteur : à l'étroit, la main s'éloigne pour ne pas masquer le monde. */
   aspect = 1.6;
 
-  constructor(tex: Textures, model: THREE.SkinnedMesh | undefined, private readonly touch: boolean) {
-    this.rig = model ? new HandRig(model) : null;
+  constructor(tex: Textures, { main, peau }: Models, private readonly touch: boolean) {
+    this.rig = main && peau ? new HandRig(main) : null;
     this.wrist.add(this.fingers, this.palm);
-    this.group.add(this.wrist, this.forearm);
+    this.group.add(this.wrist);
     if (!this.rig) return;
-    const { arm, sleeve, band } = armGeometry(this.rig.section), flesh = skinMaterial(tex);
-    const fabric = (tint: [number, number, number], size: [number, number]) => {
-      const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.96, side: THREE.DoubleSide }), at: N = (uv() as N).mul(vec2(...size));
-      const stain: N = (texture(tex.noise, (uv() as N).mul(vec2(1, 0.6)).add(tint[0])) as N).g, wear: N = (texture(tex.noise, (uv() as N).mul(vec2(3, 5)).add(tint[1])) as N).r;
-      const weave: N = (texture(tex.photo.lin.d, at) as N).toVar();
-      m.colorNode = vec3(...tint).mul(gain((texture(tex.photo.lin.c, at) as N).rgb)).mul(mix(vec3(0.5, 0.45, 0.4), vec3(1.15), stain)).mul(wear.mul(0.7).add(0.65)).mul(weave.z.sub(0.5).mul(1.5).add(1));
-      m.normalNode = normalMap(vec3(weave.xy, 1), vec2(1.6));
-      return m;
-    };
-    const hide = (group: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material) => {
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
-      group.add(mesh);
-    };
-    hide(this.fingers, this.rig.geometry, flesh);
-    hide(this.forearm, arm, flesh);
-    hide(this.forearm, sleeve, fabric([0.085, 0.1, 0.108], [1.7, 1.7]));
-    hide(this.forearm, band, fabric([0.36, 0.31, 0.24], [0.9, 0.24]));
+    const mesh = new THREE.Mesh(this.rig.geometry, skinMaterial(tex, peau!, this.rig.wrist, this.bend));
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    this.fingers.add(mesh);
     this.fingers.quaternion.copy(this.grip.fist);
     this.closed = this.rig.close(this.grip.radius);
     this.rig.pose(this.rig.open);
@@ -352,13 +293,11 @@ export class Hand {
     this.flex(dt);
     if (this.rig) {
       // Le coude suit à moitié : l'avant-bras s'oriente vers lui au lieu de rester raide.
-      const joint = this.forearm.position.copy(this.rig.wrist).applyQuaternion(this.grip.fist).applyEuler(this.wrist.rotation);
       const pull = ELBOW.set(x, y, z).multiplyScalar(-0.45).addScaledVector(this.grip.elbow, 0.36).normalize();
-      joint.add(this.wrist.position);
-      // Il part de l'orientation de la main et bascule vers le coude : leurs sections ovales restent alignées.
-      this.forearm.quaternion.setFromEuler(this.wrist.rotation).multiply(this.grip.fist);
-      SWING.setFromUnitVectors(BACK.set(0, 0, 1).applyQuaternion(this.forearm.quaternion), pull);
-      this.forearm.quaternion.premultiply(SWING);
+      pull.applyQuaternion(SWING.setFromEuler(this.wrist.rotation).multiply(this.grip.fist).invert());
+      const angle = Math.min(1.25, this.rig.fore.angleTo(pull));
+      if (angle > 1e-3) (this.bend.axis.value as THREE.Vector3).crossVectors(this.rig.fore, pull).normalize();
+      this.bend.angle.value = angle;
     }
     if (this.standing?.parent) this.standing.quaternion.copy(this.standing.parent.getWorldQuaternion(TURN).invert());
   }
