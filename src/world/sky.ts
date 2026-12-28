@@ -3,7 +3,7 @@ import { force, hue } from './awake';
 import { isle } from './isle';
 import {
   If,
-  Fn, cameraPosition, clamp, exp, float, floor, fog, fract, max, mix, normalize, positionWorld, pow, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4,
+  Fn, cameraPosition, clamp, exp, float, floor, fog, fract, max, mix, normalize, positionWorld, pow, saturation, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import { Clouds, cloudTone } from './clouds';
@@ -145,11 +145,12 @@ export function createSky(tex: Textures, q: Quality) {
 
   /** Ce que le sol renvoie vers le haut : une clarté chaude qui remplit le dessous des feuilles et des roches. */
   const bounce: N = vec3(0.3, 0.255, 0.165).mul(daylight.mul(0.62)).mul(overcast.mul(-0.4).add(1)).mul(sunDir.y.max(0.12).mul(0.7).add(0.4));
+  // Le ciel vu par la scène est moins bleu que celui que l'on regarde : sinon, tout ce qui est à l'ombre vire au bleu nuit.
   const material = (withStars: boolean) => {
     const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
     const dir: N = normalize(positionWorld.sub(cameraPosition)).toVar();
     const sky: N = skyColor(dir).toVar();
-    m.colorNode = withStars ? sky.rgb.add(vec3(0.8, 0.9, 1).mul(starField(dir)).mul(stars).add(isle.id === 'grande' ? aurora(dir) : vec3(0)).mul(float(1).sub(sky.a))) : mix(sky.rgb, bounce, smoothstep(0.02, -0.12, dir.y));
+    m.colorNode = withStars ? sky.rgb.add(vec3(0.8, 0.9, 1).mul(starField(dir)).mul(stars).add(isle.id === 'grande' ? aurora(dir) : vec3(0)).mul(float(1).sub(sky.a))) : mix(saturation(sky.rgb, 0.45), bounce, smoothstep(0.02, -0.12, dir.y));
     return m;
   };
   const sphere = new THREE.SphereGeometry(1, 32, 24);

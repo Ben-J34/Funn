@@ -5,7 +5,7 @@ import type { Textures } from './textures';
 import type { N } from './tsl';
 
 /** Cases de l'atlas des feuillages (`tools/feuillage.py`) : colonne et rangée, à partir du bas. L'attache est en bas, au milieu. */
-export const LEAF = { bouquet: [0, 1], fronde: [1, 1], palme: [0, 0], feuille: [1, 0] } as const;
+export const LEAF = { bouquet: [0, 2], fronde: [1, 2], palme: [0, 1], feuille: [1, 1], houppe: [0, 0], cime: [1, 0] } as const;
 type Cell = keyof typeof LEAF;
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -23,6 +23,8 @@ interface Frond {
   /** Teinte : 0 vert, 1 roussi. */
   dry?: number;
   roll?: number;
+  /** Centre du bouquet dont la lame fait partie : l'ombrage tourne autour de lui, et la cime prend du volume. */
+  heart?: THREE.Vector3;
 }
 
 /**
@@ -70,7 +72,7 @@ export class Sculpt {
   }
 
   /** Feuille, fronde ou bouquet : une lame qui se courbe sous son poids. */
-  frond({ at, dir, long, wide, cell, steps, droop = 0, fold = 0, shade = [0.5, 1], flex = [0, 1], dry = 0, roll = 0 }: Frond): this {
+  frond({ at, dir, long, wide, cell, steps, droop = 0, fold = 0, shade = [0.5, 1], flex = [0, 1], dry = 0, roll = 0, heart = this.heart }: Frond): this {
     const p = at.clone(), d = dir.clone().normalize(), first = this.pos.length / 3, [cx, cy] = LEAF[cell];
     const flat = v(d.z, 0, -d.x);
     if (flat.lengthSq() < 1e-4) flat.set(1, 0, 0);
@@ -81,8 +83,8 @@ export class Sculpt {
       for (let k = 0; k < rows; k++) {
         const s = rows === 2 ? k * 2 - 1 : k - 1, q = p.clone().addScaledVector(across, (s * wide) / 2);
         if (fold) q.addScaledVector(face, -Math.abs(s) * fold * wide * 0.5);
-        const n = q.clone().sub(this.heart).normalize().multiplyScalar(0.8).addScaledVector(face, 0.7).add(v(0, 0.25, 0)).addScaledVector(across, s * fold * 0.6).normalize();
-        this.put(q, n, (cx + 0.5 + s * 0.492) / 2, (cy + 0.006 + t * 0.988) / 2, [flex[0] + (flex[1] - flex[0]) * t * t, shade[0] + (shade[1] - shade[0]) * t, 1, dry]);
+        const n = q.clone().sub(heart).normalize().multiplyScalar(0.8).addScaledVector(face, 0.7).add(v(0, 0.25, 0)).addScaledVector(across, s * fold * 0.6).normalize();
+        this.put(q, n, (cx + 0.5 + s * 0.492) / 2, (cy + 0.006 + t * 0.988) / 3, [flex[0] + (flex[1] - flex[0]) * t * t, shade[0] + (shade[1] - shade[0]) * t, 1, dry]);
       }
       if (i === steps) break;
       p.addScaledVector(d, long / steps);

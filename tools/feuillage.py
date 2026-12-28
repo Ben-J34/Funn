@@ -3,9 +3,10 @@
 
 Usage : python3 tools/feuillage.py     (demande Pillow et numpy ; dossier de travail : FUNN_CACHE)
 
-Quatre cases, l'attache en bas au milieu, la pointe en haut :
+Six cases, l'attache en bas au milieu, la pointe en haut :
   bouquet | fronde
   palme   | feuille
+  houppe  | cime      (des pans entiers de feuillage, pour les arbres vus de loin)
 """
 import json, os
 import numpy as np
@@ -101,6 +102,21 @@ def bouquet(leaves, rand):
     return out
 
 
+def crown(sprays, rand, many, drop):
+    """Un pan de cime : des rameaux entassés, clairs en haut, sombres et troués en bas. Les feuilles y ont leur vraie taille."""
+    out = Image.new('RGBA', (S, S))
+    spots = []
+    for i in range(many):
+        t = (i + 0.5) / many
+        a, r = i * 2.39996, np.sqrt(t) * 0.37 * S * rand.uniform(0.82, 1.1)
+        spots.append((S / 2 + np.cos(a) * r, S * 0.5 + np.sin(a) * r * drop, a))
+    # Du fond vers l'avant : ceux du bas d'abord, que ceux du haut recouvrent.
+    for x, y, a in sorted(spots, key=lambda p: -p[1] + rand.uniform(-90, 90)):
+        high = 1 - y / S
+        put(out, sprays[rand.integers(len(sprays))], x - np.cos(a) * 60, y + 90, -np.degrees(np.arctan2(np.cos(a), 0.75 - np.sin(a) * 0.6)) + rand.uniform(-24, 24), 330 * rand.uniform(0.8, 1.15), 1, (0.5 + 0.78 * high) * rand.uniform(0.84, 1.14))
+    return out
+
+
 def palm(leaf):
     """Palme : de longues folioles serrées, plus courtes au pied et à la pointe."""
     out = Image.new('RGBA', (S, S))
@@ -138,12 +154,14 @@ if __name__ == '__main__':
     fern = cut(picture('jacaranda_tree', 'jacaranda_tree_leaves'), (150, 0, 1024, 470), (640, 200)).rotate(90, expand=True)
     big = modelled('calathea_orbifolia_01', (0, 0, 440, 480))
     cells = [bouquet(leaves, rand), fit(fern.crop((0, 0, fern.width, int(fern.height * 0.9))), 1000, 1.3), palm(leaves[0]), fit(big, 1000, 0.8)]
-    sheet = Image.new('RGBA', (2 * S, 2 * S))
+    sprays = [cells[0], bouquet(leaves, rand), bouquet(leaves, rand)]
+    cells += [crown(sprays, rand, 24, 0.82), crown(sprays, rand, 17, 0.6)]
+    sheet = Image.new('RGBA', (2 * S, 3 * S))
     for i, c in enumerate(cells):
         sheet.paste(bleed(c), (i % 2 * S, i // 2 * S))
     # Première rangée en bas, comme les autres images du jeu.
     sheet = sheet.transpose(Image.FLIP_TOP_BOTTOM)
     for s in (1024, 512):
         path = os.path.join(OUT, f'feuillage.{s}.webp')
-        sheet.resize((s, s), Image.LANCZOS).save(path, quality=80, method=6, exact=True)
+        sheet.resize((s, s * 3 // 2), Image.LANCZOS).save(path, quality=80, method=6, exact=True)
         print(f'{os.path.basename(path):24} {os.path.getsize(path) // 1024:5} Ko')

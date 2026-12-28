@@ -46,6 +46,8 @@ function rockLayers(tex: Textures, cliff = false) {
   const p: N = positionWorld, n: N = normalWorldGeometry, shoot = facing(p, n);
   const { falaise, roche } = tex.photo, wide = cliff ? 0.15 : 0.23;
   const wall = shoot(falaise.d, wide), tone: N = shoot(falaise.c, wide).value.rgb.toVar();
+  // À un pas de la pierre, son grain : sans lui, la photo s'étale et la paroi paraît floue.
+  const close: N = smoothstep(11, 2, p.distance(cameraPosition)).toVar(), pores = shoot(roche.d, cliff ? 2.3 : 2.6);
   const far = tex.rich ? shoot(falaise.d, cliff ? 0.037 : 0.07) : null;
   const shot: N = shoot(roche.c, cliff ? 0.47 : 0.62).value.rgb.toVar(), fine = shoot(roche.d, cliff ? 0.47 : 0.62), grit: N = fine.value.b;
   const relief: N = wall.value.b.mul(far ? 0.5 : 0.66).add(grit.mul(far ? 0.24 : 0.34)).add(far ? far.value.b.mul(0.26) : 0).toVar();
@@ -53,10 +55,10 @@ function rockLayers(tex: Textures, cliff = false) {
   // Lits de couleur dans la falaise, ondulés comme les strates du relief.
   const bed: N = texture(tex.noise, vec2(p.x.add(p.z).mul(0.006), p.y.mul(0.11).add(stain.mul(0.25)))).r;
   const albedo: N = mix(vec3(0.15, 0.147, 0.142), vec3(0.245, 0.225, 0.195), smoothstep(0.35, 0.65, bed))
-    .mul(stain.mul(0.6).add(0.7)).mul(gain(tone)).mul(gain(shot).mul(0.7).add(0.3));
+    .mul(stain.mul(0.6).add(0.7)).mul(gain(tone)).mul(gain(shot).mul(0.7).add(0.3)).mul(pores.value.b.sub(0.5).mul(close).mul(1.5).add(1).clamp(0.45, 1.6));
   // Le fond des fissures ne voit presque plus le ciel.
   const cavity: N = smoothstep(0.2, 0.56, relief).mul(0.78).add(0.22).toVar();
-  const bump: N = wall.normal.mul(2.7).add(fine.normal.mul(2.3)).add(far ? far.normal.mul(1.1) : 0);
+  const bump: N = wall.normal.mul(2.7).add(fine.normal.mul(2.3)).add(far ? far.normal.mul(1.1) : 0).add(pores.normal.mul(close).mul(1.8));
   return { albedo, relief, cavity, bump, n, p, shoot };
 }
 
@@ -121,6 +123,8 @@ export function rockMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   const moss = smoothstep(0.55, 0.9, n.y.add(texture(tex.noise, p.xz.mul(0.17)).g.sub(0.5))).mul(smoothstep(2.2, 4.5, p.y)).mul(ash ? float(1).sub(ash.much.mul(0.85)) : 1);
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
   m.colorNode = mix(mix(albedo, vec3(0.075, 0.095, 0.035), moss.mul(0.6)), albedo.mul(0.42), wet).mul(cavity.mul(0.6).add(0.4)).mul(caustics(p, tex).add(1));
+  // Ce que le sol éclairé renvoie sur la face à l'ombre.
+  m.emissiveNode = albedo.mul(vec3(0.115, 0.1, 0.075)).mul(daylight).mul(cavity);
   m.aoNode = cavity;
   m.roughnessNode = mix(float(0.95), float(0.34), wet);
   m.normalNode = toView(n.add(bump).normalize());

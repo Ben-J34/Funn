@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, cos, positionGeometry, sin, time, uniform, vec3 } from 'three/tsl';
 import type { Quality } from '../core/quality';
-import { fbm, rng } from '../core/noise';
+import { rng } from '../core/noise';
 import { DETAIL } from '../core/renderer';
 import { Sculpt, foliageMaterial } from './foliage';
 import { blown, gustAt, windForce } from './gusts';
@@ -21,6 +21,24 @@ export type Species = 'geant' | 'arborescente' | 'palmier' | 'bambou' | 'paletuv
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
+interface Clump { at: THREE.Vector3; wide: number; high: number }
+
+/**
+ * Cime faite de plusieurs masses de feuillage, chacune éclairée pour elle-même. De près, des bouquets ;
+ * de loin, moins de lames, mais couvertes de pans entiers de petites feuilles : elles gardent leur vraie taille.
+ */
+function crown(s: Sculpt, level: number, rand: () => number, clumps: Clump[], many: number, size: number): void {
+  for (let i = 0; i < many; i++) {
+    const c = clumps[i % clumps.length], k = Math.floor(i / clumps.length), of = Math.ceil(many / clumps.length);
+    // Répartis sur un dôme : du sommet vers le bord, qui retombe un peu.
+    const t = (k + 0.5) / of, a = k * 2.39996 + i * 1.7, up = 1 - t * 1.3, flat = Math.sqrt(Math.max(0, 1 - up * up)), deep = k % 4 === 3 ? 0.55 : 1;
+    const p = c.at.clone().add(v(Math.cos(a) * flat * c.wide * deep, up * c.high * deep, Math.sin(a) * flat * c.wide * deep));
+    const dir = v(Math.cos(a) * flat, 0.4 + up * 0.7, Math.sin(a) * flat).add(v(rand() - 0.5, rand() * 0.4 - 0.2, rand() - 0.5).multiplyScalar(0.8));
+    const light = 0.5 + 0.5 * Math.max(0, Math.min(1, up * 0.8 + 0.45));
+    s.frond({ at: p.addScaledVector(dir.clone().normalize(), -size * 0.45), dir, long: size, wide: size * 1.05, cell: level ? (i % 3 === 1 ? 'cime' : 'houppe') : 'bouquet', steps: level === 0 ? 2 : 1, droop: 0.7, roll: (rand() - 0.5) * 1.6, shade: [light * 0.5 * deep, light * (0.45 + 0.55 * deep)], flex: [0.2, 1], heart: c.at.clone().add(v(0, -c.high * 1.1, 0)) });
+  }
+}
+
 /** Grand arbre à cime étalée : contreforts, lianes, fougères perchées. `level` : 0 de près, 2 de loin. */
 function giant(level: number): THREE.BufferGeometry {
   const rand = rng(31), s = new Sculpt(v(0, 5.6, 0)), sides = [9, 6, 4][level];
@@ -31,15 +49,14 @@ function giant(level: number): THREE.BufferGeometry {
     const a = i * 2.4 + 0.4, out = v(Math.cos(a), 0, Math.sin(a)), long = 2.1 + rand() * 1.1;
     s.tube([0, 0.4, 1].map((t) => fork.clone().add(v(0, -0.5 + 1.75 * t ** 0.8, 0)).addScaledVector(out, long * t)), (t) => 0.13 - 0.09 * t, level ? 3 : 5, 0.35, (t) => t * 0.1, 0.55);
   }
-  // Cime en dôme : des bouquets tournés vers le dehors, sombres au cœur.
-  const many = [96, 50, 26][level], size = [1.6, 2.15, 2.9][level];
-  for (let i = 0; i < many; i++) {
-    const t = (i + 0.5) / many, a = i * 2.39996, flat = Math.sqrt(1 - (1 - t * 1.25) ** 2 || 0) || 0.9;
-    const wide = 3.1 * (0.82 + 0.3 * fbm(Math.cos(a) * 1.7, Math.sin(a) * 1.7, 5, 2)), deep = i % 4 === 0 ? 0.6 : 1;
-    const p = fork.clone().add(v(Math.cos(a) * flat * wide * deep, 0.75 + (1 - t * 1.25) * 2 * deep, Math.sin(a) * flat * wide * deep));
-    const dir = v(Math.cos(a) * flat, 0.35 + (1 - t) * 0.75, Math.sin(a) * flat).add(v(rand() - 0.5, rand() * 0.4 - 0.2, rand() - 0.5).multiplyScalar(0.9));
-    s.frond({ at: p.addScaledVector(dir.clone().normalize(), -size * 0.45), dir, long: size, wide: size * 1.05, cell: 'bouquet', steps: level ? 1 : 2, droop: 0.7, roll: (rand() - 0.5) * 1.6, shade: [0.34 + 0.2 * deep * (1 - t), 0.6 + 0.4 * deep * (1 - t * 0.5)], flex: [0.2, 1] });
-  }
+  crown(s, level, rand, [
+    { at: fork.clone().add(v(0.1, 1.75, -0.1)), wide: 1.65, high: 1.05 },
+    // Une masse au bout de chaque maîtresse branche, à des hauteurs inégales : le ciel passe entre elles.
+    ...Array.from({ length: 6 }, (_, i) => {
+      const a = i * 2.4 + 0.4, out = 1.95 + 0.75 * ((i * 0.618) % 1);
+      return { at: fork.clone().add(v(Math.cos(a) * out, 0.55 + 0.95 * ((i * 0.382 + 0.2) % 1), Math.sin(a) * out)), wide: 1.2 + 0.45 * ((i * 0.755) % 1), high: 0.72 };
+    }),
+  ], [98, 42, 21][level], [1.35, 2, 2.7][level]);
   for (let i = 0; i < [7, 3, 0][level]; i++) {
     const a = i * 2.1 + 1, r = 0.9 + rand() * 1.6, top = fork.clone().add(v(Math.cos(a) * r, 0.7, Math.sin(a) * r)), long = 2 + rand() * 3.1, side = (rand() - 0.5) * 0.7;
     s.tube([0, 0.3, 0.65, 1].map((t) => top.clone().add(v(side * Math.sin(t * 3), -long * t, side * t * t))), () => 0.017, 3, 0.15, (t) => t * 1.4, 0.5);
@@ -112,12 +129,10 @@ function mangrove(level: number): THREE.BufferGeometry {
     const a = i * 2.2 + 0.6, out = v(Math.cos(a), 0, Math.sin(a)), long = 1.1 + rand() * 0.6;
     s.tube([0, 0.5, 1].map((t) => fork.clone().add(v(0, 0.9 * t ** 0.8, 0)).addScaledVector(out, long * t)), (t) => 0.075 - 0.05 * t, 4, 0.5, (t) => t * 0.1, 0.6);
   }
-  const many = [52, 28, 15][level], size = [1.1, 1.5, 2.0][level];
-  for (let i = 0; i < many; i++) {
-    const t = (i + 0.5) / many, a = i * 2.39996, wide = 2 * Math.sqrt(t) * (0.85 + rand() * 0.3), deep = i % 4 === 0 ? 0.6 : 1;
-    const p = fork.clone().add(v(Math.cos(a) * wide * deep, 0.55 + (1 - t) * 1.1 * deep, Math.sin(a) * wide * deep)), dir = v(Math.cos(a) * (0.3 + t), 0.5 + rand() * 0.4, Math.sin(a) * (0.3 + t));
-    s.frond({ at: p.addScaledVector(dir.clone().normalize(), -size * 0.4), dir, long: size, wide: size, cell: 'bouquet', steps: 1, roll: (rand() - 0.5) * 1.6, shade: [0.42, 0.62 + 0.38 * deep * (1 - t * 0.4)], flex: [0.1, 0.8] });
-  }
+  crown(s, level, rand, Array.from({ length: 5 }, (_, i) => {
+    const a = i * 2.2 + 0.6, out = i ? 0.95 + 0.4 * ((i * 0.618) % 1) : 0.1;
+    return { at: fork.clone().add(v(Math.cos(a) * out, 0.75 + (i ? 0.45 * ((i * 0.382) % 1) : 0.65), Math.sin(a) * out)), wide: 0.95, high: 0.55 };
+  }), [50, 24, 13][level], [1.0, 1.45, 1.9][level]);
   return s.build();
 }
 
