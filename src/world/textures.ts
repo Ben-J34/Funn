@@ -58,10 +58,10 @@ function tiling(size: number): THREE.DataTexture {
   return t;
 }
 
-const FILES = import.meta.glob('../assets/*.webp', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+const FILES = import.meta.glob(['../assets/*.webp', '../assets/gens/*.webp'], { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
 /** Image du dossier `assets`, à la taille du niveau de qualité. Son absence n'empêche pas de jouer. */
-function picture(name: string, size: number, waiting: Promise<void>[]): THREE.Texture {
+export function picture(name: string, size: number, waiting: Promise<void>[]): THREE.Texture {
   const t = new THREE.Texture();
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -75,7 +75,7 @@ function picture(name: string, size: number, waiting: Promise<void>[]): THREE.Te
       const c = document.createElement('canvas'), g = c.getContext('2d')!;
       c.width = c.height = 4;
       // Sans la photo, un gris neutre ; et des pins nus plutôt que des cartes pleines.
-      g.fillStyle = name === 'pin' || name === 'feuillage' ? 'transparent' : '#808080';
+      g.fillStyle = name === 'pin' || name === 'feuillage' ? 'transparent' : name.endsWith('meches') ? '#80c0ff' : '#808080';
       g.fillRect(0, 0, 4, 4);
       t.image = c;
     }

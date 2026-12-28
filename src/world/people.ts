@@ -1,16 +1,16 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, mix, normalMap, sin, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
+import { Fn, attribute, cos, float, frontFacing, mix, normalMap, sin, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
 import { DETAIL } from '../core/renderer';
-import { embossed } from '../player/skin';
 import type { Sign, Who } from '../survival/meeting';
 import type { Guest } from '../survival/village';
+import { HairMaterial, SkinMaterial, strandShift } from './flesh';
 import { gain, windForce } from './materials';
 import { HOLDING, SIGNS, armsAt } from './signs';
 import { Route, wrap, type Blocked, type Walker } from './steer';
 import { Stride } from './stride';
 import { Strand, type Limb, type Vec } from './sway';
 import { heightAt } from './terrain';
-import type { Textures } from './textures';
+import { picture, type Textures } from './textures';
 import type { N } from './tsl';
 
 /**
@@ -20,59 +20,85 @@ import type { N } from './tsl';
 const FILES = import.meta.glob('../assets/gens/*.glb', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>;
 
 type Tint = [number, number, number];
-interface Look { skin: Tint; hair: Tint; iris: Tint; /** Pagne, bandeau, châle, ceinture. */ dyes: [Tint, Tint, Tint, Tint] }
+interface Look { skin: Tint; hair: Tint; iris: Tint; /** Pagne, bandeau, châle, ceinture. */ dyes: [Tint, Tint, Tint, Tint]; woman?: boolean; /** De 0, jeune, à 1. */ age: number }
 
 /** La même toile grossière pour tous, ni teinte ni blanchie ; l'ancienne porte un châle plus sombre. */
 const RAW: Tint = [0.25, 0.188, 0.122], CORD: Tint = [0.085, 0.056, 0.036];
 export type Soul = Who | Guest;
 const SAIL: Tint = [0.33, 0.29, 0.22], RUST: Tint = [0.17, 0.075, 0.04];
 const LOOKS: Record<Soul, Look> = {
-  ancienne: { skin: [0.31, 0.155, 0.09], hair: [0.19, 0.178, 0.165], iris: [0.07, 0.035, 0.016], dyes: [RAW, RAW, [0.13, 0.075, 0.045], CORD] },
-  pecheur: { skin: [0.355, 0.17, 0.092], hair: [0.034, 0.02, 0.013], iris: [0.075, 0.034, 0.014], dyes: [RAW, RAW, RAW, CORD] },
-  vanniere: { skin: [0.375, 0.182, 0.1], hair: [0.026, 0.016, 0.011], iris: [0.085, 0.04, 0.016], dyes: [RAW, RAW, RAW, CORD] },
-  passeur: { skin: [0.26, 0.122, 0.066], hair: [0.022, 0.014, 0.01], iris: [0.05, 0.025, 0.012], dyes: [RUST, RUST, RAW, CORD] },
-  semeuse: { skin: [0.235, 0.112, 0.062], hair: [0.03, 0.02, 0.014], iris: [0.055, 0.028, 0.012], dyes: [RAW, RUST, RAW, CORD] },
+  ancienne: { skin: [0.31, 0.155, 0.09], hair: [0.19, 0.178, 0.165], iris: [0.07, 0.035, 0.016], dyes: [RAW, RAW, [0.13, 0.075, 0.045], CORD], woman: true, age: 1 },
+  pecheur: { skin: [0.355, 0.17, 0.092], hair: [0.034, 0.02, 0.013], iris: [0.075, 0.034, 0.014], dyes: [RAW, RAW, RAW, CORD], age: 0.15 },
+  vanniere: { skin: [0.375, 0.182, 0.1], hair: [0.026, 0.016, 0.011], iris: [0.085, 0.04, 0.016], dyes: [RAW, RAW, RAW, CORD], woman: true, age: 0.05 },
+  passeur: { skin: [0.26, 0.122, 0.066], hair: [0.022, 0.014, 0.01], iris: [0.05, 0.025, 0.012], dyes: [RUST, RUST, RAW, CORD], age: 0.25 },
+  semeuse: { skin: [0.235, 0.112, 0.062], hair: [0.03, 0.02, 0.014], iris: [0.055, 0.028, 0.012], dyes: [RAW, RUST, RAW, CORD], woman: true, age: 0.45 },
   // Venu du même bord que toi : la toile de voile, le poil roux, le teint brûlé.
-  charpentier: { skin: [0.45, 0.225, 0.15], hair: [0.15, 0.062, 0.028], iris: [0.05, 0.085, 0.1], dyes: [SAIL, SAIL, [0.06, 0.075, 0.09], CORD] },
+  charpentier: { skin: [0.45, 0.225, 0.15], hair: [0.15, 0.062, 0.028], iris: [0.05, 0.085, 0.1], dyes: [SAIL, SAIL, [0.06, 0.075, 0.09], CORD], age: 0.55 },
 };
 
 /** Place d'un point dans les masques du fichier : voir `pack()` dans l'outil. */
 const mask = (): N => attribute('_mask', 'vec4');
 
-/** Peau : hâle, joues et articulations rougies, lèvres, ombre de barbe, pores. */
-function skinOf(tex: Textures, look: Look): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial(), k: N = mask().toVar(), at: N = uv();
-  const broad: N = (texture(tex.noise, at.mul(9)) as N).toVar(), fine: N = (texture(tex.noise, at.mul(46)) as N).toVar(), pore: N = (texture(tex.noise, at.mul(130)) as N).g;
+/** Images partagées par tous : la peau d'un homme et d'une femme (`tools/peau.py`), son grain de près, et une nappe de cheveux (`tools/meches.py`). */
+interface Flesh { homme: { c: THREE.Texture; d: THREE.Texture }; femme: { c: THREE.Texture; d: THREE.Texture }; grain: THREE.Texture; strands: THREE.Texture }
+let flesh: Promise<Flesh> | null = null;
+function loadFlesh(size: number): Promise<Flesh> {
+  return (flesh ??= (async () => {
+    const waiting: Promise<void>[] = [], pic = (name: string, side = size) => picture(`gens/${name}`, side, waiting);
+    const got = { homme: { c: pic('homme.c'), d: pic('homme.d') }, femme: { c: pic('femme.c'), d: pic('femme.d') }, grain: pic('grain.d', 512), strands: pic('meches', 512) };
+    got.strands.wrapT = THREE.ClampToEdgeWrapping;
+    await Promise.all(waiting);
+    return got;
+  })());
+}
+
+/** Peau : nuances, barbe, lèvres et muscles viennent des images ; ici la teinte de chacun, le grain, la sueur et l'âge. */
+function skinOf(tex: Textures, look: Look, pics: Flesh): THREE.MeshStandardNodeMaterial {
+  const m = new SkinMaterial({ side: THREE.DoubleSide }), k: N = mask().toVar(), at: N = uv(), of = look.woman ? pics.femme : pics.homme, spot: N = vec2(at.x, at.y.oneMinus());
+  const photo: N = (texture(of.c, spot) as N).rgb.mul(2).toVar(), relief: N = (texture(of.d, spot) as N).toVar();
+  const grain: N = (texture(pics.grain, at.mul(34)) as N).toVar(), broad: N = (texture(tex.noise, at.mul(7)) as N).toVar();
   const tone: N = vec3(...look.skin), lip: N = smoothstep(0.15, 0.75, k.x).toVar();
-  // Le soleil a doré ce qui regarde le ciel ; la peau n'est jamais d'une seule couleur.
-  let skin: N = tone.mul(mix(vec3(0.92, 0.9, 0.89), vec3(1.08, 1.1, 1.11), broad.g.mul(0.8).add(fine.g.mul(0.2))));
-  skin = mix(skin, skin.mul(vec3(1.28, 0.86, 0.78)), k.y.mul(0.75));
-  skin = mix(skin, tone.mul(vec3(1.02, 0.56, 0.6)), lip.mul(0.75));
-  skin = mix(skin, skin.mul(0.72), smoothstep(0.7, 0.78, fine.r).mul(smoothstep(0.6, 0.75, broad.r)).mul(0.15));
-  const root: N = smoothstep(0, 0.6, k.z).mul(fine.g.mul(0.5).add(0.72)).clamp(0, 1);
-  skin = mix(skin, vec3(...look.hair).mul(1.1), root.mul(0.86));
-  // Dans les creux, la lumière qui traverse la chair reste rouge.
-  m.colorNode = skin.mul(mix(vec3(0.4, 0.2, 0.15), vec3(1), smoothstep(0, 0.42, k.w)));
-  m.aoNode = k.w.mul(0.6).add(0.4);
-  m.roughnessNode = mix(float(0.6).sub(k.y.mul(0.12)).add(pore.sub(0.5).mul(0.22)), float(0.42), lip);
-  m.normalNode = embossed(broad.g.mul(0.0003).add(fine.g.mul(0.00013)).add(pore.mul(0.0001)).add(lip.mul((texture(tex.noise, at.mul(vec2(150, 12))) as N).g).mul(0.0004)));
+  /** Ce que l'image montre de poil : une peau n'est jamais si sombre. */
+  const pelt: N = smoothstep(0.52, 0.2, photo.r).toVar();
+  let skin: N = tone.mul(photo).mul(mix(vec3(0.95, 0.93, 0.92), vec3(1.05, 1.06, 1.07), broad.g));
+  // Les poils prennent la couleur des cheveux.
+  skin = mix(skin, vec3(...look.hair).mul(photo.g.mul(2.2).add(0.5)), pelt.mul(0.8));
+  skin = mix(skin, skin.mul(vec3(1.2, 0.88, 0.82)), k.y.mul(0.55));
+  skin = mix(skin, skin.mul(vec3(1.06, 0.8, 0.82)), lip.mul(0.5));
+  // Taches de soleil, plus nombreuses avec l'âge.
+  skin = mix(skin, skin.mul(vec3(0.62, 0.52, 0.45)), smoothstep(0.7, 0.8, (texture(tex.noise, at.mul(61)) as N).r).mul(smoothstep(0.45, 0.7, broad.r)).mul(0.12 + look.age * 0.5));
+  skin = mix(skin, vec3(...look.hair).mul(0.8), smoothstep(0.3, 0.8, k.z).mul(0.8));
+  // L'envers de la peau, c'est le fond de la bouche entre des lèvres à peine ouvertes.
+  m.colorNode = mix(vec3(0.035, 0.009, 0.007), skin.mul(mix(vec3(0.42, 0.22, 0.17), vec3(1), smoothstep(0, 0.42, k.w))).mul(grain.b.mul(0.16).add(0.89)), float(frontFacing as N)).mul(smoothstep(0.02, 0.2, k.x).mul(smoothstep(0.5, 0.2, k.w)).mul(0.85).oneMinus());
+  m.aoNode = k.w.mul(0.6).add(0.4).mul(relief.z.mul(0.6).add(0.55).min(1));
+  // Le front, le nez et les épaules luisent un peu ; les poils et les creux, non.
+  const oil: N = k.y.mul(0.1).add(smoothstep(0.35, 0.7, broad.r).mul(0.07));
+  m.roughnessNode = mix(float(0.57).sub(oil).add(grain.b.oneMinus().mul(0.22)).add(pelt.mul(0.2)), float(0.4), lip.mul(0.8));
+  const fine: N = grain.xy.sub(0.5).mul(mix(float(0.42 + look.age * 0.35), float(0.7), lip));
+  m.normalNode = normalMap(vec3(relief.xy.sub(0.5).mul(0.85 + look.age * 0.35).add(fine).add(0.5), 1), vec2(1));
   return m;
 }
 
-/** Mèches : la trame du ruban est percée entre les brins, de plus en plus vers la pointe. */
-function hairOf(tex: Textures, look: Look): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, alphaTest: 0.42 }), k: N = mask().toVar(), at: N = uv();
-  // La barbe : des poils plus fins que le ruban, clairsemés à la racine comme à la pointe.
-  const beard: N = smoothstep(0.15, 0.22, k.y).mul(smoothstep(0.42, 0.32, k.y)).toVar();
-  const strand: N = (texture(tex.noise, vec2(at.x.mul(mix(float(0.95), float(1.3), beard)).add(k.x.mul(17)), at.y.mul(0.05).add(k.x.mul(5)))) as N).g.toVar();
-  const edge: N = at.x.sub(0.5).abs().mul(2), lash: N = smoothstep(0.6, 0.7, k.y);
-  m.opacityNode = mix(strand.mul(1.9).add(0.12).sub(edge.pow(3).mul(0.6)).sub(at.y.pow(2.5).mul(0.55)).sub(beard.mul(float(0.22).add(smoothstep(0.35, 0, at.y).mul(0.4)))), (texture(tex.noise, vec2(at.x.mul(2.2), at.y.mul(0.04))) as N).g.mul(1.3).add(0.08).sub(at.y.mul(0.75)), lash) as N;
+/** Mèches : chaque ruban est une nappe de vrais brins, qui s'éclaircit vers la pointe. */
+function hairOf(tex: Textures, look: Look, pics: Flesh): THREE.MeshStandardNodeMaterial {
+  const m = new HairMaterial({ side: THREE.DoubleSide, alphaTest: 0.5 }), k: N = mask().toVar(), at: N = uv();
+  m.alphaToCoverage = true;
+  const beard: N = smoothstep(0.15, 0.22, k.y).mul(smoothstep(0.42, 0.32, k.y)).toVar(), lash: N = smoothstep(0.6, 0.7, k.y);
   /** Un sourcil laisse voir la peau : ses poils sont plus clairs que la chevelure. */
   const brow: N = smoothstep(0.35, 0.45, k.y).mul(float(1).sub(lash));
-  const tone: N = mix(vec3(...look.hair), vec3(...look.hair).mul(0.55).add(vec3(...look.skin).mul(0.3)), brow).mul(mix(float(0.35), float(1.75), strand)).mul(k.x.mul(0.5).add(0.75));
-  m.colorNode = mix(tone, vec3(0.012), lash).mul(smoothstep(0, 0.5, k.w).mul(0.6).add(0.4));
-  m.aoNode = k.w.mul(0.75).add(0.25);
-  m.roughnessNode = mix(float(0.62), float(0.4), strand);
+  const sheet: N = (texture(pics.strands, vec2(at.x.mul(mix(float(0.24), float(0.05), beard)).add(k.x.mul(7.31)), at.y.mul(0.94).add(0.02))) as N).toVar();
+  const edge: N = at.x.sub(0.5).abs().mul(2), thin: N = (texture(tex.noise, vec2(at.x.mul(2.2), at.y.mul(0.04))) as N).g;
+  m.opacityNode = mix(sheet.z.mul(1.35).sub(edge.pow(4).mul(0.75)).sub(beard.mul(at.y.mul(0.3))), thin.mul(1.3).add(0.08).sub(at.y.mul(0.75)), lash) as N;
+  const own: N = vec3(...look.hair).mul(mix(vec3(0.8, 0.78, 0.76), vec3(1.5, 1.42, 1.3), k.x.mul(0.6).add(sheet.x.mul(0.4))));
+  // Le soleil et le sel ont éclairci les pointes.
+  const tone: N = mix(mix(own, own.mul(vec3(1.9, 1.7, 1.5)), at.y.pow(1.6).mul(0.45)), vec3(...look.hair).mul(0.55).add(vec3(...look.skin).mul(0.3)), brow);
+  m.colorNode = mix(tone.mul(sheet.x.mul(0.9).add(0.5)).mul(sheet.y.mul(0.65).add(0.4)), vec3(0.012), lash).mul(smoothstep(0, 0.55, k.w).mul(0.72).add(0.28));
+  m.aoNode = k.w.mul(0.8).add(0.2).mul(sheet.y.mul(0.5).add(0.5));
+  // Le hasard du brin décale son reflet : la lumière se brise en fils, pas en bande lisse.
+  m.roughnessNode = Fn(() => {
+    strandShift.assign(sheet.x.sub(0.45).mul(0.5).add(k.x.sub(0.5).mul(0.16)));
+    return mix(float(0.42), float(0.8), brow.max(lash).max(beard.mul(0.6)));
+  })() as N;
   return m;
 }
 
@@ -80,24 +106,30 @@ function hairOf(tex: Textures, look: Look): THREE.MeshStandardNodeMaterial {
 function eyeOf(tex: Textures, look: Look): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial(), at: N = uv(), angle: N = at.x.mul(1.75).toVar(), turn: N = at.y.mul(Math.PI * 2);
   const fibre: N = (texture(tex.noise, vec2(at.y.mul(3), angle.mul(0.12))) as N).g, vein: N = (texture(tex.noise, vec2(at.y.mul(1.5), angle.mul(0.3))) as N).r;
-  const iris: N = vec3(...look.iris).mul(fibre.mul(2.2).add(0.5)).mul(mix(float(1.7), float(0.8), smoothstep(0.17, 0.42, angle)));
-  const white: N = mix(vec3(0.5, 0.45, 0.39), vec3(0.42, 0.2, 0.14), smoothstep(0.5, 1.2, angle).mul(vein).mul(0.9));
-  let c: N = mix(iris, white, smoothstep(0.42, 0.49, angle));
-  c = mix(c, c.mul(0.25), smoothstep(0.09, 0.03, angle.sub(0.44).abs()));
-  c = mix(vec3(0.004), c, smoothstep(0.16, 0.19, angle));
-  // La paupière du haut porte toujours son ombre sur le globe.
-  m.colorNode = c.mul(mix(float(1), float(0.32), smoothstep(0.05, 0.42, sin(turn).mul(sin(angle)))));
-  m.roughnessNode = float(0.07);
+  const iris: N = vec3(...look.iris).mul(fibre.mul(1.7).add(0.25)).mul(mix(float(1.2), float(0.45), smoothstep(0.17, 0.46, angle)));
+  const white: N = mix(vec3(0.36, 0.31, 0.27), vec3(0.3, 0.13, 0.09), smoothstep(0.5, 1.15, angle).mul(vein.mul(0.7).add(0.3)));
+  let c: N = mix(iris, white, smoothstep(0.45, 0.55, angle));
+  // Le cerne sombre de l'iris, fondu dans le blanc.
+  c = mix(c, c.mul(0.22), smoothstep(0.11, 0.02, angle.sub(0.48).abs()));
+  c = mix(vec3(0.003), c, smoothstep(0.17, 0.21, angle));
+  // La paupière du haut porte toujours son ombre sur le globe ; les coins sont dans l'ombre des orbites.
+  const lid: N = smoothstep(0.0, 0.4, sin(turn).mul(sin(angle)));
+  m.colorNode = c.mul(mix(float(1), float(0.22), lid)).mul(mix(float(1), float(0.45), smoothstep(0.45, 0.95, cos(turn).mul(sin(angle)).abs())));
+  m.aoNode = mix(float(0.8), float(0.25), lid);
+  m.roughnessNode = mix(float(0.05), float(0.24), smoothstep(0.5, 0.8, angle));
   return m;
 }
 
 /** Tissu filé et tissé à la main : grosse trame, teinture inégale, bandes tissées, bords usés. */
 function clothOf(tex: Textures, look: Look): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, alphaTest: 0.5 }), k: N = mask().toVar(), at: N = uv(), kind: N = k.x.mul(4);
-  const weave: N = at.mul(3.4).toVar(), noise: N = (texture(tex.noise, at.mul(0.9)) as N).toVar();
+  const weave: N = at.mul(1.9).toVar(), noise: N = (texture(tex.noise, at.mul(0.9)) as N).toVar();
   const pick = (a: N, b: N, c: N, d: N): N => mix(mix(mix(a, b, smoothstep(0.5, 0.6, kind)), c, smoothstep(1.5, 1.6, kind)), d, smoothstep(2.5, 2.6, kind));
   const [a, b, c, d] = look.dyes.map((t) => vec3(...t) as N);
-  let tone: N = pick(a, b, c, d).mul(noise.r.mul(0.6).add(0.7));
+  const wear: N = (texture(tex.noise, at.mul(3.7)) as N).toVar();
+  // Fils inégaux, teinte passée par endroits, taches anciennes.
+  let tone: N = pick(a, b, c, d).mul(noise.r.mul(0.75).add(0.55)).mul(mix(vec3(0.86, 0.83, 0.78), vec3(1.1, 1.08, 1.04), wear.g));
+  tone = mix(tone, tone.mul(vec3(0.6, 0.53, 0.44)), smoothstep(0.35, 0.95, wear.r.add(noise.b.sub(0.5))).mul(0.6));
   const rope: N = smoothstep(2.5, 2.6, kind).toVar(), twist: N = sin(at.x.mul(900).add(at.y.mul(1200)));
   // L'ourlet s'est effiloché : des fils clairs, de plus en plus rares vers le bout.
   const loose: N = float(1).sub(k.z).mul(float(1).sub(rope)).toVar(), thread: N = (texture(tex.noise, vec2(at.x.mul(9), at.y.mul(0.35))) as N).g;
@@ -105,13 +137,13 @@ function clothOf(tex: Textures, look: Look): THREE.MeshStandardNodeMaterial {
   m.opacityNode = mix(float(1), thread.mul(1.7).add(0.62).sub(smoothstep(0.45, 1, loose).mul(1.15)), smoothstep(0.35, 0.5, loose)) as N;
   // La goutte du collier : une pierre polie.
   const pearl: N = rope.mul(k.z).toVar();
-  const shot: N = gain((texture(tex.photo.lin.c, weave) as N).rgb);
+  const shot: N = gain((texture(tex.photo.lin.c, weave) as N).rgb).pow(1.5);
   // Le bas traîne dans l'herbe et la poussière.
   const soil: N = smoothstep(0.45, 0.05, k.y).mul(smoothstep(0.35, 0.65, noise.g)).mul(0.45);
   m.colorNode = mix(tone.mul(mix(shot, vec3(twist.mul(0.28).add(0.85)), rope)), vec3(0.13, 0.1, 0.07), soil).mul(mix(vec3(1), vec3(1.5, 1.9, 2.2), pearl)).mul(smoothstep(0, 0.7, k.w).mul(0.7).add(0.3));
   m.aoNode = k.w.mul(0.8).add(0.2);
   m.roughnessNode = mix(float(0.93), float(0.35), pearl);
-  m.normalNode = normalMap(vec3((texture(tex.photo.lin.d, weave) as N).xy, 1), vec2(0.9));
+  m.normalNode = normalMap(vec3((texture(tex.photo.lin.d, weave) as N).xy, 1), vec2(1.7));
   return m;
 }
 
@@ -157,8 +189,8 @@ export class Person<S extends Soul = Soul> {
   /** Écart des pieds, de part et d'autre du corps. */
   private readonly width: number;
 
-  constructor(readonly who: S, scene: THREE.Object3D, tex: Textures, private readonly seed: number, private readonly range: number, tool: Simplifier) {
-    const look = LOOKS[who], mats: Record<string, () => THREE.Material> = { peau: () => skinOf(tex, look), cheveux: () => hairOf(tex, look), oeil: () => eyeOf(tex, look), tissu: () => clothOf(tex, look) };
+  constructor(readonly who: S, scene: THREE.Object3D, tex: Textures, pics: Flesh, private readonly seed: number, private readonly range: number, tool: Simplifier) {
+    const look = LOOKS[who], mats: Record<string, () => THREE.Material> = { peau: () => skinOf(tex, look, pics), cheveux: () => hairOf(tex, look, pics), oeil: () => eyeOf(tex, look), tissu: () => clothOf(tex, look) };
     this.time = seed * 7;
     scene.traverse((o) => {
       if ((o as THREE.Bone).isBone) this.bones[o.name] = o as THREE.Bone;
@@ -426,10 +458,11 @@ const LID = 0.5;
 export async function loadPeople<S extends Soul>(who: readonly S[], tex: Textures, range: number): Promise<Person<S>[]> {
   const [{ GLTFLoader }, { MeshoptDecoder }, { MeshoptSimplifier: tool }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js'), import('meshoptimizer/simplifier')]);
   await tool.ready;
+  const pics = await loadFlesh(tex.rich ? 1024 : 512);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const got = await Promise.all(who.map(async (name, i) => {
     try {
-      return new Person(name, (await loader.loadAsync(await FILES[`../assets/gens/${name}.glb`]())).scene, tex, i + 1, range, tool);
+      return new Person(name, (await loader.loadAsync(await FILES[`../assets/gens/${name}.glb`]())).scene, tex, pics, i + 1, range, tool);
     } catch (e) {
       console.warn('Personne absente', name, e);
       return null;

@@ -26,19 +26,19 @@ KEPT = ['root', 'spine04', 'spine02', 'spine01', 'neck01', 'neck03', 'head', 'ja
 # Origines mêlées : des gens d'une île inventée, qui ne copient aucun peuple.
 FACE = {'expression/units/caucasian/mouth-corner-puller': 0.12}
 PEOPLE = {
-    'ancienne': dict(sex='female', old=0.7, muscle=-0.2, weight=-0.15, height=-0.3, race={'african': 0.2, 'asian': 0.28, 'caucasian': 0.52}, more={
+    'ancienne': dict(sex='female', alike=0.35, old=0.7, muscle=-0.2, weight=-0.15, height=-0.3, race={'african': 0.2, 'asian': 0.28, 'caucasian': 0.52}, more={
         **FACE, 'nose/nose-hump-incr': 0.35, 'cheek/l-cheek-bones-incr': 0.5, 'cheek/r-cheek-bones-incr': 0.5, 'head/head-oval': 0.4}),
-    'pecheur': dict(sex='male', old=0.14, muscle=0.85, weight=-0.45, height=0.12, race={'african': 0.16, 'asian': 0.16, 'caucasian': 0.68}, more={
+    'pecheur': dict(sex='male', alike=1, carve=0.55, old=0.14, muscle=0.6, weight=-0.5, height=0.12, race={'african': 0.16, 'asian': 0.16, 'caucasian': 0.68}, more={
         'head/head-rectangular': 0.35, 'head/head-fat-decr': 0.35, 'chin/chin-bones-incr': 0.35, 'chin/chin-width-incr': 0.2, 'nose/nose-greek-incr': 0.25, 'nose/nose-width2-decr': 0.2,
-        'eyebrows/eyebrows-trans-forward': 0.45, 'eyebrows/eyebrows-trans-down': 0.25, 'torso/torso-vshape-incr': 0.35, 'torso/torso-muscle-dorsi-incr': 0.2, 'stomach/stomach-tone-incr': 1.0, 'torso/torso-muscle-pectoral-incr': 0.5, 'pelvis/bulge-decr': 1.0, 'neck/neck-scale-horiz-incr': 0.2}),
-    'vanniere': dict(sex='female', old=0.16, muscle=0.12, weight=-0.35, height=0.1, race={'african': 0.2, 'asian': 0.24, 'caucasian': 0.56}, more={
+        'eyebrows/eyebrows-trans-forward': 0.45, 'eyebrows/eyebrows-trans-down': 0.25, 'measure/measure-shoulder-dist-decr': 0.75, 'armslegs/l-upperarm-shoulder-muscle-decr': 0.35, 'armslegs/r-upperarm-shoulder-muscle-decr': 0.35, 'stomach/stomach-tone-incr': 1.0, 'torso/torso-muscle-pectoral-incr': 0.5, 'pelvis/bulge-decr': 1.0, 'neck/neck-scale-horiz-incr': 0.2}),
+    'vanniere': dict(sex='female', alike=1, old=0.16, muscle=0.12, weight=-0.35, height=0.1, race={'african': 0.2, 'asian': 0.24, 'caucasian': 0.56}, more={
         'head/head-oval': 0.6, 'head/head-fat-decr': 0.5, 'head/head-age-incr': 0.25, 'expression/units/caucasian/mouth-corner-puller': 0.22, 'cheek/l-cheek-bones-incr': 0.3, 'cheek/r-cheek-bones-incr': 0.3, 'chin/chin-width-decr': 0.5, 'chin/chin-bones-decr': 0.35, 'neck/neck-scale-horiz-decr': 0.3, 'nose/nose-width2-decr': 0.25, 'nose/nose-point-up': 0.15,
         'mouth/mouth-upperlip-volume-incr': 0.35, 'mouth/mouth-lowerlip-volume-incr': 0.35, 'eyebrows/eyebrows-trans-down': 0.12, 'stomach/stomach-tone-incr': 0.4}),
-    'passeur': dict(sex='male', old=0.2, muscle=0.5, weight=-0.5, height=-0.05, race={'african': 0.3, 'asian': 0.3, 'caucasian': 0.4}, more={
+    'passeur': dict(sex='male', alike=0.6, old=0.2, muscle=0.5, weight=-0.5, height=-0.05, race={'african': 0.3, 'asian': 0.3, 'caucasian': 0.4}, more={
         **FACE, 'head/head-oval': 0.5, 'nose/nose-width2-decr': 0.1, 'stomach/stomach-tone-incr': 0.8, 'torso/torso-vshape-incr': 0.2, 'mouth/mouth-lowerlip-volume-incr': 0.3}),
-    'semeuse': dict(sex='female', old=0.4, muscle=0.3, weight=0.2, height=-0.12, race={'african': 0.34, 'asian': 0.2, 'caucasian': 0.46}, more={
+    'semeuse': dict(sex='female', alike=0.45, old=0.4, muscle=0.3, weight=0.2, height=-0.12, race={'african': 0.34, 'asian': 0.2, 'caucasian': 0.46}, more={
         **FACE, 'head/head-round': 0.4, 'cheek/l-cheek-bones-incr': 0.25, 'cheek/r-cheek-bones-incr': 0.25, 'mouth/mouth-lowerlip-volume-incr': 0.25}),
-    'charpentier': dict(sex='male', old=0.5, muscle=0.6, weight=0.25, height=0.0, race={'african': 0.02, 'asian': 0.02, 'caucasian': 0.96}, more={
+    'charpentier': dict(sex='male', alike=0.4, old=0.5, muscle=0.6, weight=0.25, height=0.0, race={'african': 0.02, 'asian': 0.02, 'caucasian': 0.96}, more={
         'head/head-square': 0.4, 'nose/nose-hump-incr': 0.3, 'nose/nose-width2-incr': 0.2, 'chin/chin-width-incr': 0.3, 'eyebrows/eyebrows-trans-down': 0.3, 'torso/torso-vshape-incr': 0.1}),
 }
 
@@ -90,7 +90,49 @@ def shaped(base, who):
                     v += target(f"macrodetails/height/{sex}-{age}-{m}-{w}-{'max' if who['height'] > 0 else 'min'}height") * k * abs(who['height'])
     for name, k in who['more'].items():
         v += target(name) * k
-    return v
+    return alike(v, 'homme' if sex == 'male' else 'femme', who.get('alike', 0.5))
+
+
+def alike(v, sex, much):
+    """Rapproche la forme de la tête de celle de la planche (voir `reperes.py`) : la face donne largeur et hauteur, le profil la profondeur."""
+    from reperes import FACES
+    if not much: return v
+    move = {}
+    for view, axes in (('face', (0, 1)), ('profil', (2, 1))):
+        p = [q for q in FACES[sex][view] if q[0] not in FACES[sex]['oreille']]
+        i, there = np.array([q[0] for q in p]), np.array([[q[1], -q[2]] for q in p], float)
+        here = v[i][:, axes]
+        a, b = here - here.mean(0), there - there.mean(0)
+        k = (a * b).sum() / (b * b).sum()
+        gap = b * k - a
+        if view == 'face':
+            # Un visage est presque symétrique : la moyenne des deux côtés.
+            other = cKDTree(v[i]).query(v[i] * [-1, 1, 1])[1]
+            gap = (gap + gap[other] * [-1, 1]) / 2
+        move[view] = i, gap
+    from scipy.interpolate import RBFInterpolator
+    spread = lambda at, d: RBFInterpolator(at, d, kernel='gaussian', epsilon=1 / 0.34, smoothing=0.25, degree=-1)
+    i, d = move['face']
+    out, near = v.copy(), (v[:, 1] > 5.6) & (np.abs(v[:, 0]) < 1.4)
+    fade = np.clip((v[near, 1] - v[i, 1].min() + 0.5) / 0.5, 0, 1)[:, None]
+    q = v[near]
+    side = np.concatenate([spread(v[i], d)(q), 0 * q[:, :1]], 1)
+    j, e = move['profil']
+    both, twice = np.concatenate([v[j], v[j] * [-1, 1, 1]]), np.concatenate([e, e])
+    deep = spread(both, twice)(q)
+    side[:, 2] = deep[:, 0]
+    out[near] += side * fade * much
+    # Un œil ne se déforme pas : il suit son centre.
+    base, _, groups = load_base()
+    for s in 'lr':
+        ball = np.unique(groups[f'helper-{s}-eye'][:, :, 0])
+        shift, c = (out[ball] - v[ball]).mean(0), v[ball].mean(0)
+        # Ses paupières l'accompagnent, et la forme change peu à peu autour.
+        r = np.linalg.norm(v[ball] - c, axis=1).max()
+        hold = np.clip((np.linalg.norm(v - c, axis=1) / r - 1.5) / 1.3, 0, 1)[:, None]
+        hold[ball] = 0
+        out = np.where(near[:, None], v + shift * (1 - hold) + (out - v) * hold, out)
+    return out
 
 
 class Rig:
@@ -174,8 +216,8 @@ def standing(rig, v):
     turns = {}
     for s, x in (('.L', 1), ('.R', -1)):
         arm, fore, hand = h[at['lowerarm01' + s]] - h[at['upperarm01' + s]], h[at['wrist' + s]] - h[at['lowerarm01' + s]], h[at['finger3-1' + s]] - h[at['wrist' + s]]
-        A = toward(arm, (0.2 * x, -1, -0.04))
-        B = toward(A @ fore, (0.08 * x, -1, 0.2))
+        A = toward(arm, (0.235 * x, -1, -0.04))
+        B = toward(A @ fore, (0.115 * x, -1, 0.2))
         C = toward(B @ A @ hand, (0, -1, 0.16))
         turns['clavicle' + s] = rot((0, 0, 1), -0.05 * x)
         turns['upperarm01' + s], turns['lowerarm01' + s], turns['wrist' + s] = A, B, C
@@ -193,9 +235,36 @@ def standing(rig, v):
     return rig.pose(v, h, turns)
 
 
+def carved(rig, v, much):
+    """Accuse les muscles : chaque point s'éloigne un peu plus de la forme moyenne autour de lui. Ni tête, ni mains, ni pieds."""
+    _, _, groups = load_base()
+    t = triangles(groups['body'][:, :, 0])
+    e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
+    many, q = np.maximum(np.bincount(e.ravel(), minlength=len(v)), 1)[:, None], v.copy()
+    for _ in range(14):
+        s = np.zeros_like(q)
+        np.add.at(s, e[:, 0], q[e[:, 1]])
+        np.add.at(s, e[:, 1], q[e[:, 0]])
+        q = q * 0.4 + s / many * 0.6
+    n = normals(v, t)
+    bumps = ((v - q) * n).sum(1)
+    limb = sum((rig.index == KEPT.index(b)) * rig.weight for b in KEPT if b.startswith(('head', 'jaw', 'eye', 'orbi', 'finger', 'wrist', 'foot', 'toes', 'neck03'))).sum(1)
+    # Un membre est rond : la part moyenne de sa courbure n'est pas du muscle.
+    mean = bumps.copy()
+    for _ in range(40):
+        s = np.zeros(len(v))
+        np.add.at(s, e[:, 0], mean[e[:, 1]])
+        np.add.at(s, e[:, 1], mean[e[:, 0]])
+        mean = mean * 0.4 + s / many[:, 0] * 0.6
+    on = np.zeros(len(v))
+    on[np.unique(t)] = 1
+    return v + n * ((bumps - mean).clip(-0.006, 0.006) * much * on * np.clip(1 - limb * 2, 0, 1))[:, None]
+
+
 def person(name, base, rig):
     v = shaped(base, PEOPLE[name]) * 0.1
     v, heads = standing(rig, v)
+    v = carved(rig, v, PEOPLE[name].get('carve', 0.5))
     low = v[:BODY, 1].min()
     v[:, 1] -= low
     heads[:, 1] -= low
@@ -524,7 +593,7 @@ def scalp(base, low=0):
 
 
 # Front dégagé ou non : de combien la naissance des cheveux descend.
-LOW = {'ancienne': 0.05, 'pecheur': 0.04, 'vanniere': 0.1, 'passeur': 0.06, 'semeuse': 0.05, 'charpentier': 0.0}
+LOW = {'ancienne': 0.2, 'pecheur': 0.04, 'vanniere': 0.2, 'passeur': 0.06, 'semeuse': 0.22, 'charpentier': 0.0}
 
 
 def beard(base):
@@ -576,7 +645,7 @@ def hair(name, skin, base, heads, rand):
     style = STYLE[name]
     if style['hair'] == 'boucles':
         # Des boucles souples, en bataille : elles partent de l'épi et retombent sur le front, les oreilles et la nuque.
-        many = 1150
+        many = 900
         p, n, _ = skin.scatter(np.where(roots > 0, 0.25 + roots, 0), many, rand)
         whorl = at('head') + [0.012, 0.175, -0.045]
         stray = rand.normal(0, 0.3, p.shape)
@@ -585,19 +654,20 @@ def hair(name, skin, base, heads, rand):
             d = unit(d - m * (d * m).sum(1, keepdims=True))
             return d * 0.8 + m * (0.42 - 0.75 * t) + stray * 0.5
         front = np.clip((p[:, 2] - at('head')[2] - 0.05) / 0.05, 0, 1)
-        long = style['curls'] * rand.uniform(0.045, 0.082, many) * (1 - 0.35 * front) * np.interp(p[:, 1] - at('head')[1], [-0.03, 0.05, 0.12], [0.55, 0.85, 1])
+        long = style['curls'] * rand.uniform(0.058, 0.104, many) * (1 - 0.35 * front) * np.interp(p[:, 1] - at('head')[1], [-0.03, 0.05, 0.12], [0.55, 0.85, 1])
         path, ns = grow(p, n, 9, long, way, rand.uniform(0.004, 0.02, many) * np.interp(p[:, 1] - at('head')[1], [-0.02, 0.08], [0.45, 1]), lambda t: 0.1 + 0.5 * t)
-        path, ns = curl(path, ns, 0.0085, rand.uniform(1.0, 1.9, many), 210, 0.55)
-        parts.append(ribbons(path, ns, rand.uniform(0.007, 0.0115, many), rand, 0.45))
+        path, ns = curl(path, ns, 0.0095, rand.uniform(0.9, 1.7, many), 190, 0.5)
+        parts.append(ribbons(path, ns, rand.uniform(0.011, 0.019, many), rand, 0.5))
         # Une couche courte dessous, pour que la peau ne se voie pas entre les boucles.
         p, n, _ = skin.scatter(np.where(roots > 0, 0.4 + roots, 0), 520, rand)
         path, ns = grow(p, n, 4, rand.uniform(0.018, 0.03, len(p)), lambda q, m, t: unit((q - whorl) - m * ((q - whorl) * m).sum(1, keepdims=True)) + m * 0.12, 0.003, lambda t: 0.4)
-        parts.append(ribbons(path, ns, rand.uniform(0.012, 0.017, len(p)), rand, 0.6))
-        if style.get('beard'):
-            p, n, _ = skin.scatter(beard(base), 1900, rand)
+        parts.append(ribbons(path, ns, rand.uniform(0.016, 0.024, len(p)), rand, 0.7))
+        # Une barbe courte est dans l'image de la peau ; une longue y ajoute ses mèches.
+        if style.get('beard', 0) > 1:
+            p, n, _ = skin.scatter(beard(base) ** 2, 700, rand)
             lean = rand.normal(0, 0.24, p.shape)
             path, ns = grow(p, n, 3, style['beard'] * rand.uniform(0.004, 0.0088, len(p)), lambda q, m, t: np.array([0, -1, 0.1]) + m * 0.3 + lean, 0.001, lambda t: 0.2)
-            parts.append(ribbons(path, ns, rand.uniform(0.0022, 0.0036, len(p)), rand, 0.2, 1))
+            parts.append(ribbons(path, ns, rand.uniform(0.006, 0.01, len(p)), rand, 0.5, 1))
     elif style['hair'] == 'longs':
         LAY = 0.004
         # Longs, ondulés, à demi relevés : le dessus se noue derrière la tête, le reste tombe dans le dos et devant l'épaule.
@@ -615,7 +685,7 @@ def hair(name, skin, base, heads, rand):
         path, ns = grow(q, m, 9, np.clip(far * 1.16, 0.03, 0.3), lambda a, b_, t: unit(knot - a) + u * np.array([0.5, 0, 0]) * max(0, 0.55 - t * 2) + rand.normal(0, 0.03, a.shape), lift[high] + 0.003, lambda t: 0.06)
         up = ~((path[..., 2] > o[2] + 0.06) & (path[..., 1] < q[:, 1:2] - 0.014)).any(1)
         path, ns = path[up], ns[up]
-        parts.append(ribbons(path, ns, rand.uniform(0.009, 0.015, len(path)), rand, 0.7))
+        parts.append(ribbons(path, ns, rand.uniform(0.013, 0.021, len(path)), rand, 0.8))
         # Le nœud.
         k, t = 90, np.linspace(0, 1, 8)
         pole, spin, rad = rand.uniform(-0.9, 0.9, (k, 1)), rand.uniform(0, 6.3, (k, 1)), rand.uniform(0.013, 0.021, (k, 1))
@@ -644,10 +714,10 @@ def hair(name, skin, base, heads, rand):
         path, ns = grow(q, m, 22, long, fall, LAY + rand.uniform(0, 0.02, k), lambda t: 0.5)
         ok = ~((path[..., 2] > o[2] + 0.055) & (np.abs(path[..., 0]) < 0.07) & (path[..., 1] > o[1] - 0.07)).any(1) & ~((path[..., 2] > o[2] - 0.01) & (np.abs(path[..., 0]) < 0.066) & (path[..., 1] < o[1] - 0.03)).any(1)
         path, ns, long = path[ok], ns[ok], long[ok]
-        path, ns = curl(path, ns, 0.0125, long / rand.uniform(0.12, 0.17, len(long)), 150, 0.3)
-        parts.append(ribbons(path, ns, rand.uniform(0.015, 0.026, len(path)), rand, 0.3))
+        path, ns = curl(path, ns, 0.0135, long / rand.uniform(0.1, 0.15, len(long)), 170, 0.22)
+        parts.append(ribbons(path, ns, rand.uniform(0.022, 0.036, len(path)), rand, 0.45))
     else:
-        many = 680
+        many = 1000
         p, n, b = skin.scatter(np.where(roots > 0, 0.35 + roots, 0), many, rand)
         part = np.where(p[:, 0:1] > 0.012, 1, -1)                       # raie, un peu décalée
         lift = rand.uniform(0.002, 0.007, many)
@@ -656,7 +726,7 @@ def hair(name, skin, base, heads, rand):
             return unit(knot - q) + part * np.array([0.5, 0, 0]) * max(0, 0.6 - t * 2) + rand.normal(0, 0.03, q.shape)
         far = np.linalg.norm(knot - p, axis=1)
         path, ns = grow(p, n, 8, np.clip(far * 1.16, 0.03, 0.3), back, lift, lambda t: 0.1)
-        parts.append(ribbons(path, ns, rand.uniform(0.009, 0.015, many), rand, 0.6))
+        parts.append(ribbons(path, ns, rand.uniform(0.013, 0.021, many), rand, 0.75))
         # Le chignon : des mèches enroulées autour d'une boule aplatie.
         m, t = 150, np.linspace(0, 1, 9)
         pole, spin, r = rand.uniform(-0.95, 0.95, (m, 1)), rand.uniform(0, 6.3, (m, 1)), rand.uniform(0.026, 0.036, (m, 1))
@@ -664,19 +734,6 @@ def hair(name, skin, base, heads, rand):
         h = np.clip(pole + 0.3 * np.sin(a * 1.5 + spin), -1, 1)
         ball = np.stack([np.cos(a) * np.sqrt(1 - h ** 2), np.sin(a) * np.sqrt(1 - h ** 2), h * 0.72], -1)
         parts.append(ribbons(knot + [0, 0, -0.006] + ball * r[..., None], unit(ball), rand.uniform(0.008, 0.014, m), rand, 0.8))
-    # Sourcils : de petits traits couchés le long de l'arcade.
-    m = 210 if PEOPLE[name]['sex'] == 'male' else 130
-    for s in (1, -1):
-        t = rand.random(m)
-        x = np.interp(t, [0, 1], [0.13, 0.62])
-        y = np.interp(t, [0, 0.62, 1], [7.45, 7.535, 7.44]) + rand.normal(0, 1, m) * np.interp(t, [0, 0.3, 1], [0.019, 0.017, 0.007])
-        goal = np.stack([x * s, y, np.interp(x, [0.1, 0.35, 0.62], [1.55, 1.48, 1.25])], 1)
-        p, n, _ = skin.aim(goal)
-        way = np.stack([np.interp(t, [0, 0.25, 1], [0.35, 0.9, 1]) * s, np.interp(t, [0, 0.3, 0.7, 1], [0.9, 0.35, -0.1, -0.45]), 0 * t], 1)
-        way = unit(way - n * (way * n).sum(1, keepdims=True))
-        long = rand.uniform(0.006, 0.0095, m)[:, None]
-        path = np.stack([p, p + way * long * 0.5 + n * 0.0012, p + way * long + n * 0.0011], 1)
-        parts.append(ribbons(path, np.repeat(n[:, None], 3, 1), 0.0012, rand, 0.2, 2))
     return join(parts)
 
 
@@ -872,6 +929,8 @@ def pack(name, z, base, uvs, groups, rig, skin, body, out):
     sky = sky_share(b, n, [(b, body), (cp, ct), (z['hp'], z['ht'])])
     loose = np.where(limb > 0.5, sky_share(b, n, [arm]), sky_share(b, n, [trunk, (cp, ct), (z['hp'], z['ht'])]))
     deep = soft((sky < 0.012).astype(float), body, 0) * (base[:BODY, 1] > 6.3) * (np.abs(base[:BODY, 0]) < 0.6) * (base[:BODY, 2] > 0.3) > 0
+    # L'intérieur des lèvres reste : sinon une bouche entrouverte laisse voir le jour.
+    deep &= ~((base[:BODY, 1] < 7.15) & (np.abs(base[:BODY, 0]) < 0.42))
     gone = hidden | deep
     sky = np.maximum(sky, loose * 0.8)
     # Sous un pan qui se balance, la jambe reprend le jour à chaque pas.
@@ -976,9 +1035,18 @@ def dress(name, v, heads, rig, body, skin):
         for _ in range(3): wide = np.maximum(wide, gaussian_filter(wide, (5, 9), mode='nearest'))
         wide = np.maximum(gaussian_filter(wide, (4, 7), mode='nearest') + 0.003, rad - 0.006)
         row, col = np.linspace(0, 1, rad.shape[0])[:, None], np.linspace(0, 2 * np.pi, rad.shape[1])[None]
-        pleat = sum(np.sin(col * f + g + row * 0.6) * a for f, g, a in ((11, 0.4, 1), (17, 2.1, 0.8), (26, 4.0, 0.5))) * 0.0022 * np.interp(row, [0, 0.35, 0.9, 1], [0.1, 0.55, 1, 0.3])
+        pleat = sum(np.sin(col * f + g + row * 0.6) * a for f, g, a in ((9, 0.4, 1), (15, 2.1, 0.9), (23, 4.0, 0.7), (37, 1.0, 0.4))) * 0.0034 * np.interp(row, [0, 0.35, 0.9, 1], [0.1, 0.55, 1, 0.3])
         wide = gaussian_filter(wide, (1.5, 2), mode='nearest') + pleat
-        made['bandeau'] = c + (c - mid) * [1, 0, 1] * ((wide / rad - 1) * np.interp(row, [0, 0.15, 0.6, 0.97, 1], [0.7, 1, 1, 0.2, 0]))[..., None]
+        # Reconstruit autour de l'axe : une étoffe simulée peut se replier sur elle-même et se trouer.
+        ang = gaussian_filter(np.unwrap(np.arctan2(c[..., 0] - mid[0], c[..., 2] - mid[2]), axis=1), (3, 2), mode='nearest')
+        ang = np.linspace(ang[:, :1], ang[:, -1:], rad.shape[1], axis=1)[..., 0] * 0.8 + ang * 0.2
+        far = rad + (wide - rad) * np.interp(row, [0, 0.15, 0.6, 0.97, 1], [0.7, 1, 1, 0.35, 0.1])
+        # Le dernier tour passe par-dessus le premier.
+        far = gaussian_filter(far, (1, 1.5), mode='nearest') + 0.006 * np.clip((ang - ang[:, :1] - 2 * np.pi) / 0.1, 0, 1)
+        fold = np.sin(ang * 7 + row * 1.7) + 0.8 * np.sin(ang * 13 - row * 2.3 + 1) + 0.5 * np.sin(ang * 21 + row * 3)
+        far += 0.0026 * np.clip(fold, -0.4, 2) * np.interp(row, [0, 0.12, 0.5, 0.95, 1], [0.1, 0.5, 1, 0.9, 0.3])
+        high = gaussian_filter(c[..., 1], (1.5, 3), mode='nearest')
+        made['bandeau'] = np.stack([mid[0] + np.sin(ang) * far, high, mid[2] + np.cos(ang) * far], -1)
     if long: made['cloth'] = wrap(b, body, trunk, top, knee - 0.1, 0.06, 1.1, 5, start=0.9, long=hem(top - knee + 0.12, top - knee + 0.04, top - knee - 0.02, 4))
     elif man: made['cloth'] = wrap(b, body, trunk, top, knee, 0.035, 1.08, 3, rows=52, start=1.15, span=2 * np.pi + 0.5, long=hem(0.43, 0.37, 0.215, 3))
     else: made['cloth'] = wrap(b, body, trunk, top, knee, 0.035, 1.08, 6, rows=52, start=1.15, span=2 * np.pi + 0.5, long=hem(0.39, 0.35, 0.215, 6))
