@@ -80,6 +80,13 @@ export class Sculpt {
       // Tournés vers l'extérieur : l'écorce n'est dessinée que d'un côté.
       this.wood.push(a, b, a + 1, a + 1, b, b + 1);
     }
+    // Un gros bout ne reste pas ouvert : on verrait qu'il est creux.
+    const end = radius(1, 0);
+    if (end > 0.05) {
+      const ring = first + n * (sides + 1), tip = this.pos.length / 3;
+      this.put(path[n].clone().addScaledVector(dir, end * 0.5), dir, 0.5, along * 0.6 + end * 2, [flex(1), shade, 0, dry], path[0], rank);
+      for (let k = 0; k < sides; k++) this.wood.push(tip, ring + k + 1, ring + k);
+    }
     return this;
   }
 
