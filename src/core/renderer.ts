@@ -49,10 +49,12 @@ function airlight({ light, dir, tint, haze }: Shafts, depth: N, camera: THREE.Pe
     });
     const toward: N = ray.dot(dir).max(0);
     // Peu de chose dos au soleil, un voile franc vers lui : c'est là que les troncs découpent des rayons.
-    const glow: N = toward.pow(4).mul(0.42).add(toward.pow(16).mul(0.22)).add(0.02);
-    const veil: N = glow.mul(exp(long.mul(haze).mul(-2.4)).oneMinus()).mul(mix(float(0.5), smoothstep(0.12, 0.95, lit.div(all)), smoothstep(0.4, 0.8, toward)));
+    const glow: N = toward.pow(4).mul(0.5).add(toward.pow(16).mul(0.25)).add(0.02);
+    const full: N = glow.mul(exp(long.mul(haze).mul(-3.4)).oneMinus()).mul(smoothstep(VEIL.clear, VEIL.full, far));
     // Jamais assez pour cacher quoi que ce soit : ce qui est proche reste net, et la clarté ajoutée a un plafond.
-    return vec4(tint.mul(veil.mul(smoothstep(VEIL.clear, VEIL.full, far)).min(VEIL.most)), 1);
+    // Le plafond s'applique avant l'ombre des troncs : sinon il l'effacerait, et les rayons se fondraient en un voile gris.
+    const capped: N = exp(full.div(-VEIL.most)).oneMinus().mul(VEIL.most);
+    return vec4(tint.mul(capped).mul(smoothstep(0.08, 0.92, lit.div(all))), 1);
   })() as N;
 }
 
@@ -97,7 +99,7 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
   // `?tons=agx` montre la même image avec l'autre courbe, pour comparer.
   renderer.toneMapping = new URLSearchParams(location.search).get('tons') === 'agx' ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMappingExposure = 0.95;
+  renderer.toneMappingExposure = 0.9;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio, q.minPixelRatio), q.maxPixelRatio));
@@ -184,8 +186,10 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
         };
         pipeline.outputColorTransform = false;
         pipeline.outputNode = finish(vec3(0), false);
-        away = range;
-        deepOf = deep;
+        // Pour les rayons, la profondeur de l'image entière, troncs et feuilles compris : sinon un arbre proche se voile comme le ciel derrière lui.
+        const whole: N = main.getTextureNode('depth');
+        away = (uv) => float(near * far).div(float(far).sub(whole.sample(uv).r.mul(far - near)));
+        deepOf = whole;
       } else if (!dressed && self.shafts?.light.shadow.map?.depthTexture) {
         // Les rayons lisent la carte d'ombre, qui n'existe qu'une fois la première image dessinée.
         dressed = true;

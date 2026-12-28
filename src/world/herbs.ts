@@ -69,7 +69,7 @@ export function herbCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   })() as N;
 
   return {
-    geometry, material, tries: Math.round(q.herbs * 100), range, shadow: rich, sink: 0.03,
+    geometry, material, tries: Math.round(q.herbs * 100), range, shadow: rich, sink: 0.07,
     sow(x, z, r) {
       const h = ground.at(x, z), dense = meadow(x, z, h), slope = ground.slope(x, z);
       if (slope > 0.85) return 0;
@@ -79,6 +79,8 @@ export function herbCrop(q: Quality, ground: Ground, tex: Textures): Crop {
       if (h > 0.25 && h < 1.5 && beachMask(x, z) < 0.25) return pick < 0.4 ? of(HERB.jonc, 0.95) : 0;
       if (jungle(x, z, h) > 0.3) return pick < 0.05 ? of(HERB.large, 0.42) : pick < 0.14 ? of(HERB.gazon, 0.42) : 0;
       if (dense < 0.03 + r() ** 1.4 * 0.75) return 0;
+      // Le gazon photographié est trop serré pour pousser seul : à la limite du sable, quelques brins longs et fins.
+      if (lush < 0.5) return pick < 0.5 ? 0 : pick < 0.8 ? of(HERB.folle, 0.66) : of(HERB.jonc, 0.62);
       const bloom = fbm(x * 0.085, z * 0.085, 92, 2), gold = fbm(x * 0.055, z * 0.055, 91, 3);
       if (bloom > 0.27 && lush > 0.5 && pick < 0.03) return of(HERB.pourpre, 0.72);
       if (bloom < -0.18 && pick < 0.12) return of(HERB.jaune, 0.46);
@@ -112,8 +114,8 @@ export function litterCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   const range = q.detailRange * 0.6, material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.75, alphaTest: 0.5 });
   const { at: foot, size, turn } = unpackSpot(range), shot: N = texture(tex.herbs, cellOf(float(HERB.debris), attribute('uv', 'vec2'))) as N;
   const own: N = fract(foot.x.mul(7.7).add(foot.z.mul(2.9)).add((attribute('heart', 'vec2') as N).x.mul(31))).toVertexStage();
-  const brown: N = shot.rgb.mul(mix(vec3(0.42, 0.34, 0.28), vec3(1.25, 1, 0.8), own));
-  material.colorNode = vec4(mix(brown, brown.mul(mix(vec3(1.9, 0.8, 0.35), vec3(1.9, 1.3, 0.5), own)), rousse.mul(0.8)), shot.a);
+  const brown: N = saturation(shot.rgb, float(0.55)).mul(mix(vec3(0.42, 0.34, 0.28), vec3(1.25, 1, 0.8), own));
+  material.colorNode = vec4(mix(brown, brown.mul(mix(vec3(1.55, 0.88, 0.45), vec3(1.7, 1.25, 0.6), own)), rousse.mul(0.8)), shot.a);
   material.normalNode = toView(vec3(0, 1, 0));
   // Une part des tas n'est là qu'à la saison rousse, et se défait sous les brumes.
   const late: N = fract(foot.x.mul(3.3).add(foot.z.mul(8.1))), shed: N = select(late.lessThan(0.6), float(1), smoothstep(late.sub(0.6), late.sub(0.4), rousse.max(brumes.mul(0.7))));

@@ -116,7 +116,9 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
 #drift div { position: absolute; left: 0; bottom: 0; width: calc(100% + var(--turn)); height: var(--tall); background: 0 100% / var(--turn) 100% repeat-x; animation: drift var(--time) linear infinite; will-change: transform; }
 @keyframes drift { to { transform: translate3d(calc(-1 * var(--turn)), 0, 0); } }
 @media (prefers-reduced-motion: reduce) { #drift div { animation: none; } }
-#intro.gone { opacity: 0; pointer-events: none; }
+/* Une fois caché, il ne coûte plus rien : ni bandes à glisser, ni couches à mélanger au jeu. */
+#intro.gone { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.8s, visibility 0s 0.8s; }
+#intro.gone #drift div { animation-play-state: paused; }
 #intro h1 { margin: 0; font: 400 clamp(40px, 8vw, 84px)/1 Georgia, 'Times New Roman', serif; }
 #intro p { margin: 0; max-width: 46ch; }
 #keys { color: var(--dim); font-size: 13px; }
