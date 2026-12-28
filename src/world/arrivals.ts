@@ -3,10 +3,12 @@ import { Fn, cameraPosition, cross, exp, float, floor, fract, hash, instanceInde
 import type { Quality } from '../core/quality';
 import { rng } from '../core/noise';
 import { DETAIL } from '../core/renderer';
+import { FISH } from '../craft/fish';
 import { BASES } from '../craft/matter';
 import { EVENTS, HOLES, ebbAt, eventAt, flowing, landing, lot, showerAt, type EventId, type Happening, type WreckId } from '../survival/events';
 import type { Camp } from './camp';
 import type { Effects } from './effects';
+import { UPRIGHT } from './fishes';
 import { BARREL, CRATE, HOOPS, MOUND, WASHED } from './finds';
 import type { Forest } from './forest';
 import { HEARTH, RUINS } from './grande';
@@ -89,7 +91,7 @@ export class Arrivals {
     this.mounds = Array.from({ length: HOLES }, () => mesh(MOUND, sand));
     this.crater = mesh(MOUND, items.works.terre);
     this.crater.scale.set(2.3, 1.7, 2.3);
-    this.leapers = Array.from({ length: 3 }, (_, i) => ({ object: items.mesh(BASES.poisson), t: -i * 0.7, x: 0, z: 0, yaw: 0, high: 0.5 }));
+    this.leapers = Array.from({ length: 3 }, (_, i) => ({ object: items.mesh(FISH.sardine), t: -i * 0.7, x: 0, z: 0, yaw: 0, high: 0.5 }));
 
     // Traînées : un quad étiré le long de sa course, qui regarde l'œil.
     const streak = (at: N, dir: N, wide: N, long: N): N => {
@@ -98,7 +100,7 @@ export class Arrivals {
     };
     const quad = new THREE.PlaneGeometry(1, 1), tail: N = positionGeometry.y.add(0.5) as N, lean: N = smoothstep(0.5, 0, (positionGeometry as N).x.abs());
     const light = () => new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, blending: THREE.AdditiveBlending });
-    const many = q.smallShadows ? 16 : 10, rain = light(), id: N = float(instanceIndex);
+    const many = q.smallShadows ? 34 : 22, rain = light(), id: N = float(instanceIndex);
     const PERIOD = 11, FLIGHT = 0.8, turn: N = time.div(PERIOD).add(hash(id.add(3))).toVar(), k: N = fract(turn).mul(PERIOD / FLIGHT).toVar();
     const seed = (n: number): N => hash(id.mul(17).add(floor(turn).mul(131)).add(n * 977));
     rain.positionNode = Fn(() => {
@@ -342,6 +344,7 @@ export class Arrivals {
       const go = (l.t - 0.5) * 0.9;
       l.object.position.set(l.x + Math.cos(l.yaw) * go, seaAt(l.x, l.z) - 0.1 + l.high * 4 * l.t * (1 - l.t), l.z - Math.sin(l.yaw) * go);
       l.object.rotation.set(0, l.yaw, 1.1 * (1 - 2 * l.t), 'YXZ');
+      l.object.children[0].rotation.x = UPRIGHT;
     }
     if (s && near && Math.random() < dt * 9 * s.strong) this.splash(s.x + (Math.random() - 0.5) * 6, s.z + (Math.random() - 0.5) * 6, 3);
   }

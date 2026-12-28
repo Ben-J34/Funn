@@ -5,7 +5,7 @@ import { rng } from '../core/noise';
 import { DETAIL } from '../core/renderer';
 import { LAGOON } from './grande';
 import { isle } from './isle';
-import { WORLD_SIZE, heightAt, shoreZ } from './terrain';
+import { WORLD_SIZE, heightAt, jungle, shoreZ } from './terrain';
 import type { Textures } from './textures';
 import type { N } from './tsl';
 import { walker } from './crop';
@@ -132,6 +132,13 @@ export class Swarms {
       return [x, floor + 0.22, z][i % 3];
     }), 3));
     this.group.add(this.butterflies, this.fireflies, this.fish);
+  }
+
+  /** L'insecte qu'on a autour de soi, s'il y en a. */
+  about(eye: THREE.Vector3): 'papillon' | 'luciole' | null {
+    if (jungle(eye.x, eye.z, heightAt(eye.x, eye.z)) < 0.25) return null;
+    const { x, y } = this.out.value as THREE.Vector2;
+    return x > 0.5 ? 'papillon' : y > 0.5 ? 'luciole' : null;
   }
 
   /** `day` : 1 en plein jour, 0 la nuit ; la pluie met tout le monde à l'abri. `stir` : part des insectes en vie à cette saison. */

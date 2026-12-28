@@ -188,6 +188,22 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
 .fold::after, .found::after { content: ''; width: 7px; height: 7px; margin: 0 4px 4px 0; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .fold[aria-expanded='true']::after, .found[aria-expanded='true']::after { margin-bottom: -4px; transform: rotate(225deg); }
 .found { min-height: 36px; margin: -8px 0 0; font: 400 17px/1.2 Georgia, serif; }
+#use.taut { background: linear-gradient(to right, #7d8f6c calc(var(--t) * 100%), rgb(20 26 30 / 0.72) 0); touch-action: none; }
+#use.taut.hot { background: linear-gradient(to right, #b4532a calc(var(--t) * 100%), rgb(20 26 30 / 0.72) 0); border-color: #e07a48; }
+.halves { margin: 0 0 8px; }
+.halves button { flex: 1; min-height: 40px; font-size: 14px; }
+.realm { padding-bottom: 12px; }
+.realm h3 { display: flex; justify-content: space-between; }
+.realm h3 b { font: 13px/1.4 system-ui, sans-serif; color: var(--dim); }
+.beast { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 0; background: none; border: 0; text-align: left; font: 400 17px/1.2 Georgia, serif; }
+.beast span { flex: 1; }
+.beast .thumb { width: 72px; height: 54px; flex: none; background-size: contain; background-position: center; background-repeat: no-repeat; }
+.beast small { font: 13px/1 system-ui, sans-serif; color: var(--dim); }
+.realm .page { margin: 0 0 12px 84px; }
+.realm .page p { margin: 2px 0 0; font-size: 14px; }
+.realm .page .where { color: var(--dim); font-size: 13px; }
+.realm .trace { margin: 6px 0 0 27px; font-size: 13px; font-style: italic; color: var(--dim); }
+.realm .dark { margin: 8px 0 0 27px; }
 .almanac { margin: 0 0 10px; font-size: 14px; font-style: italic; color: var(--dim); }
 .branch .news { margin: 0 0 12px 27px; font-size: 14px; font-style: italic; color: var(--dim); }
 .branch .dark { margin: 0 0 12px 27px; font-size: 13px; color: var(--dim); opacity: 0.7; }

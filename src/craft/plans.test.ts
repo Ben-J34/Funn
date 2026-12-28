@@ -77,7 +77,7 @@ it('cuit ce qui se mange, et apaise l’instable', () => {
   expect(cook(algue)!.props.instabilite).toBeLessThan(0.2);
   expect(cook(cook(baies)!)).toBeNull();
   expect(cook(pierre)).toBeNull();
-  expect(cook(poisson)!.name).toBe('Poisson cuit');
+  expect(cook(poisson)!.name).toBe('Sar cuit');
   expect(cook(lanterne)!.props.instabilite).toBeLessThan(0.2);
 });
 

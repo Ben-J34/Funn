@@ -3,6 +3,7 @@ import { Bag } from '../craft/bag';
 import { Belt } from '../craft/belt';
 import { BASES } from '../craft/matter';
 import { BRANCHES, insight, type DiscoveryId } from '../craft/plans';
+import type { BeastId, Page } from '../survival/bestiary';
 import type { Bench } from './bench';
 import type { Thumbs } from './thumbs';
 
@@ -22,6 +23,7 @@ class Node {
   constructor(readonly tag: string) {}
   set textContent(t: string) { [this.own, this.children] = [t, []]; }
   get textContent(): string { return this.own + this.children.map((c) => c.textContent).join(''); }
+  prepend(...c: Node[]) { this.children.unshift(...c); }
   append(...c: Node[]) { this.children.push(...c); }
   replaceChildren(...c: Node[]) { this.children = c; }
   setAttribute(k: string, v: string) { this.attributes[k] = v; }
@@ -36,10 +38,10 @@ beforeAll(async () => {
 });
 
 const buttons = (text: string) => root.all.filter((n) => n.tag === 'button' && n.textContent.startsWith(text));
-function open(known: Set<DiscoveryId>) {
+function open(known: Set<DiscoveryId>, beasts = new Map<BeastId, Page>()) {
   const bag = new Bag(), none = () => {};
   for (const m of Object.values(BASES)) bag.add(m, 2);
-  const bench = new make(bag, new Belt(), known, { paint: none } as unknown as Thumbs, { assemble: () => null, drop: none, hold: none, eat: none, release: none, holding: () => null, stow: none, strap: none, close: none, chronicle: () => null, almanac: () => '' });
+  const bench = new make(bag, new Belt(), known, { paint: none } as unknown as Thumbs, { assemble: () => null, drop: none, hold: none, eat: none, release: none, holding: () => null, stow: none, strap: none, close: none, chronicle: () => null, almanac: () => '', beasts, portray: none });
   bench.toggle(true, 'carnet');
   for (const b of BRANCHES) if (root.all.find((n) => n.className === 'fold' && n.textContent.startsWith(b.name))!.attributes['aria-expanded'] === 'false') buttons(b.name)[0].onclick!();
   return bench;
@@ -64,4 +66,17 @@ it('on peut réfléchir à chaque pressentiment jusqu’au bout, et le carnet s�
     bench.toggle(true, 'carnet');
     for (const d of felt) known.add(d.id);
   }
+});
+
+it('le bestiaire montre ce qu’on a vu, et ne nomme pas le reste', () => {
+  open(new Set(), new Map<BeastId, Page>([['bar', { n: 2, kg: 2.3 }], ['crabe', { n: 0 }]]));
+  buttons('Bestiaire 2/')[0].onclick!();
+  expect(root.textContent).not.toContain('Congre');
+  buttons('Bar')[0].onclick!();
+  expect(root.textContent).toContain('Le plus gros : 2,3 kg');
+  expect(root.textContent).toContain('longues fuites');
+  buttons('Crabe')[0].onclick!();
+  expect(root.textContent).toContain('Il reste à savoir ce qu’il donne.');
+  buttons('Trouvailles')[0].onclick!();
+  expect(root.textContent).toContain(BRANCHES[0].name);
 });

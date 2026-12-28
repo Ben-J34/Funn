@@ -4,6 +4,7 @@ import type { Belt } from '../craft/belt';
 import { BRANCHES, PLANS, ROLE_INFO, begins, discovery, formula, gather, insight, planOf, ponder, rolesOf, type DiscoveryId, type PlanId, type Role } from '../craft/plans';
 import { PROPERTIES, PROPERTY_LABELS, USES, type Matter, type Property, type Use } from '../craft/matter';
 import { FAMILIES, FAMILY_LABELS, byProperty, familyOf, sorted } from '../craft/sort';
+import { REALMS, isFish, weight, type BeastId, type Page as Page_ } from '../survival/bestiary';
 import type { Thumbs } from './thumbs';
 
 const SORTS: Record<Property, string> = { durete: 'Dur', souplesse: 'Souple', inflammabilite: 'Inflammable', vivant: 'Vivant', instabilite: 'Instable' };
@@ -51,6 +52,9 @@ export interface BenchActions {
   chronicle(): string | null;
   /** La saison, en une ligne. */
   almanac(): string;
+  /** Ce qu'on a vu et pris de vivant, et de quoi en montrer le portrait. */
+  beasts: ReadonlyMap<BeastId, Page_>;
+  portray(el: HTMLElement, id: BeastId): void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = ''): HTMLElementTagNameMap[K] {
@@ -103,6 +107,9 @@ export class Bench {
   private doubt = false;
   /** Catégories et trouvailles dépliées dans le carnet. */
   private unfolded: Set<string> | null = null;
+  private peeked = false;
+  /** Moitié du carnet ouverte : ce qu'on a fait, ou ce qui vit ici. */
+  private living = false;
   /** Combien de fois on a réfléchi à chaque pressentiment. */
   private readonly pondered = new Map<DiscoveryId, number>();
   /** Arrivés depuis la dernière ouverture. */
@@ -345,15 +352,58 @@ export class Bench {
     this.render();
   }
 
-  /** Arbre des découvertes : trouvé, pressenti, ou encore muet. */
+  /** Le carnet : les trouvailles d'un côté, le bestiaire de l'autre. */
   private journal(): HTMLElement[] {
+    const tabs = el('div', '', 'chips halves'), total = REALMS.reduce((n, r) => n + r.beasts.length, 0);
+    for (const living of [false, true]) {
+      const b = button(living ? `Bestiaire ${this.actions.beasts.size}/${total}` : 'Trouvailles', () => this.after(() => (this.living = living)));
+      b.setAttribute('aria-pressed', String(this.living === living));
+      tabs.append(b);
+    }
+    return [el('p', this.actions.almanac(), 'almanac'), tabs, ...(this.living ? this.bestiary() : this.finds())];
+  }
+
+  /** Ce qui vit ici : une page s'ouvre quand on l'a vu, se complète quand on l'a pris. */
+  private bestiary(): HTMLElement[] {
+    const { beasts } = this.actions, open = (this.unfolded ??= new Set());
+    return REALMS.map((realm) => {
+      const box = el('section', '', 'branch realm'), seen = realm.beasts.filter((b) => beasts.has(b.id)), title = el('h3', realm.name);
+      title.append(el('b', `${seen.length}/${realm.beasts.length}`));
+      box.append(title);
+      for (const b of seen) {
+        const page = beasts.get(b.id)!, head = this.fold(`bête:${b.id}`, b.name, 'beast'), face = el('i', '', 'thumb');
+        this.actions.portray(face, b.id);
+        head.prepend(face);
+        head.append(el('small', page.n ? `×${page.n}` : 'aperçu'));
+        box.append(head);
+        if (!open.has(`bête:${b.id}`)) continue;
+        const text = el('div', '', 'page');
+        text.append(el('p', b.life), el('p', `${b.where}. ${b.when}.`, 'where'));
+        if (b.use) text.append(el('p', page.n ? b.use : isFish(b.id) ? 'Il t’a échappé. Il reste à savoir comment il se bat.' : 'Il reste à savoir ce qu’il donne.', page.n ? '' : 'where'));
+        if (page.kg) text.append(el('p', `Le plus gros : ${weight(page.kg)}`, 'where'));
+        box.append(text);
+      }
+      // Deux indices à la fois : de quoi chercher, pas une liste à cocher.
+      const dark = realm.beasts.filter((b) => !beasts.has(b.id));
+      for (const b of dark.slice(0, 2)) {
+        const line = el('p', b.hint, 'trace');
+        box.append(line);
+      }
+      if (dark.length > 2) box.append(el('p', dark.length > 3 ? `${dark.length - 2} autres, encore dans l’ombre` : 'Une autre, encore dans l’ombre', 'dark'));
+      return box;
+    });
+  }
+
+  /** Arbre des découvertes : trouvé, pressenti, ou encore muet. */
+  private finds(): HTMLElement[] {
     // Coffre ouvert : ce qu'il contient compte aussi.
     const both = Bag.of(this.bag.list());
     for (const s of this.chest?.list() ?? []) both.add(s.matter, s.count);
     const stacks = both.list();
     const felt = (b: (typeof BRANCHES)[number]) => b.items.filter((d) => insight(d.id, this.known) === 'pressenti').length;
     // Au premier regard, la première catégorie où il reste une idée à creuser.
-    this.unfolded ??= new Set([(BRANCHES.find(felt) ?? BRANCHES[0]).name]);
+    if (!this.unfolded || !this.peeked) (this.unfolded ??= new Set()).add((BRANCHES.find(felt) ?? BRANCHES[0]).name);
+    this.peeked = true;
     const branches = BRANCHES.map((branch) => {
       const box = el('section', '', 'branch'), found = branch.items.filter((d) => this.known.has(d.id)).length, ideas = felt(branch);
       const head = this.fold(branch.name, branch.name, 'fold');
@@ -396,7 +446,7 @@ export class Bench {
       if (dark) box.append(el('p', dark > 1 ? `${dark} autres, encore dans l’ombre` : 'Une autre, encore dans l’ombre', 'dark'));
       return box;
     });
-    return [el('p', this.actions.almanac(), 'almanac'), ...branches];
+    return branches;
   }
 
   /** Titre qui déplie ou replie ce qui le suit. */

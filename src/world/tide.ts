@@ -20,12 +20,15 @@ export function setEbb(share: number): void {
 
 /** 1 dans le lagon, 0 dans la rivière et la mangrove, où l'eau est chargée de vase. */
 export const clean = (xz: N): N => smoothstep(1.5, 1.15, xz.sub(vec2(LAGOON.x, LAGOON.z)).div(vec2(LAGOON.wide, LAGOON.deep)).length());
-const cleanAt = (x: number, z: number) => step(1.5, 1.15, Math.hypot((x - LAGOON.x) / LAGOON.wide, (z - LAGOON.z) / LAGOON.deep));
+export const cleanAt = (x: number, z: number) => step(1.5, 1.15, Math.hypot((x - LAGOON.x) / LAGOON.wide, (z - LAGOON.z) / LAGOON.deep));
+
+/** 1 au cœur de la mangrove. */
+export const mangroveAt = (x: number, z: number): number => (isle.id === 'grande' ? 1 - step(MANGROVE.radius - 4, MANGROVE.radius + 4, Math.hypot(x - MANGROVE.x, z - MANGROVE.z)) : 0);
 
 /** Part de la marée qui se fait sentir : la rivière garde son eau, tout le reste suit la mer. */
 export function openAt(x: number, z: number): number {
   if (isle.id !== 'grande') return 1;
-  return 1 - calm(x, z) * (1 - cleanAt(x, z)) * step(MANGROVE.radius - 4, MANGROVE.radius + 4, Math.hypot(x - MANGROVE.x, z - MANGROVE.z));
+  return 1 - calm(x, z) * (1 - cleanAt(x, z)) * (1 - mangroveAt(x, z));
 }
 
 /** Hauteur de l'eau au repos, en un point. */

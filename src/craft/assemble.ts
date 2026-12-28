@@ -105,8 +105,8 @@ export function usesOf(m: Matter): Record<Use, number> {
   return m.uses ?? deriveUses(m.props, analyse([m]));
 }
 
-/** Portions que donne ce qu'on mange : au plus une pour une matière, davantage pour un plat préparé. */
-export const portionsOf = (m: Matter): number => (m.plan ? (PLANS.find((p) => p.id === m.plan)?.portions ?? 0) * (m.cooked ? 2 : 1) : usesOf(m).nourrir * (m.smoked ? 1.5 : 1));
+/** Portions que donne ce qu'on mange : au plus une pour une matière, davantage pour un plat préparé ou un gros poisson. */
+export const portionsOf = (m: Matter): number => (m.plan ? (PLANS.find((p) => p.id === m.plan)?.portions ?? 0) * (m.cooked ? 2 : 1) : usesOf(m).nourrir * (m.smoked ? 1.5 : 1) * (m.flesh ?? 1));
 
 /** Le feu apaise le vivant et le rend nourrissant. Null si rien ne s'y prête. */
 export function cook(m: Matter): Matter | null {

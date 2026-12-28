@@ -32,7 +32,7 @@ it('laisse tranquille ce qui ne se croise pas', () => {
 it('accorde le nom', () => {
   expect(variety(baies, { ...baies.props, durete: 0.4 }).name).toBe('Baies coriaces');
   expect(variety(igname, { ...igname.props, vivant: 0.95, souplesse: 0.5 }).name).toBe('Igname vigoureuse et souple');
-  expect(variety(poisson, { ...poisson.props, instabilite: 0.7 }).name).toBe('Poisson frémissant');
+  expect(variety(poisson, { ...poisson.props, instabilite: 0.7 }).name).toBe('Sar frémissant');
   expect(variety(baies, { ...baies.props, inflammabilite: 0.5 }).name).toBe('Baies résineuses');
 });
 

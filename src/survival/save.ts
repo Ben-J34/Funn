@@ -42,6 +42,8 @@ export interface Save {
   held?: string | null;
   days: number;
   looted: string[];
+  /** Bêtes et poissons vus, pris, et les plus belles prises. */
+  beasts?: unknown;
   known: DiscoveryId[];
   /** Le radeau suit le joueur ; sans place, il attend sur la plage d'arrivée. */
   raft: { x?: number; z?: number; parts: Matter[] };
@@ -87,6 +89,7 @@ export function parse(text: string | null): Save | null {
       food: num(s.food, 0, 1) ? s.food : 0.65,
       belt: s.belt,
       ...(num(s.oil, 0, 1e4) && { oil: s.oil }),
+      ...(typeof s.beasts === 'object' ? { beasts: s.beasts } : {}),
       held: typeof s.held === 'string' ? s.held : null,
       days: num(s.days, DAWN, 1e6) ? s.days : DAWN,
       looted: list(s.looted, (id) => typeof id === 'string'),

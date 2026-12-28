@@ -186,7 +186,7 @@ async function boot(): Promise<void> {
   const thumbs = new Thumbs(renderer, items, view.backend === 'WebGL2');
   const hand = new Hand(tex, models, isTouch);
   hand.aspect = camera.aspect;
-  const game = new Game({ folk, settlers, awakening, arrivals, thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
+  const game = new Game({ folk, settlers, awakening, arrivals, swarms, thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
 
   bindFullscreen(isTouch, (text) => game.toast(text));
   onResize(() => {
@@ -265,7 +265,7 @@ async function boot(): Promise<void> {
   offerCopies();
   document.getElementById('keys')!.textContent = isTouch
     ? 'Pouce gauche : marcher (pousser loin pour courir). Pouce droit : regarder.'
-    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser · 1 à 7 ou molette : changer d’objet · X : mains vides · G : poser · Tab : sac · C : carnet · M : son · P : plein écran';
+    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser (tenir pour ramener un poisson) · 1 à 7 ou molette : changer d’objet · X : mains vides · G : poser · Tab : sac · C : carnet · M : son · P : plein écran';
   start.onclick = () => {
     document.getElementById('intro')!.classList.add('gone');
     document.getElementById('game')!.hidden = false;

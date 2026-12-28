@@ -1,8 +1,12 @@
 import * as THREE from 'three/webgpu';
 import type { Matter } from '../craft/matter';
+import { UPRIGHT } from '../world/fishes';
 import type { Items } from '../world/items';
 
 const SIZE = 128;
+
+/** Ce qu'on photographie, comment on le tourne, et de combien on s'approche. */
+interface Shot { object: THREE.Object3D; pose: [number, number, number]; near: number }
 
 /**
  * Vignettes du sac : chaque objet est photographié une fois par le moteur du jeu, donc même une
@@ -10,7 +14,7 @@ const SIZE = 128;
  */
 export class Thumbs {
   private readonly done = new Map<string, string>();
-  private readonly queue = new Map<string, Matter>();
+  private readonly queue = new Map<string, () => Shot>();
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(24, 1, 0.1, 20);
   private readonly target = new THREE.RenderTarget(SIZE, SIZE, { type: THREE.HalfFloatType, samples: 4 });
@@ -29,10 +33,21 @@ export class Thumbs {
 
   /** Pose l'image d'un objet sur `el`, tout de suite ou dès qu'elle est prête. */
   paint(el: HTMLElement, matter: Matter): void {
-    el.dataset.thumb = matter.key;
-    const url = this.done.get(matter.key);
+    // Un poisson se présente de profil, sauf la raie, qu'on regarde d'en haut ; les objets longs, en diagonale.
+    const pose: Shot['pose'] = matter.fish === 'raie' ? [0.75, 0.5, 0] : matter.fish ? [UPRIGHT + 0.3, 0, 0.12] : [0, 0.5, matter.plan ? 0.62 : 0.12];
+    this.show(el, matter.key, () => ({ object: this.items.mesh(matter), pose, near: matter.fish ? 0.98 : matter.plan ? 0.74 : 0.86 }));
+  }
+
+  /** Le portrait d'une bête. */
+  portray(el: HTMLElement, key: string, make: () => THREE.Object3D | null): void {
+    this.show(el, `bête:${key}`, () => ({ object: make() ?? new THREE.Group(), pose: [0.12, -0.95, 0], near: 0.8 }));
+  }
+
+  private show(el: HTMLElement, key: string, shot: () => Shot): void {
+    el.dataset.thumb = key;
+    const url = this.done.get(key);
     if (url) el.style.backgroundImage = `url(${url})`;
-    else this.queue.set(matter.key, matter);
+    else this.queue.set(key, shot);
   }
 
   /** À appeler après le rendu de la scène. */
@@ -42,7 +57,7 @@ export class Thumbs {
     if (!next) return;
     this.queue.delete(next[0]);
     this.busy = true;
-    this.shoot(next[1])
+    this.shoot(next[1]())
       .then((url) => {
         this.done.set(next[0], url);
         document.querySelectorAll<HTMLElement>('[data-thumb]').forEach((el) => {
@@ -53,16 +68,14 @@ export class Thumbs {
       .finally(() => (this.busy = false));
   }
 
-  private async shoot(matter: Matter): Promise<string> {
+  private async shoot({ object, pose, near }: Shot): Promise<string> {
     const { renderer, scene, camera, target } = this;
-    const object = this.items.mesh(matter);
     object.traverse((o) => (o.castShadow = o.receiveShadow = false));
-    // Les objets longs se présentent en diagonale.
-    object.rotation.set(0, 0.5, matter.plan ? 0.62 : 0.12, 'ZYX');
+    object.rotation.set(...pose, 'ZYX');
     scene.add(object);
     scene.updateMatrixWorld(true);
     const ball = new THREE.Box3().setFromObject(object).getBoundingSphere(new THREE.Sphere());
-    camera.position.copy(ball.center).add(new THREE.Vector3(0, 0.5, 1).normalize().multiplyScalar(ball.radius / Math.sin((12 * Math.PI) / 180) * (matter.plan ? 0.74 : 0.86)));
+    camera.position.copy(ball.center).add(new THREE.Vector3(0, 0.5, 1).normalize().multiplyScalar(ball.radius / Math.sin((12 * Math.PI) / 180) * near));
     camera.lookAt(ball.center);
     const before = renderer.getRenderTarget();
     renderer.setRenderTarget(target);

@@ -1,3 +1,4 @@
+import type { FishId } from './fish';
 import type { PlanId } from './plans';
 
 /** Matières et objets : un objet assemblé est lui-même une matière, donc réassemblable. */
@@ -40,6 +41,9 @@ export interface Matter {
   melts?: BaseId;
   /** Ce qui ressort intact une fois l'objet vidé ou défait par le feu : un pot, un moule. */
   keeps?: Matter;
+  /** Espèce de ce poisson, et combien de repas il porte. */
+  fish?: FishId;
+  flesh?: number;
   /** Accord du nom, pour « cuit » ou « cuite ». */
   masculine?: boolean;
 }
@@ -89,13 +93,13 @@ export const BASES: Record<BaseId, Matter> = {
   os: { ...base('os', 'Os', 0.3, {
     durete: 0.62, inflammabilite: 0.06, souplesse: 0.08, vivant: 0.08, instabilite: 0.05,
   }), masculine: true },
-  // La pêche. Le second ne monte que la nuit, au large.
-  poisson: { ...base('poisson', 'Poisson', 0.5, {
+  // La pêche. Le second ne monte que la nuit, au large. Les autres espèces : `fish.ts`.
+  poisson: { ...base('poisson', 'Sar', 0.5, {
     durete: 0.14, inflammabilite: 0.08, souplesse: 0.5, vivant: 0.54, instabilite: 0.14,
-  }), masculine: true },
+  }), masculine: true, fish: 'sar' },
   lanterne: { ...base('lanterne', 'Poisson-lanterne', 0.4, {
     durete: 0.1, inflammabilite: 0.1, souplesse: 0.52, vivant: 0.76, instabilite: 0.74,
-  }), masculine: true },
+  }), masculine: true, fish: 'lanterne' },
   // Ces trois-là ne se trouvent qu'à l'épave.
   toile: base('toile', 'Toile à voile', 0.4, {
     durete: 0.08, inflammabilite: 0.85, souplesse: 0.88, vivant: 0, instabilite: 0.03,

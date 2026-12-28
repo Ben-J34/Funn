@@ -8,6 +8,7 @@ import { rng } from '../core/noise';
 import { DETAIL } from '../core/renderer';
 import { drape, gain, rockMaterial, sway, woodMaterial } from './materials';
 import { rockGeometry } from './rocks';
+import { fishMaterial, fishShapes } from './fishes';
 import { heightAt, shoreZ, slopeAt } from './terrain';
 import type { Trunk } from './forest';
 import { TREES } from './plants';
@@ -189,8 +190,6 @@ function buildLooks(tex: Textures, models: Models): Record<BaseId, Look> {
     const all = [body.toNonIndexed(), fin([[-long * 0.9, 0], [-long * 1.4, tall * 1.25], [-long * 1.2, 0], [-long * 1.4, -tall * 1.25]]), fin([[-long * 0.35, tall * 0.7], [-long * 0.2, tall * 1.6], [long * 0.35, tall * 0.8]]), fin([[0, -tall * 0.75], [-long * 0.25, -tall * 1.45], [-long * 0.3, -tall * 0.65]])];
     return uvs(mergeGeometries(all), 9).rotateX(1.35);
   };
-  const scales = plain([0.12, 0.16, 0.18], [0.5, 0.53, 0.52], 0.28, 2.2);
-  scales.metalness = 0.25;
   const abyss = new THREE.MeshStandardNodeMaterial({ roughness: 0.3, side: THREE.DoubleSide, color: 0x0c1418 });
   const spots: N = smoothstep(0.56, 0.66, (texture(tex.noise, uv().mul(1.3)) as N).g);
   abyss.emissiveNode = vec3(0.1, 0.8, 0.62).mul(spots.mul(1.3).add(0.05));
@@ -235,7 +234,7 @@ function buildLooks(tex: Textures, models: Models): Record<BaseId, Look> {
     nacre: { geo: shell, mat: pearl },
     obsidienne: { geo: uvs(flint.clone().scale(1.15, 1.25, 1.2)), mat: glass },
     igname: { geo: uvs(mergeGeometries([lumpy(41, 0.15, 0.055, 0.06), lumpy(42, 0.075, 0.04, 0.045).rotateY(0.9).translate(0.1, 0, 0.05)]), 6), mat: drawn(tex.photo.torchis, 0.6, [0.13, 0.085, 0.05], [0.27, 0.18, 0.11], 0.95, 1.8) },
-    poisson: { geo: fish(0.15, 0.042), mat: scales },
+    poisson: { geo: shoal.sar, mat: robe },
     lanterne: { geo: fish(0.11, 0.055), mat: abyss },
     fer: { geo: nails, mat: iron },
     silex: scan('silex', 1.6, (m) => scanMaterial(m, [0.62, 0.6, 0.6], 0.35, 0.3)) ?? { geo: uvs(flint), mat: flintMat },
@@ -290,6 +289,8 @@ const POLE = new THREE.CylinderGeometry(0.02, 0.025, 1, 9, 14).rotateZ(-Math.PI 
 
 /** Longueur d'une canne : le fil part de son extrémité. */
 export const ROD = 1.9;
+/** Les poissons, tous d'une même matière. */
+const shoal = fishShapes(), robe = fishMaterial();
 
 /** Pointe recourbée et son ardillon. */
 const HOOK = mergeGeometries([
@@ -413,7 +414,8 @@ export class Items {
         [b.geometry, b.material] = [BRICK, this.works.cuite];
         return group;
       }
-      add(Object.keys(matter.content)[0] as BaseId);
+      const m = add(Object.keys(matter.content)[0] as BaseId);
+      if (matter.fish && matter.fish !== 'lanterne') m.geometry = shoal[matter.fish];
       return group;
     }
     if (matter.plan && this.shape(matter, add)) return group;

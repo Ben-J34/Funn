@@ -240,8 +240,8 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'depouille', name: 'Dépouille', after: ['couteau'], hint: 'Un gibier, une lame dans le sac : rien ne se perd.', aid: 'Une bête à fourrure, chassée avec une lame dans le sac. Les crabes et les oiseaux n’ont pas de peau à donner.', note: 'Avec une lame, le gibier donne aussi sa peau et ses os.' },
       { id: 'cuisson', name: 'Cuisson', after: ['feu'], hint: 'La chair crue pèse sur l’estomac. Et près des flammes ?', aid: 'Tiens ce qui se mange en main, devant un feu allumé.', note: 'Cuit, ce qui vivait nourrit bien mieux et s’apaise.' },
       { id: 'hamecon', name: 'Hameçon', after: ['eclat'], hint: 'Une arête coupante peut courber une pointe dans ce qui est rigide.', note: 'Une lame, une tige rigide : une pointe qui retient.' },
-      { id: 'canne', name: 'Canne à pêche', after: ['hamecon', 'corde'], hint: 'La pointe est prête. Il faut la porter loin, au bout d’un fil.', note: 'Un hameçon au bout d’une perche. Face à l’eau, lance et regarde le bouchon.' },
-      { id: 'peche', name: 'Pêche', after: ['canne'], hint: 'Le bouchon frémit, puis plonge. Pas avant.', aid: 'Face à l’eau profonde, lance, puis attends que le bouchon s’enfonce tout à fait pour tirer.', note: 'On ferre quand le bouchon plonge. Le large et les heures basses donnent mieux.' },
+      { id: 'canne', name: 'Canne à pêche', after: ['hamecon', 'corde'], hint: 'La pointe est prête. Il faut la porter loin, au bout d’un fil.', note: 'Un hameçon au bout d’une perche. Face à l’eau, lance et regarde le bouchon. Une perche souple pardonne davantage.' },
+      { id: 'peche', name: 'Pêche', after: ['canne'], hint: 'Le bouchon frémit, puis plonge. Pas avant.', aid: 'Face à l’eau profonde, lance. Attends que le bouchon s’enfonce tout à fait, puis ferre. Tiens appuyé pour ramener ; quand il fuit, relâche.', note: 'On ferre au milieu de la plongée. Quand il se repose, on tire ; quand il fuit, on le laisse courir : trop tendu, le fil casse, trop mou, il se décroche. Chaque eau, chaque heure, chaque saison a ses poissons : le bestiaire s’en souvient.' },
     ],
   },
   {

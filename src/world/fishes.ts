@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, mx_worley_noise_float, smoothstep, uv, vec2 } from 'three/tsl';
+import { attribute, mix, mx_worley_noise_float, smoothstep, uv, vec2 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm } from '../core/noise';
 import { FISH_IDS, type FishId } from '../craft/fish';
@@ -167,7 +167,7 @@ function ray(): THREE.BufferGeometry {
   for (const side of [1, -1]) {
     const w = g.clone(), p = w.attributes.position;
     for (let i = 0; i < p.count; i++) {
-      const a = p.getX(i), b = p.getY(i), r = Math.max(Math.abs(a), Math.abs(b)), t = Math.atan2(b, a), rim = 0.2 + 0.1 * Math.abs(Math.sin(t)) ** 1.4 + (Math.cos(t) > 0 ? 0.05 * Math.cos(t) ** 6 : 0);
+      const a = p.getX(i), b = p.getY(i), r = Math.max(Math.abs(a), Math.abs(b)), t = Math.atan2(b, a), rim = ((Math.abs(Math.cos(t)) / 0.23) ** 1.25 + (Math.abs(Math.sin(t)) / 0.33) ** 1.25) ** -0.8;
       const x = Math.cos(t) * r * rim, z = Math.sin(t) * r * rim, dome = Math.max(0, 1 - (x / 0.2) ** 2 - (z / 0.12) ** 2);
       p.setXYZ(i, x, side * (0.052 * dome ** 0.8 * (side > 0 ? 1 : 0.35) + 0.008 * (1 - r ** 4)) + 0.02 - 0.05 * Math.max(0, r - 0.6) * Math.abs(Math.sin(t)), z);
     }
@@ -195,7 +195,7 @@ export function fishMaterial(): THREE.MeshStandardNodeMaterial {
   const robe: N = attribute('robe', 'vec4'), at: N = uv(), scale: N = mx_worley_noise_float(at.mul(vec2(46, 70)) as N) as N;
   const rays: N = at.x.mul(90).sin().mul(0.16).add(0.9);
   const lace: N = smoothstep(0.75, 0.25, scale).mul(0.34).add(0.78);
-  m.colorNode = robe.rgb.mul(rays.mix(lace, robe.a));
+  m.colorNode = robe.rgb.mul(mix(rays, lace, robe.a));
   m.roughnessNode = robe.a.mul(-0.2).add(0.5).add(scale.mul(0.12).mul(robe.a));
   return m;
 }

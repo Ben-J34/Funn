@@ -180,6 +180,9 @@ export class Hand {
   /** Flamme qui reste verticale. */
   private standing: THREE.Object3D | null = null;
 
+  /** Effort que l'objet tenu demande, de 0 à 1 : le bras se lève et tremble. */
+  strain = 0;
+
   /** Largeur de l'image sur sa hauteur : à l'étroit, la main s'éloigne pour ne pas masquer le monde. */
   aspect = 1.6;
 
@@ -287,7 +290,8 @@ export class Hand {
     const down = 1 - ease(this.raised), hurry = Math.max(0, gait.amount - 1);
     const breath = Math.sin(now * 1.5), narrow = Math.max(0, Math.min(0.6, 1.1 - this.aspect));
     this.group.position.set(0.05, -0.12, 0.02);
-    this.group.rotation.set(lift - down * 0.9 - hurry * 0.12 + this.lag.y * 0.6, side + this.lag.x * 0.8, 0);
+    const { strain } = this, shiver = strain > 0.55 ? (strain - 0.55) * 0.035 * Math.sin(now * 31) : 0;
+    this.group.rotation.set(lift + strain * 0.2 + shiver - down * 0.9 - hurry * 0.12 + this.lag.y * 0.6, side + this.lag.x * 0.8, 0);
     // Au tactile, les boutons occupent le coin droit : la main se tient plus au centre.
     this.wrist.position.set(
       (this.touch ? 0.1 : 0.2) + x + gait.sway * 0.011 * (1 + hurry),

@@ -1,3 +1,4 @@
+import type { BeastId } from '../survival/bestiary';
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, cos, float, mix, normalLocal, positionGeometry, select, sin, uniform, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -222,6 +223,18 @@ function gull(white = 0xc9ccca, grey = 0x767d82, tip = 0x1a1c1e): THREE.BufferGe
   return mergeGeometries(parts);
 }
 
+function butterfly(): THREE.BufferGeometry {
+  const parts = [lump(0x1a1410, 0.012, 0.012, 0.07, 0, 0, 0), lump(0x1a1410, 0.013, 0.013, 0.016, 0, 0.004, 0.075)];
+  for (const s of [-1, 1]) parts.push(lump(0xc07a1c, 0.075, 0.003, 0.055, s * 0.08, 0.012, 0.035), lump(0x9a4a10, 0.055, 0.003, 0.045, s * 0.06, 0.008, -0.045), lump(0x14100c, 0.014, 0.004, 0.05, s * 0.145, 0.013, 0.045), lump(0x1a1410, 0.0015, 0.0015, 0.03, s * 0.012, 0.012, 0.11));
+  return mergeGeometries(parts);
+}
+
+function firefly(): THREE.BufferGeometry {
+  const parts = [lump(0x1c1712, 0.022, 0.016, 0.045, 0, 0, 0), lump(0x6a2414, 0.02, 0.013, 0.018, 0, 0.004, 0.05), lump(0xe8ff8a, 0.019, 0.015, 0.028, 0, -0.004, -0.05), lump(0xf6ffd0, 0.012, 0.01, 0.018, 0, 0.006, -0.056)];
+  for (const s of [-1, 1]) parts.push(lump(0x1c1712, 0.0015, 0.0015, 0.025, s * 0.014, 0.012, 0.085));
+  return mergeGeometries(parts);
+}
+
 /** Petite volée qui vit dans la canopée : elle s'envole d'un arbre à l'autre quand on approche. */
 interface Flock { birds: THREE.Mesh[]; tree: number; from: THREE.Vector3; to: THREE.Vector3; /** Avancement du vol, 1 une fois posée. */ t: number; rest: number }
 const FLOCK_WARY = 9;
@@ -235,6 +248,7 @@ const posed = (geometry: THREE.BufferGeometry, material: THREE.Material): THREE.
   return m;
 };
 
+const LOOK = new THREE.Vector3();
 /** Écart d'angle le plus court. */
 const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
@@ -259,6 +273,7 @@ export class Animals {
     const skin = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 });
     const shell = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.4 });
     const feather = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 });
+    this.feather = feather;
     skin.positionNode = rabbitPose;
     shell.positionNode = crabPose;
     feather.positionNode = gullPose;
@@ -380,6 +395,26 @@ export class Animals {
     a.falling = FALL;
     return true;
   }
+
+  /** Ce qu'on voit assez bien pour le reconnaître. `far` : la longue-vue rapproche tout, mais ne montre que son rond. */
+  sighted(eye: THREE.Vector3, forward: THREE.Vector3, far: boolean): BeastId[] {
+    const out = new Set<BeastId>(), sees = (p: THREE.Vector3, reach: number) => {
+      const d = LOOK.copy(p).sub(eye).length();
+      return d < reach * (far ? 6 : 1) && LOOK.dot(forward) > d * (far ? 0.985 : 0.86);
+    };
+    for (const a of this.list) if (a.gone <= 0 && a.object.visible && sees(a.object.position, a.kind.tiny ? 4 : 8)) out.add(a.species);
+    if (this.gulls.some((g) => g.object.visible && sees(g.object.position, 26))) out.add('mouette');
+    if (this.flocks.some((f) => f.birds.some((b) => b.visible && sees(b.position, 11)))) out.add('passereau');
+    return [...out];
+  }
+
+  /** Une bête immobile, pour son portrait. */
+  portrait(id: BeastId): THREE.Object3D | null {
+    const like = id === 'mouette' ? this.gulls[0]?.object : id === 'passereau' ? this.flocks[0]?.birds[0] : this.list.find((a) => a.species === id)?.object as THREE.Mesh | undefined;
+    if (like) return posed(like.geometry, like.material as THREE.Material);
+    return id === 'papillon' || id === 'luciole' ? posed(id === 'papillon' ? butterfly() : firefly(), this.feather) : null;
+  }
+  private readonly feather: THREE.Material;
 
   /** Banc qui attire les mouettes, s'il y en a un. */
   lure: { x: number; z: number } | null = null;

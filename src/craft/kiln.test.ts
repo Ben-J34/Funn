@@ -47,7 +47,7 @@ it('rend le pot une fois le potage mangé, et le chaud nourrit double', () => {
 
 it('fume ce qui se mange, cru ou cuit, et rien d’autre', () => {
   const f = smoke(BASES.poisson)!;
-  expect([f.name, f.mass, smoke(BASES.baies)!.name, smoke(cook(BASES.chair)!)!.name]).toEqual(['Poisson fumé', BASES.poisson.mass / 2, 'Baies fumées', 'Chair fumée']);
+  expect([f.name, f.mass, smoke(BASES.baies)!.name, smoke(cook(BASES.chair)!)!.name]).toEqual(['Sar fumé', BASES.poisson.mass / 2, 'Baies fumées', 'Chair fumée']);
   expect(portionsOf(f)).toBeGreaterThan(portionsOf(cook(BASES.poisson)!));
   for (const m of [f, BASES.bois, BASES.liane, BASES.argile, BASES.pierre]) expect(smoke(m)).toBeNull();
   expect(cook(f)).toBeNull();
