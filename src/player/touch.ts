@@ -60,3 +60,28 @@ export function bindTouch(body: playerController): void {
   };
   for (const type of ['pointerup', 'pointercancel'] as const) look.addEventListener(type, drop);
 }
+
+/**
+ * Boutons de jeu au doigt : ils répondent dès l'appui, quel que soit le doigt. Le navigateur, lui, n'envoie un `click` que pour le premier
+ * posé : un pouce sur le joystick empêchait de ramasser. Et en marchant, l'objet n'est souvent plus à portée quand le doigt se lève.
+ */
+export function bindTaps(root: HTMLElement): void {
+  let finger = -1, until = 0;
+  root.addEventListener('pointerdown', (e) => {
+    const button = (e.target as HTMLElement).closest('button');
+    if (e.pointerType === 'mouse' || !button || button.disabled) return;
+    finger = e.pointerId;
+    button.click();
+  });
+  for (const type of ['pointerup', 'pointercancel'] as const) document.addEventListener(type, (e) => {
+    if (e.pointerId !== finger) return;
+    finger = -1;
+    until = performance.now() + 400;
+  }, true);
+  // Le `click` du navigateur arrive ensuite : le geste a déjà eu lieu.
+  document.addEventListener('click', (e) => {
+    if (!e.isTrusted || (finger === -1 && performance.now() > until)) return;
+    e.stopPropagation();
+    e.preventDefault();
+  }, true);
+}

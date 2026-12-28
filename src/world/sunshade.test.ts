@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import { SHADE, followSun, frameSun } from './sunshade';
+import { Casting, SHADE, followSun, frameSun } from './sunshade';
 
 /** Place d'un point du monde dans la carte d'ombre, en cases. */
 function cell(sun: THREE.DirectionalLight, p: THREE.Vector3): THREE.Vector2 {
@@ -39,6 +39,47 @@ describe('ombre du soleil', () => {
         const c = cell(sun, eye.clone().add(new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(SHADE.half - SHADE.ahead - 1)));
         expect(Math.min(c.x, c.y)).toBeGreaterThan(0);
         expect(Math.max(c.x, c.y)).toBeLessThan(2048);
+      }
+    }
+  });
+
+  it('ne met dans la carte que ce dont l’ombre entre dans l’image', () => {
+    const sun = new THREE.DirectionalLight(), camera = new THREE.PerspectiveCamera(68, 16 / 9, 0.08, 1200), casting = new Casting(), look = new THREE.Vector3(0, 0, -1);
+    camera.position.set(0, 6, 0);
+    camera.updateMatrixWorld(true);
+    frameSun(sun, 2048);
+    const sees = (dir: THREE.Vector3, x: number, y: number, z: number, r = 2) => {
+      followSun(sun, dir, camera.position, look);
+      casting.update(sun, dir, camera);
+      return casting.reaches(x, y, z, r);
+    };
+    const back = new THREE.Vector3(0, 0.5, 1).normalize(), front = new THREE.Vector3(0, 0.5, -1).normalize();
+    // Un arbre dans le dos : soleil derrière nous, son ombre passe devant ; soleil en face, elle s'éloigne.
+    expect(sees(back, 0, 10, 8)).toBe(true);
+    expect(sees(front, 0, 10, 12)).toBe(false);
+    // Ce qui se voit porte toujours la sienne, sauf hors du cadre.
+    for (const dir of [...dirs, back, front]) {
+      expect(sees(dir, 1, 5, -8)).toBe(true);
+      expect(sees(dir, -3, 7, -14)).toBe(true);
+      expect(sees(dir, 200, 5, -200)).toBe(false);
+    }
+  });
+
+  it('n’oublie aucune ombre visible : tout point éclairé du champ garde ce qui le cache', () => {
+    const sun = new THREE.DirectionalLight(), camera = new THREE.PerspectiveCamera(68, 16 / 9, 0.08, 1200), casting = new Casting(), look = new THREE.Vector3(0, 0, -1), frustum = new THREE.Frustum();
+    camera.position.set(0, 4, 0);
+    camera.updateMatrixWorld(true);
+    frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
+    frameSun(sun, 2048);
+    for (const dir of dirs) {
+      followSun(sun, dir, camera.position, look);
+      casting.update(sun, dir, camera);
+      for (let i = 0; i < 400; i++) {
+        const p = new THREE.Vector3(Math.sin(i * 1.7) * 14, 0.5 + (i % 5), -2 - (i % 17)), up = 1 + (i % 23);
+        if (!frustum.containsPoint(p)) continue;
+        // Une chose posée n'importe où sur le rayon qui va de ce point au soleil.
+        const q = p.clone().addScaledVector(dir, up);
+        expect(casting.reaches(q.x, q.y, q.z, 0.5)).toBe(true);
       }
     }
   });

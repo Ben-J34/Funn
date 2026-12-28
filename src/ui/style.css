@@ -21,6 +21,8 @@ button {
   font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line);
   border-radius: 6px; padding: 8px 14px; min-height: 40px; cursor: pointer; touch-action: manipulation;
 }
+/* Deux doigts à la fois : le navigateur ne doit pas y voir un zoom, qui lâcherait le joystick. */
+#game button { touch-action: none; }
 button:hover:not(:disabled) { border-color: var(--ember); }
 button:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 button:disabled { opacity: 0.5; cursor: default; }

@@ -285,12 +285,22 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
 
     // --- Sous la jungle : un tapis de petites feuilles brunes, l'humus noir dessous, et la mousse par plaques.
     If(deep.greaterThan(0), () => {
-      const at: N = turned.mul(0.52).toVar(), leaves: N = gain(soil('humus', at)).toVar();
+      // Une photo à plat ferait un tapis peint : les feuilles du dessus se décalent selon d'où on les regarde, les creux s'enfoncent dans l'ombre.
+      const spin = (v: N): N => vec2(v.x.mul(0.93).add(v.y.mul(0.36)), v.y.mul(0.93).sub(v.x.mul(0.36))), FINE = 0.78;
+      const from: N = cameraPosition.sub(p).normalize().toVar(), slide: N = spin(from.xz.div(from.y.abs().max(0.4))).mul(FINE * 0.034).mul(smoothstep(11, 4, p.distance(cameraPosition))).toVar();
+      const flat: N = turned.mul(FINE).toVar(), rough: N = reef('humus', flat).b, at: N = flat.add(slide.mul(rough.sub(0.6))).toVar();
+      if (tex.rich) at.assign(flat.add(slide.mul(reef('humus', at).b.add(rough).mul(0.5).sub(0.6))));
+      const lay: N = reef('humus', at).toVar(), leaves: N = gain(soil('humus', at)).toVar();
+      // Par endroits le tapis s'amincit : la terre noire paraît entre les feuilles, jamais selon un bord flou.
+      const worn: N = smoothstep(0.4, 0.66, (texture(tex.noise, p.xz.mul(0.19).add(0.52)) as N).r.mul(0.75).add(blade.mul(0.25))).mul(0.78).sub(0.2);
+      const cover: N = smoothstep(worn.sub(0.07), worn.add(0.07), lay.b).toVar(), earth: N = mix(vec3(0.03, 0.022, 0.016), vec3(0.075, 0.053, 0.036), speck).mul(blade.mul(0.6).add(0.7));
       const brown: N = mix(vec3(0.105, 0.07, 0.042), vec3(0.235, 0.15, 0.083), blotch.mul(0.6).add(speck.mul(0.4))).mul(leaves);
-      const damp: N = smoothstep(0.53, 0.68, texture(tex.noise, p.xz.mul(0.085).add(0.3)).r.add(speck.sub(0.5).mul(0.3)).sub(leaves.g.sub(1).mul(0.05)));
-      floor.assign(mix(brown, velvet, damp.mul(0.85)));
+      // La mousse pousse dans les creux ; les feuilles du dessus en sortent.
+      const damp: N = smoothstep(0.53, 0.68, texture(tex.noise, p.xz.mul(0.085).add(0.3)).r.add(speck.sub(0.5).mul(0.3)).sub(lay.b.sub(0.45).mul(0.3)));
+      floor.assign(mix(mix(earth, brown, cover), velvet, damp.mul(0.85)).mul(mix(smoothstep(0.08, 0.62, lay.b).mul(0.72).add(0.42), float(1), far)));
       ground.assign(mix(ground, floor, deep));
-      if (tex.rich) dents.addAssign(reef('humus', at).xy.sub(0.5).mul(deep).mul(damp.mul(-0.6).add(1)).mul(2.4));
+      const lean: N = lay.xy.sub(0.5).mul(deep).mul(damp.mul(-0.5).add(1)).mul(2.7);
+      dents.addAssign(vec2(lean.x.mul(0.93).sub(lean.y.mul(0.36)), lean.x.mul(0.36).add(lean.y.mul(0.93))));
     });
     // Le relief des débris et des cailloux n'est lu qu'en qualité PC.
     if (tex.rich) If(green.mul(deep.oneMinus()).greaterThan(0), () => void dents.addAssign(mix(reef('litiere', strewn).xy.sub(0.5).mul(bed), reef('cailloutis', gritty).xy.sub(0.5), stony).mul(green).mul(deep.oneMinus()).mul(2.1)));

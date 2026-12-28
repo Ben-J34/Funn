@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, normalMap, positionGeometry, positionLocal, sin, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { attribute, float, normalMap, positionGeometry, positionLocal, sin, texture, time, uniform, uv, vec2, vec3 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import { DETAIL } from '../core/renderer';
+import { shaped } from './foliage';
 import { daylight } from './sky';
 import { gain, sway, throughLight, toView } from './materials';
 import { blown, gustAt, windForce } from './gusts';
@@ -100,7 +101,7 @@ export function createTrees(q: Quality, tex: Textures, { Tree }: Awaited<ReturnT
       // Une finesse de moins que la normale : de loin, les aiguilles restent des aiguilles.
       const bough: N = (texture(tex.pine, uv()) as N).bias(-0.15).toVar();
       const clump: N = (texture(tex.noise, p.xz.add(p.y.mul(0.7)).mul(0.05)) as N).r.toVertexStage();
-      m.colorNode = vec4(bough.rgb.mul(vec3(0.62, 0.7, 0.56)).mul(rim.mul(rim).mul(1.1).add(0.3)).mul(clump.add(0.55)), bough.a);
+      m.colorNode = shaped(bough.rgb.mul(vec3(0.62, 0.7, 0.56)).mul(rim.mul(rim).mul(1.1).add(0.3)).mul(clump.add(0.55)), bough.a, (texture(tex.pine, uv()) as N).a);
       // Normales du volume entier, et non de chaque carte : l'ombrage tourne autour de l'arbre.
       m.normalNode = toView((vec3(p.x, p.xz.length().mul(0.45).add(0.4), p.z).normalize() as N).toVertexStage().normalize());
       // Lumière qui traverse les aiguilles à contre-jour.

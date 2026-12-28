@@ -83,6 +83,8 @@ export function smoothShadow(size: number, wide: boolean): N {
 
 /** Calque de ce que l'occlusion ambiante ignore : herbe, feuilles, menus objets. Elle les redessinerait pour rien. */
 export const DETAIL = 1;
+/** Calque que seule la caméra d'ombre voit : arbres simplifiés, dessinés dans la carte et jamais à l'écran. */
+export const CAST = 2;
 
 /**
  * Pour les feuilles et les herbes (`material.contextNode`) : quatre lectures d'ombre au lieu de neuf. Elles couvrent l'écran plusieurs
@@ -95,6 +97,8 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
   const forceWebGL = new URLSearchParams(location.search).has('gl');
   const renderer = new THREE.WebGPURenderer({
     canvas,
+    // Opaque : le bord des feuilles garde une part de transparence, et le fond de la page y ferait des points clairs.
+    alpha: false,
     antialias: q.msaa,
     forceWebGL,
     powerPreference: 'high-performance',
@@ -130,7 +134,7 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
         if (!pipeline) {
           pipeline = new THREE.RenderPipeline(renderer);
           pipeline.outputColorTransform = false;
-          pipeline.outputNode = fxaa(renderOutput(pass(scene, camera).getTextureNode('output'))) as N;
+          pipeline.outputNode = vec4((fxaa(renderOutput(pass(scene, camera).getTextureNode('output'))) as N).rgb, 1) as N;
         }
         pipeline.render();
         return;

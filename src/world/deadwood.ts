@@ -1,9 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { mix, normalWorldGeometry, positionWorld, smoothstep, texture, vec3 } from 'three/tsl';
+import { mix, modelViewMatrix, normalGeometry, normalWorldGeometry, positionGeometry, positionWorld, smoothstep, texture, vec2, vec3, vec4 } from 'three/tsl';
 import { rng } from '../core/noise';
 import { isle } from './isle';
-import { filtered } from './materials';
+import { filtered, gain } from './materials';
 import { scanMaterial, type Models } from './models';
 import { heightAt, jungle, slopeAt } from './terrain';
 import type { Textures } from './textures';
@@ -58,6 +58,29 @@ export interface Deadwood {
 
 const up = new THREE.Vector3(0, 1, 0);
 
+/**
+ * La photo d'un tronc scanné s'étale sur quatre mètres : de près, elle est floue. On pose dessus les fibres d'une vraie écorce, dans le sens
+ * du bois (`lying` : couché selon x, sinon debout), projetées de deux côtés ;
+ * au bout, où elles s'étireraient, on les regarde de face. Rend la couleur, et ajoute le relief à la matière.
+ */
+function fibrous(m: THREE.MeshStandardNodeMaterial, tex: Textures, lying: boolean): N {
+  const q: N = positionGeometry, face: N = (normalGeometry as N).abs(), long: N = lying ? q.x : q.y;
+  const spread = (across: N): N => vec2(across.mul(0.95), long.mul(0.8)).add(0.37);
+  const first: N = spread(q.z), second: N = spread(lying ? q.y : q.x), side: N = lying ? face.y : face.x, other: N = face.z;
+  const share: N = smoothstep(0.35, 0.65, other.div(side.add(other).max(0.01))).toVar();
+  const end: N = smoothstep(0.6, 0.85, lying ? face.x : face.y).toVar(), cut: N = (lying ? vec2(q.z, q.y) : vec2(q.x, q.z)).mul(1.3);
+  const read = (from: THREE.DataArrayTexture): N => mix(mix((texture(from, first) as N).depth(0), (texture(from, second) as N).depth(0), share), (texture(from, cut) as N).depth(0), end);
+  const shot: N = gain(read(tex.bark).rgb);
+  const bare: N = (m.colorNode as N).mul(shot.pow(1.25));
+  if (!tex.rich) return bare;
+  const rind: N = read(tex.rind).toVar(), n: N = m.normalNode as N;
+  const along: N = (modelViewMatrix as N).mul(vec4(...(lying ? [1, 0, 0] : [0, 1, 0]) as [number, number, number], 0)).xyz.normalize(), across: N = n.cross(along);
+  const bump: N = rind.xy.sub(0.5).mul(2.8);
+  // Sur la coupe, l'axe du bois sort de la surface : il n'y donne plus de pente.
+  m.normalNode = n.add(across.mul(bump.x).add(along.mul(bump.y)).mul(end.oneMinus())).normalize();
+  return bare.mul(smoothstep(0.12, 0.62, rind.z).mul(0.85).add(0.28));
+}
+
 /** Couleurs : le grand tronc garde son bois roux, les autres tirent vers le gris de la terre. */
 const TINT: Record<Wreckage, [number, number, number]> = { chablis: [1.5, 1.32, 1.12], tronc: [1.2, 1.08, 0.92], souche: [1.35, 1.2, 1], chicot: [1.35, 1.2, 1] };
 
@@ -68,9 +91,7 @@ export async function createDeadwood(tex: Textures, models: Models, spots: reado
     const tool = (await import('meshoptimizer/simplifier')).MeshoptSimplifier;
     await tool.ready;
     for (const kind of kinds) {
-      const model = models[kind]!, m = scanMaterial(model, TINT[kind], 0.85, 0.95, 1.3), p: N = positionWorld, close: N = (texture(tex.noise, p.xz.mul(3.1).add(p.y.mul(2.3))) as N).a.mul((texture(tex.noise, p.zx.mul(7.3).add(p.y.mul(5.1))) as N).g);
-      // De près, un grain par-dessus la photo : elle s'étale sur quatre mètres.
-      const bare: N = (m.colorNode as N).mul(close.mul(1.5).add(0.62));
+      const model = models[kind]!, m = scanMaterial(model, TINT[kind], 0.6, 0.95, 1, 2.2), p: N = positionWorld, bare: N = fibrous(m, tex, kind === 'chablis' || kind === 'tronc');
       const patch: N = (texture(tex.noise, p.xz.mul(0.23).add(p.y.mul(0.19))) as N).g, blade: N = (texture(tex.noise, p.xz.mul(1.9).add(p.y)) as N).g;
       const moss: N = smoothstep(0.62, 0.95, (normalWorldGeometry as N).y.mul(0.5).add(patch.mul(0.85)).add(blade.sub(0.5).mul(0.4))).mul(0.85);
       const tone: N = mix(bare, mix(vec3(0.05, 0.068, 0.018), vec3(0.135, 0.16, 0.042), blade), moss).toVar();

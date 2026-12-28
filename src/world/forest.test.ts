@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Plots, plantJungle } from './forest';
+import * as THREE from 'three/webgpu';
+import { Plots, SHAPES, plantJungle, rankOf } from './forest';
 import { TREES } from './plants';
 import { heightAt, jungle, shoreZ, slopeAt } from './terrain';
 
@@ -45,4 +46,52 @@ it('trouve un tronc voisin comme si on les regardait tous', () => {
     const x = Math.sin(i * 1.7) * 90, z = Math.cos(i * 2.3) * 90, r = 0.1 + (i % 20) / 10;
     expect(plots.near(x, z, r)).toBe(wild.some((t) => Math.hypot(t.x - x, t.z - z) < r + t.radius));
   }
+});
+
+describe('les trois finesses d’un arbre', () => {
+  /** Points des feuilles, une fois achevé le passage à la finesse `to` : même calcul que le shader. */
+  const leaves = (species: keyof typeof SHAPES, level: number, to: number): THREE.Vector3[] => {
+    const g = SHAPES[species].build(level).build('feuilles'), { position, root } = g.attributes, out: THREE.Vector3[] = [];
+    for (const i of new Set(g.index!.array)) {
+      const w = root.getW(i), rank = Math.floor(w), grow = w - rank;
+      if (rank < to) continue;
+      const pivot = new THREE.Vector3(root.getX(i), root.getY(i), root.getZ(i));
+      out.push(new THREE.Vector3().fromBufferAttribute(position, i).sub(pivot).multiplyScalar(1 + grow * [0, 0.5, 1][to]).add(pivot));
+    }
+    return out;
+  };
+
+  it.each(Object.keys(SHAPES) as (keyof typeof SHAPES)[])('%s : la cime ne bouge pas quand on en change', (species) => {
+    for (const to of [1, 2]) {
+      const before = leaves(species, to - 1, to), after = leaves(species, to, to);
+      expect(after.length).toBeGreaterThan(20);
+      // Chaque pointe de la version légère a son double dans la précédente, à un pli de feuille près.
+      for (const p of after) expect(Math.min(...before.map((q) => q.distanceTo(p)))).toBeLessThan(0.3);
+      const a = new THREE.Box3().setFromPoints(before), b = new THREE.Box3().setFromPoints(after);
+      expect(a.min.distanceTo(b.min)).toBeLessThan(0.3);
+      expect(a.max.distanceTo(b.max)).toBeLessThan(0.3);
+    }
+  });
+
+  it.each(Object.keys(SHAPES) as (keyof typeof SHAPES)[])('%s : le tronc est plein, son écorce regarde dehors', (species) => {
+    for (const level of [0, 1, 2]) {
+      const g = SHAPES[species].build(level).build('bois'), { position, normal } = g.attributes, i = g.index!, at = (k: number) => new THREE.Vector3().fromBufferAttribute(position, i.getX(k));
+      let out = 0, all = 0;
+      for (let k = 0; k < i.count; k += 3) {
+        const a = at(k), face = at(k + 1).sub(a).cross(at(k + 2).sub(a));
+        if (face.length() < 1e-7) continue;
+        all++;
+        if (face.dot(new THREE.Vector3().fromBufferAttribute(normal, i.getX(k))) > 0) out++;
+      }
+      expect(out / all).toBeGreaterThan(0.94);
+    }
+  });
+
+  it('garde des lames réparties, celles de loin parmi celles de près', () => {
+    for (const per of [[14, 6, 3], [10, 5, 3], [11, 6, 3]] as [number, number, number][]) {
+      const ranks = Array.from({ length: per[0] }, (_, k) => rankOf(k, ...per));
+      expect(ranks.filter((r) => r > 0).length).toBe(per[1]);
+      expect(ranks.filter((r) => r > 1).length).toBe(per[2]);
+    }
+  });
 });

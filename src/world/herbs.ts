@@ -103,13 +103,16 @@ export function herbCrop(q: Quality, ground: Ground, tex: Textures): Crop {
 
 /** Feuilles tombées et brindilles, posées sur le sol qu'elles épousent. */
 export function litterCrop(q: Quality, ground: Ground, tex: Textures): Crop {
-  const rand = rng(404), pos: number[] = [], heart: number[] = [], cell: number[] = [], index: number[] = [], many = q.smallShadows ? 12 : 6;
+  const rand = rng(404), pos: number[] = [], nor: number[] = [], heart: number[] = [], cell: number[] = [], index: number[] = [], many = q.smallShadows ? 14 : 10;
   for (let i = 0; i < many; i++) {
     const a = i * 2.39996 + rand(), r = 0.08 + 0.5 * Math.sqrt(i / many), cx = Math.cos(a) * r, cz = Math.sin(a) * r, turn = rand() * 6.283, twig = i % 4 === 3;
-    const half = twig ? 0.1 + rand() * 0.09 : 0.026 + rand() * 0.022, curl = twig ? 0 : 0.35 + rand() * 0.9, tilt = (rand() - 0.5) * 0.5, base = pos.length / 3, u = i % 2, v = twig || i % 4 === 2 ? 0 : 1;
+    const half = twig ? 0.1 + rand() * 0.09 : 0.026 + rand() * 0.022, curl = twig ? 0 : 0.5 + rand() * 1.3, tilt = twig ? 0 : (rand() - 0.5) * 1.1, base = pos.length / 3, u = i % 2, v = twig || i % 4 === 2 ? 0 : 1;
     for (const s of [-1, 0, 1]) for (const t of [-1, 1]) {
       const x = s * half, z = t * half;
-      pos.push(cx + x * Math.cos(turn) - z * Math.sin(turn), 0.012 + Math.abs(s) * curl * half * 0.5 + (t + 1) * half * Math.abs(tilt), cz + x * Math.sin(turn) + z * Math.cos(turn));
+      pos.push(cx + x * Math.cos(turn) - z * Math.sin(turn), 0.01 + Math.abs(s) * curl * half * 0.55 + (1 + t * Math.sign(tilt)) * half * Math.abs(tilt) * 0.6, cz + x * Math.sin(turn) + z * Math.cos(turn));
+      // Chaque feuille prend la lumière selon son pli et sa pente : sans cela, elles ont l'air collées au sol.
+      const lx = -s * curl * 0.55, lz = -tilt * 0.6, l = Math.hypot(lx, 1, lz);
+      nor.push((lx * Math.cos(turn) - lz * Math.sin(turn)) / l, 1 / l, (lx * Math.sin(turn) + lz * Math.cos(turn)) / l);
       heart.push(cx, cz);
       cell.push((u + 0.5 + s * 0.48) / 2, (v + 0.5 + t * 0.48) / 2);
     }
@@ -117,6 +120,7 @@ export function litterCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   geometry.setAttribute('heart', new THREE.Float32BufferAttribute(heart, 2));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(cell, 2));
   geometry.setIndex(index);
@@ -124,12 +128,12 @@ export function litterCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   const range = q.detailRange * 0.46, material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.75, alphaTest: 0.5 });
   const { at: foot, size, turn } = unpackSpot(range), shot: N = texture(tex.herbs, cellOf(float(HERB.debris), attribute('uv', 'vec2'))) as N;
   const own: N = fract(foot.x.mul(7.7).add(foot.z.mul(2.9)).add((attribute('heart', 'vec2') as N).x.mul(31))).toVertexStage();
-  const brown: N = saturation(shot.rgb, float(0.42)).mul(mix(vec3(0.5, 0.36, 0.26), vec3(1.15, 0.82, 0.58), own));
+  const brown: N = saturation(shot.rgb, float(0.42)).mul(mix(vec3(0.5, 0.36, 0.26), vec3(1.02, 0.76, 0.53), own));
   const fallen: N = mix(brown, brown.mul(mix(vec3(1.55, 0.88, 0.45), vec3(1.7, 1.25, 0.6), own)), rousse.mul(0.8)).toVar();
   material.colorNode = vec4(fallen, shot.a);
   // Comme le sol qu'elles couvrent : à l'ombre des arbres, elles restent brunes au lieu de faire des trous noirs.
   material.emissiveNode = fallen.mul(filtered).mul(0.9);
-  material.normalNode = toView(vec3(0, 1, 0));
+  material.normalNode = toView((spun(attribute('normal', 'vec3'), turn) as N).toVertexStage().normalize());
   // Une part des tas n'est là qu'à la saison rousse, et se défait sous les brumes.
   const late: N = fract(foot.x.mul(3.3).add(foot.z.mul(8.1))), shed: N = select(late.lessThan(0.6), float(1), smoothstep(late.sub(0.6), late.sub(0.4), rousse.max(brumes.mul(0.7))));
   const heightOf = (at: N): N => (texture(tex.height, at.div(WORLD_SIZE).add(0.5)) as N).level(0).r;

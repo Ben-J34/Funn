@@ -24,6 +24,9 @@ interface Frond {
   /** Teinte : 0 vert, 1 roussi. */
   dry?: number;
   roll?: number;
+  /** Dernière finesse où la lame existe (0 : de près seulement), et ce qu'elle gagne en taille quand ses voisines s'effacent, 0 à 0,99. */
+  rank?: number;
+  grow?: number;
   /** Centre du bouquet dont la lame fait partie : l'ombrage tourne autour de lui, et la cime prend du volume. */
   heart?: THREE.Vector3;
 }
@@ -37,14 +40,16 @@ export class Sculpt {
   private readonly nor: number[] = [];
   private readonly tex: number[] = [];
   private readonly limb: number[] = [];
+  private readonly root: number[] = [];
   private readonly index: number[] = [];
   private readonly wood: number[] = [];
 
   /** `heart` : centre du houppier. Les normales en partent, l'ombrage tourne autour de la plante entière. */
   constructor(private readonly heart = v(0, -0.4, 0)) {}
 
-  private put(p: THREE.Vector3, n: THREE.Vector3, u: number, w: number, limb: [number, number, number, number]): number {
+  private put(p: THREE.Vector3, n: THREE.Vector3, u: number, w: number, limb: [number, number, number, number], root: THREE.Vector3, rank: number): number {
     this.pos.push(p.x, p.y, p.z);
+    this.root.push(root.x, root.y, root.z, rank);
     this.nor.push(n.x, n.y, n.z);
     this.tex.push(u, w);
     this.limb.push(...limb);
@@ -52,12 +57,14 @@ export class Sculpt {
   }
 
   /** Tronc, branche ou liane ; `dry` à 2 donne une canne verte. `radius(t, angle)` et `flex(t)` le long du chemin. */
-  tube(path: THREE.Vector3[], radius: (t: number, a: number) => number, sides: number, dry: number, flex: (t: number) => number = () => 0, shade = 1): this {
+  tube(path: THREE.Vector3[], radius: (t: number, a: number) => number, sides: number, dry: number, flex: (t: number) => number = () => 0, shade = 1, rank = 2): this {
     const first = this.pos.length / 3, n = path.length - 1, side = v(), up = v(), dir = v();
     let along = 0;
     path.forEach((p, i) => {
       dir.copy(path[Math.min(n, i + 1)]).sub(path[Math.max(0, i - 1)]).normalize();
-      side.crossVectors(dir, Math.abs(dir.y) > 0.9 ? v(1, 0, 0) : v(0, 1, 0)).normalize();
+      // D'un anneau à l'autre, le même côté : sinon le tube se tord sur lui-même là où il se redresse.
+      if (i) side.addScaledVector(dir, -side.dot(dir)).normalize();
+      else side.crossVectors(dir, Math.abs(dir.y) > 0.9 ? v(1, 0, 0) : v(0, 1, 0)).normalize();
       up.crossVectors(side, dir);
       if (i) along += p.distanceTo(path[i - 1]);
       for (let k = 0; k <= sides; k++) {
@@ -65,19 +72,20 @@ export class Sculpt {
         const r = radius(i / n, a), bulge = (radius(i / n, a + 0.05) - radius(i / n, a - 0.05)) / 0.1 / r;
         // La normale suit les côtes du tronc, pas seulement son rond.
         const n0 = bulge ? out.clone().addScaledVector(side, Math.sin(a) * bulge).addScaledVector(up, -Math.cos(a) * bulge).normalize() : out;
-        this.put(p.clone().addScaledVector(out, r), n0, (k / sides) * Math.max(1, Math.round(radius(0, 0) * 5)), along * 0.6, [flex(i / n), shade, 0, dry]);
+        this.put(p.clone().addScaledVector(out, r), n0, (k / sides) * Math.max(1, Math.round(radius(0, 0) * 5)), along * 0.6, [flex(i / n), shade, 0, dry], path[0], rank);
       }
     });
     for (let i = 0; i < n; i++) for (let k = 0; k < sides; k++) {
       const a = first + i * (sides + 1) + k, b = a + sides + 1;
-      this.wood.push(a, a + 1, b, a + 1, b + 1, b);
+      // Tournés vers l'extérieur : l'écorce n'est dessinée que d'un côté.
+      this.wood.push(a, b, a + 1, a + 1, b, b + 1);
     }
     return this;
   }
 
   /** Feuille, fronde ou bouquet : une lame qui se courbe sous son poids. */
-  frond({ at, dir, long, wide, cell, steps, droop = 0, fold = 0, shade = [0.5, 1], flex = [0, 1], dry = 0, roll = 0, heart = this.heart }: Frond): this {
-    const p = at.clone(), d = dir.clone().normalize(), first = this.pos.length / 3, [cx, cy] = LEAF[cell];
+  frond({ at, dir, long, wide, cell, steps, droop = 0, fold = 0, shade = [0.5, 1], flex = [0, 1], dry = 0, roll = 0, rank = 2, grow = 0, heart = this.heart }: Frond): this {
+    const root = grow ? at.clone().addScaledVector(dir.clone().normalize(), long * 0.45) : at, fine = Math.ceil(12 / steps), p = at.clone(), d = dir.clone().normalize(), first = this.pos.length / 3, [cx, cy] = LEAF[cell];
     const flat = v(d.z, 0, -d.x);
     if (flat.lengthSq() < 1e-4) flat.set(1, 0, 0);
     const across = flat.normalize().applyAxisAngle(d, roll), rows = fold ? 3 : 2;
@@ -88,11 +96,14 @@ export class Sculpt {
         const s = rows === 2 ? k * 2 - 1 : k - 1, q = p.clone().addScaledVector(across, (s * wide) / 2);
         if (fold) q.addScaledVector(face, -Math.abs(s) * fold * wide * 0.5);
         const n = q.clone().sub(heart).normalize().multiplyScalar(0.8).addScaledVector(face, 0.7).add(v(0, 0.25, 0)).addScaledVector(across, s * fold * 0.6).normalize();
-        this.put(q, n, (cx + 0.5 + s * 0.492) / 2, (cy + 0.006 + t * 0.988) / 3, [flex[0] + (flex[1] - flex[0]) * t * t, shade[0] + (shade[1] - shade[0]) * t, 1, dry]);
+        this.put(q, n, (cx + 0.5 + s * 0.492) / 2, (cy + 0.006 + t * 0.988) / 3, [flex[0] + (flex[1] - flex[0]) * t * t, shade[0] + (shade[1] - shade[0]) * t, 1, dry], root, rank + grow);
       }
       if (i === steps) break;
-      p.addScaledVector(d, long / steps);
-      if (d.y > -0.97) d.applyAxisAngle(across, (d.x * across.z - d.z * across.x > 0 ? -1 : 1) * (droop / steps) * (0.5 + t));
+      // La courbe est suivie plus finement que les points : à toute finesse, la pointe tombe au même endroit.
+      for (let j = 0; j < fine; j++) {
+        p.addScaledVector(d, long / steps / fine);
+        if (d.y > -0.97) d.applyAxisAngle(across, (d.x * across.z - d.z * across.x > 0 ? -1 : 1) * ((droop * 0.8) / steps / fine) * (0.5 + t + j / fine / steps));
+      }
     }
     for (let i = 0; i < steps; i++) for (let k = 0; k < rows - 1; k++) {
       const a = first + i * rows + k, b = a + rows;
@@ -108,9 +119,18 @@ export class Sculpt {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.tex, 2));
     g.setAttribute('limb', new THREE.Float32BufferAttribute(this.limb, 4));
+    if (part) g.setAttribute('root', new THREE.Float32BufferAttribute(this.root, 4));
     g.setIndex(part === 'bois' ? this.wood : part ? this.index : [...this.wood, ...this.index]);
     return g;
   }
+}
+
+/**
+ * Couleur découpée par sa transparence. Pour porter une ombre, Three ne lit que l'alpha de `colorNode`, mais calcule alors toute la couleur
+ * avec : photos, teintes et saison, pour chaque feuille. On lui donne le découpage seul (`cut`, écrit à part).
+ */
+export function shaped(tone: N, alpha: N, cut: N): N {
+  return Object.defineProperty(vec4(tone, alpha) as N, 'a', { value: cut });
 }
 
 /** Matière commune aux plantes de la jungle. `tint` : 0 à 1, propre à chaque pied ; `normal` : normale en espace monde. */
@@ -126,7 +146,7 @@ export function foliageMaterial(tex: Textures, tint: N, normal: N): THREE.MeshPh
   const cell: N = uv(), falls: N = select(cell.y.lessThan(1 / 3).or(cell.y.greaterThan(2 / 3).and(cell.x.lessThan(0.5))), float(1), float(0)), { turned, bare } = leafing(tint, falls);
   const rust: N = vec3(blade.g).mul(vec3(0.95, 0.62, 0.34));
   const tone: N = mix(mix(mix(vec3(0.17, 0.142, 0.108), vec3(0.27, 0.25, 0.215), limb.w), vec3(0.2, 0.23, 0.07), step(1.5, limb.w)), mix(leafy(green, tint, turned), rust, limb.w), leaf).mul(limb.y).toVar();
-  m.colorNode = vec4(tone, mix(float(1), blade.a.mul(float(1).sub(bare)), leaf));
+  m.colorNode = shaped(tone, mix(float(1), blade.a.mul(float(1).sub(bare)), leaf), mix(float(1), (texture(tex.leaves, uv()) as N).a.mul(float(1).sub(bare.toVertexStage())), leaf));
   m.normalNode = toView((normal as N).toVertexStage().normalize());
   m.roughness = 0.9;
   m.emissiveNode = tone.mul(filtered).mul(leaf.mul(0.45).add(0.55)).add(throughLight(tone.mul(mix(vec3(0.8, 1, 0.28), vec3(1, 0.8, 0.3), turned)), limb.y.mul(leaf).mul(0.26)));

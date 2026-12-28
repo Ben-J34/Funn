@@ -74,9 +74,9 @@ export async function loadModels(photoSize: number): Promise<Models> {
   return models;
 }
 
-/** Matière d'un modèle scanné, teintée pour la palette de l'île ; `keep` : part gardée de ses couleurs. */
-export function scanMaterial(model: Model, tint: [number, number, number], keep: number, roughness: number, relief = 1): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ roughness }), c: N = (texture(model.map, uv()) as N).rgb;
+/** Matière d'un modèle scanné, teintée pour la palette de l'île ; `keep` : part gardée de ses couleurs ; `soft` : finesses à sauter, quand un autre grain la recouvre. */
+export function scanMaterial(model: Model, tint: [number, number, number], keep: number, roughness: number, relief = 1, soft = 0): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ roughness }), shot: N = texture(model.map, uv()), c: N = (soft ? shot.bias(soft) : shot).rgb;
   const grey: N = c.dot(vec3(0.3, 0.59, 0.11));
   m.colorNode = vec3(grey).mul(float(1).sub(keep)).add(c.mul(keep)).mul(vec3(...tint));
   m.normalNode = normalMap(texture(model.relief, uv()), vec2(relief));

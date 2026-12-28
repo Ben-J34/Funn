@@ -2,12 +2,12 @@ import * as THREE from 'three/webgpu';
 import { assemble } from './craft/assemble';
 import { BASES } from './craft/matter';
 import { isTouch, pickQuality } from './core/quality';
-import { DETAIL, createView, smoothShadow } from './core/renderer';
+import { CAST, DETAIL, createView, smoothShadow } from './core/renderer';
 import { Game, builtPlaces, savedPlace } from './game';
 import { Ocean } from './ocean/ocean';
 import { Hand } from './player/hand';
 import { Player } from './player/player';
-import { bindTouch } from './player/touch';
+import { bindTaps, bindTouch } from './player/touch';
 import { Hud } from './ui/hud';
 import { offerCopies } from './ui/keep';
 import { bindFullscreen, onResize, resumeFullscreen } from './ui/screen';
@@ -25,7 +25,7 @@ import { FOLK } from './survival/meeting';
 import { CLEARED, createTraces, hearthSolids } from './world/traces';
 import { Rain } from './world/rain';
 import { SkyCycle, createSky, daylight, fogDensity, sunColor, sunDir } from './world/sky';
-import { followSun, frameSun } from './world/sunshade';
+import { Casting, followSun, frameSun } from './world/sunshade';
 import { finishAll } from './world/surface';
 import { setDrift } from './ui/drift';
 import { heightAt, shoreZ } from './world/terrain';
@@ -101,6 +101,8 @@ async function boot(): Promise<void> {
   sun.shadow.filterNode = smoothShadow(q.shadowSize, q.post);
   // Ses propres calques : sinon elle prendrait ceux de la passe d'occlusion, qui ignore l'herbe.
   sun.shadow.camera.layers.enable(DETAIL);
+  sun.shadow.camera.layers.enable(CAST);
+  const casting = new Casting();
   sun.shadow.autoUpdate = q.shadowEvery === 1;
   scene.add(sun, sun.target);
   view.shafts = { light: sun, dir: sunDir, tint: sunColor, haze: fogDensity };
@@ -143,6 +145,7 @@ async function boot(): Promise<void> {
   const player = new Player(camera, isTouch);
   await player.init(scene, canvas, [soil, rocks.collider, ...(debris && wreck ? [debris, wreck.collider] : []), ...strand.collider, ...(trees?.collider ?? []), ...forest.collider, ...(traces?.collider ?? [])], spawn, !('from' in place) ? -0.25 : first ? Math.PI - 0.35 : Math.atan2(HEARTH.x - place.x, HEARTH.z - place.z));
   if (isTouch) bindTouch(player.body);
+  bindTaps(document.getElementById('game')!);
 
   await step('Tu ouvres les yeux', 0.8);
   const effects = new Effects(q, tex);
@@ -243,10 +246,11 @@ async function boot(): Promise<void> {
     camera.getWorldPosition(eye);
     sky.dome.position.copy(eye);
     followSun(sun, sunDir.value, eye, camera.getWorldDirection(gaze));
+    casting.update(sun, sunDir.value, camera);
     if (q.shadowEvery > 1 && frame++ % q.shadowEvery === 0) sun.shadow.needsUpdate = true;
-    zones.update(eye);
+    zones.update(eye, 1, casting);
     game.update(dt, clock.getElapsed());
-    forest.update(eye, camera, dt);
+    forest.update(eye, camera, dt, casting);
     turnYear(climate.days, climate.soaked);
     cycle.update(climate, dt);
     swarms.update(daylight.value, climate.rain, eye, ASTIR.lezard(climate.days));

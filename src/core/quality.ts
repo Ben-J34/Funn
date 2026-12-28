@@ -47,7 +47,7 @@ export interface Quality {
   cloudBands: number;
   /** Fougères et grandes feuilles par mètre carré de jungle. */
   ferns: number;
-  /** Jusqu'où un arbre de la jungle garde toute sa finesse, et jusqu'où il porte une ombre même hors du champ. */
+  /** Jusqu'où un arbre de la jungle garde toute sa finesse, et jusqu'où on le dessine sans vérifier qu'une colline le cache. */
   treeRange: number;
   treeShade: number;
   /** Au-delà, le sol et les rochers passent à une version allégée ; le double, à la plus simple. */
@@ -76,7 +76,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     startPixelRatio: 1.25,
     msaa: true,
     post: true,
-    shadowSize: 2560,
+    shadowSize: 2048,
     textureSize: 512,
     photoSize: 1024,
     smallShadows: true,
@@ -117,7 +117,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     startPixelRatio: 1,
     msaa: true,
     post: false,
-    shadowSize: 2048,
+    shadowSize: 1536,
     textureSize: 256,
     photoSize: 512,
     smallShadows: false,
@@ -135,12 +135,12 @@ const QUALITIES: Record<QualityName, Quality> = {
     detailRange: 34,
     herbs: 6.5,
     herbRange: 40,
-    litter: 1.1,
+    litter: 1.7,
     cloudSize: 768,
     cloudSteps: 16,
     cloudBands: 24,
     ferns: 0.34,
-    treeRange: 13,
+    treeRange: 18,
     treeShade: 18,
     lodRange: 20,
     folkRange: 4.5,

@@ -15,7 +15,7 @@ export const BARKS = ['ecorce', 'hetre', 'stipe'] as const;
 /** Sols photographiés, réunis dans une seule image à couches : une matière ne peut lire que seize images. */
 export const SOILS = ['sable', 'herbe', 'humus', 'litiere', 'cailloutis'] as const;
 /** Ceux dont le relief est lu ; le mobile n'a que le premier. */
-export const REEFS = ['sable', 'litiere', 'cailloutis', 'humus'] as const;
+export const REEFS = ['sable', 'humus', 'litiere', 'cailloutis'] as const;
 
 export interface Textures {
   photo: Record<(typeof PHOTOS)[number], Photo>;
@@ -116,7 +116,7 @@ function layers(names: readonly string[], size: number, waiting: Promise<void>[]
 export function forgeTextures(detail: number, segments: number, photoSize: number, rich: boolean): Forge {
   const loads: Promise<void>[] = [];
   const photo = Object.fromEntries(PHOTOS.map((n) => [n, { c: picture(`${n}.c`, photoSize, loads), d: picture(`${n}.d`, photoSize, loads) }])) as Textures['photo'];
-  const soil = layers(SOILS.map((n) => `${n}.c`), photoSize, loads), reef = layers((rich ? REEFS : REEFS.slice(0, 1)).map((n) => `${n}.d`), photoSize, loads), bark = layers(BARKS.map((n) => `${n}.c`), photoSize, loads), rind = rich ? layers(BARKS.map((n) => `${n}.d`), photoSize, loads) : bark, pine = picture('pin', photoSize, loads), leaves = picture('feuillage', photoSize, loads), herbs = picture('herbes', photoSize, loads);
+  const soil = layers(SOILS.map((n) => `${n}.c`), photoSize, loads), reef = layers((rich ? REEFS : REEFS.slice(0, 2)).map((n) => `${n}.d`), photoSize, loads), bark = layers(BARKS.map((n) => `${n}.c`), photoSize, loads), rind = rich ? layers(BARKS.map((n) => `${n}.d`), photoSize, loads) : bark, pine = picture('pin', photoSize, loads), leaves = picture('feuillage', photoSize, loads), herbs = picture('herbes', photoSize, loads);
   for (const t of [pine, leaves, herbs]) {
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
