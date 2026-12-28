@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cameraPosition, cos, float, floor, fract, mix, positionGeometry, sin, smoothstep, texture, time, uniform, uv, vec2, vec3 } from 'three/tsl';
+import { Fn, attribute, cameraPosition, cos, float, floor, fract, mix, positionGeometry, sin, smoothstep, texture, time, uniform, uv, varying, vec2, vec3 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import { rng } from '../core/noise';
 import { DETAIL } from '../core/renderer';
 import { LAGOON } from './grande';
 import { isle } from './isle';
 import { WORLD_SIZE, heightAt, jungle, shoreZ } from './terrain';
+import { toView } from './materials';
 import type { Textures } from './textures';
 import type { N } from './tsl';
 import { walker } from './crop';
@@ -61,12 +62,17 @@ export class Swarms {
     const wing = new THREE.BufferGeometry();
     wing.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.012, 0.034, 0, 0.03, 0.028, 0, -0.022, 0, 0, -0.012, -0.034, 0, 0.03, -0.028, 0, -0.022], 3));
     wing.setIndex([0, 1, 2, 0, 2, 3, 0, 5, 4, 0, 3, 5]);
-    const flutter = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
+    const flutter = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.7 });
     const side: N = (positionGeometry as N).x.abs().div(0.034);
-    flutter.colorNode = mix(mix(vec3(0.5, 0.34, 0.1), vec3(0.2, 0.33, 0.44), smoothstep(0.55, 0.6, fract(seed.x.mul(17)))), vec3(0.05, 0.04, 0.03), smoothstep(0.55, 1, side).mul(0.8)).mul(this.out.x);
+    flutter.colorNode = mix(mix(vec3(0.5, 0.34, 0.1), vec3(0.2, 0.33, 0.44), smoothstep(0.55, 0.6, fract(seed.x.mul(17)))), vec3(0.05, 0.04, 0.03), smoothstep(0.55, 1, side).mul(0.8));
+    const beat: N = sin(time.mul(17).add(seed.w.mul(40))).mul(0.9).add(0.35), a: N = time.mul(0.4).add(seed.z.mul(50)).add(sin(time.mul(0.9).add(seed.x.mul(9))));
+    // Chaque aile prend la lumière selon son battement.
+    const lean: N = sin(beat).mul((positionGeometry as N).x.sign().negate());
+    flutter.normalNode = toView(varying(vec3(lean.mul(cos(a)), cos(beat), lean.mul(sin(a)).negate()) as N));
+    flutter.roughnessNode = mix(float(0.75), float(0.45), side);
+    flutter.metalnessNode = float(0);
     flutter.positionNode = Fn(() => {
-      const { at, wild } = roam(0.55, 0.35, 2), p: N = (positionGeometry as N).toVar(), beat: N = sin(time.mul(17).add(seed.w.mul(40))).mul(0.9).add(0.35).toVar();
-      const a: N = time.mul(0.4).add(seed.z.mul(50)).add(sin(time.mul(0.9).add(seed.x.mul(9)))), x: N = p.x.mul(cos(beat)), y: N = p.x.abs().mul(sin(beat));
+      const { at, wild } = roam(0.55, 0.35, 2), p: N = (positionGeometry as N).toVar(), x: N = p.x.mul(cos(beat)), y: N = p.x.abs().mul(sin(beat));
       const size: N = near(at).mul(1.25).mul(this.out.x).mul(smoothstep(0.02, 0.2, wild));
       return at.add(vec3(x.mul(cos(a)).add(p.z.mul(sin(a))), y.add(beat.mul(-0.006)), p.z.mul(cos(a)).sub(x.mul(sin(a)))).mul(size));
     })() as N;

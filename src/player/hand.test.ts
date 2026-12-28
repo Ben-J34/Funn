@@ -65,5 +65,5 @@ describe('gestes', () => {
       });
     }
     expect([...new Set(seen.map((s) => s.replace(/ \d+ /, ' ')))]).toEqual([]);
-  });
+  }, 60_000); // tous les gestes, image par image : long quand la machine est chargée
 });

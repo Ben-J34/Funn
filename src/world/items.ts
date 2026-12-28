@@ -116,7 +116,11 @@ function buildLooks(tex: Textures, models: Models): Record<BaseId, Look> {
     return g.rotateY(k * 0.8);
   }));
   const copper = new THREE.MeshStandardNodeMaterial({ metalness: 0.75, roughness: 0.42 });
-  copper.colorNode = mix(vec3(0.62, 0.27, 0.13), vec3(0.16, 0.36, 0.29), smoothstep(0.42, 0.62, (texture(tex.noise, uv().mul(0.8)) as N).r));
+  // Le vert-de-gris n'est plus du métal : mat, et sans reflet coloré.
+  const verdigris: N = smoothstep(0.42, 0.62, (texture(tex.noise, uv().mul(0.8)) as N).r).toVar();
+  copper.colorNode = mix(vec3(0.72, 0.33, 0.17), vec3(0.16, 0.36, 0.29), verdigris);
+  copper.roughnessNode = mix(float(0.34), float(0.88), verdigris);
+  copper.metalnessNode = mix(float(0.95), float(0.05), verdigris);
 
   const speckle = (scale: number): N => (texture(tex.noise, uv().mul(scale)) as N).g;
   const plain = (a: [number, number, number], b: [number, number, number], roughness: number, scale = 1.5) => {
@@ -198,7 +202,10 @@ function buildLooks(tex: Textures, models: Models): Record<BaseId, Look> {
     return [new THREE.CylinderGeometry(0.004, 0.0075, 0.15, 5), new THREE.CylinderGeometry(0.016, 0.014, 0.01, 6).translate(0, -0.078, 0)].map((g) => g.rotateZ(Math.PI / 2).rotateY(turn).translate(x, 0.015 + (i % 2) * 0.012, (i % 3) * 0.02 - 0.02));
   }));
   const iron = plain([0.05, 0.042, 0.038], [0.2, 0.1, 0.055], 0.7, 6);
-  iron.metalness = 0.55;
+  // La rouille ronge le fer par plaques : elle est mate, le fer nu brille encore un peu.
+  const rust: N = speckle(6);
+  iron.roughnessNode = mix(float(0.42), float(0.95), smoothstep(0.35, 0.6, rust));
+  iron.metalnessNode = mix(float(0.9), float(0.08), smoothstep(0.35, 0.6, rust));
 
   // Bambou : une canne coupée, ses nœuds, un départ de feuilles.
   const reed = plain([0.17, 0.2, 0.06], [0.4, 0.38, 0.17], 0.42, 1.2);

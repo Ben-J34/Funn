@@ -5,6 +5,8 @@ export interface Quality {
   name: QualityName;
   /** Densité de pixels maximale. */
   maxPixelRatio: number;
+  /** Et minimale au départ : un écran ordinaire est dessiné plus fin qu'il n'est, puis réduit. Rien n'adoucit mieux les herbes. */
+  minPixelRatio: number;
   msaa: boolean;
   /** Occlusion ambiante, bloom et étalonnage. */
   post: boolean;
@@ -61,6 +63,8 @@ export interface Quality {
   tracks: number;
   /** Gouttes de pluie au plus fort. */
   rain: number;
+  /** Relevés des bancs de brume entre l'œil et chaque point : plusieurs les font passer devant soi, un seul coûte le moins. */
+  mistSteps: number;
   /** Écart de hauteur du soleil avant de recalculer l'éclairage d'ambiance. */
   skyStep: number;
 }
@@ -69,9 +73,10 @@ const QUALITIES: Record<QualityName, Quality> = {
   pc: {
     name: 'pc',
     maxPixelRatio: 1.75,
+    minPixelRatio: 1.5,
     msaa: true,
     post: true,
-    shadowSize: 4096,
+    shadowSize: 2560,
     textureSize: 512,
     photoSize: 1024,
     smallShadows: true,
@@ -91,7 +96,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     herbs: 11,
     herbRange: 70,
     bladeRange: 22,
-    litter: 2.4,
+    litter: 3.4,
     cloudSize: 1536,
     cloudSteps: 26,
     cloudBands: 24,
@@ -101,14 +106,16 @@ const QUALITIES: Record<QualityName, Quality> = {
     lodRange: 34,
     folkRange: 9,
     shadowEvery: 2,
-    particles: 260,
+    particles: 900,
     tracks: 90,
     rain: 5200,
+    mistSteps: 4,
     skyStep: 0.012,
   },
   mobile: {
     name: 'mobile',
     maxPixelRatio: 1.5,
+    minPixelRatio: 1,
     msaa: true,
     post: false,
     shadowSize: 2048,
@@ -141,9 +148,10 @@ const QUALITIES: Record<QualityName, Quality> = {
     lodRange: 20,
     folkRange: 4.5,
     shadowEvery: 2,
-    particles: 100,
+    particles: 360,
     tracks: 40,
     rain: 1800,
+    mistSteps: 1,
     skyStep: 0.024,
   },
 };

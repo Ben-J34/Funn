@@ -5,8 +5,10 @@ import {
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
+import { thick } from '../world/mist';
 import type { N } from '../world/tsl';
 import type { Quality } from './quality';
+import { VEIL, raysAt } from './sunrays';
 
 export type Backend = 'WebGPU' | 'WebGL2';
 
@@ -35,17 +37,22 @@ function airlight({ light, dir, tint, haze }: Shafts, depth: N, camera: THREE.Pe
   return Fn(() => {
     const view: N = getViewPosition(screenUV, depth.sample(screenUV).r, back) as N, eye: N = world.mul(vec4(0, 0, 0, 1)).xyz.toVar();
     const span: N = world.mul(vec4(view, 1)).xyz.sub(eye).toVar(), far: N = span.length().toVar(), ray: N = span.div(far).toVar(), long: N = far.min(REACH).toVar();
-    const step: N = long.div(STEPS), go: N = step.mul(interleavedGradientNoise(screenCoordinate.xy) as N).toVar(), lit: N = float(0).toVar();
+    const step: N = long.div(STEPS), go: N = step.mul(interleavedGradientNoise(screenCoordinate.xy) as N).toVar(), lit: N = float(0).toVar(), all: N = float(0).toVar();
     Loop(STEPS, () => {
-      const at: N = (lightShadowMatrix(light) as N).mul(vec4(eye.add(ray.mul(go)), 1)).toVar(), s: N = vec3(at.x, at.y.oneMinus(), at.z).toVar();
+      // La brume basse prend mieux la lumière que l'air des hauteurs.
+      const here: N = eye.add(ray.mul(go)).toVar(), w: N = thick(here.y).toVar();
+      const at: N = (lightShadowMatrix(light) as N).mul(vec4(here, 1)).toVar(), s: N = vec3(at.x, at.y.oneMinus(), at.z).toVar();
       const inside: N = s.x.greaterThan(0).and(s.x.lessThan(1)).and(s.y.greaterThan(0)).and(s.y.lessThan(1)).and(s.z.lessThan(1));
-      If(inside, () => void lit.addAssign((texture(light.shadow.map!.depthTexture!, s.xy) as N).compare(s.z).r)).Else(() => void lit.addAssign(1));
+      If(inside, () => void lit.addAssign((texture(light.shadow.map!.depthTexture!, s.xy) as N).compare(s.z).r.mul(w))).Else(() => void lit.addAssign(w));
+      all.addAssign(w);
       go.addAssign(step);
     });
     const toward: N = ray.dot(dir).max(0);
     // Peu de chose dos au soleil, un voile franc vers lui : c'est là que les troncs découpent des rayons.
-    const glow: N = toward.pow(3).mul(0.34).add(toward.pow(14).mul(0.5)).add(0.03);
-    return vec4(tint.mul(glow).mul(exp(long.mul(haze).mul(-2.4)).oneMinus()).mul(mix(float(0.75), lit.div(STEPS), smoothstep(0.5, 0.92, toward))), 1);
+    const glow: N = toward.pow(4).mul(0.42).add(toward.pow(16).mul(0.22)).add(0.02);
+    const veil: N = glow.mul(exp(long.mul(haze).mul(-2.4)).oneMinus()).mul(mix(float(0.5), smoothstep(0.12, 0.95, lit.div(all)), smoothstep(0.4, 0.8, toward)));
+    // Jamais assez pour cacher quoi que ce soit : ce qui est proche reste net, et la clarté ajoutée a un plafond.
+    return vec4(tint.mul(veil.mul(smoothstep(VEIL.clear, VEIL.full, far)).min(VEIL.most)), 1);
   })() as N;
 }
 
@@ -65,7 +72,9 @@ export function smoothShadow(size: number, wide: boolean): N {
     for (const [wy, y] of taps) for (const [wx, x] of taps) {
       lit.addAssign((texture(depthTexture, base.sub(0.5).add(vec2(x.x, y.y)).div(size)) as N).compare(shadowCoord.z).mul(wx.x).mul(wy.y));
     }
-    return lit.div(wide ? 144 : 16);
+    // Au bord du cadre, l'ombre s'efface au lieu d'être coupée net.
+    const rim: N = shadowCoord.xy.sub(0.5).abs();
+    return mix(lit.div(wide ? 144 : 16), float(1), smoothstep(0.42, 0.495, rim.x.max(rim.y)));
   }) as unknown as N;
 }
 
@@ -73,7 +82,7 @@ export function smoothShadow(size: number, wide: boolean): N {
 export const DETAIL = 1;
 
 /** Sous ce débit pendant trois secondes, on réduit la résolution, jamais en dessous du minimum. */
-const COMFORT_FPS = 45;
+const COMFORT_FPS = 45, SMOOTH_FPS = 56;
 const MIN_PIXEL_RATIO = 0.7;
 
 /** Crée le moteur de rendu. Three bascule seul en WebGL2 sans WebGPU ; ?gl=1 force ce repli. */
@@ -85,26 +94,31 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
     forceWebGL,
     powerPreference: 'high-performance',
   });
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  // `?tons=agx` montre la même image avec l'autre courbe, pour comparer.
+  renderer.toneMapping = new URLSearchParams(location.search).get('tons') === 'agx' ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMappingExposure = 0.95;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, q.maxPixelRatio));
+  renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio, q.minPixelRatio), q.maxPixelRatio));
   renderer.setSize(innerWidth, innerHeight, false);
   await renderer.init();
 
   const isWebGPU = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
   let pipeline: THREE.RenderPipeline | null = null;
   let slow = 0;
-  let finish: ((rays: N, last: boolean) => N) | null = null, dressed = false, away: ((uv: N) => N) | null = null, deepOf: N | null = null;
+  let finish: ((rays: N, last: boolean) => N) | null = null, dressed = false, away: ((uv: N) => N) | null = null, deepOf: N | null = null, air: N | null = null;
+  /** Force des rayons : le soleil est-il dans le champ, ou tout près ? */
+  const beams: N = uniform(0), gaze = new THREE.Vector3();
 
   const self: View = {
     shafts: null,
     renderer,
     backend: isWebGPU ? 'WebGPU' : 'WebGL2',
     adapt(fps) {
-      slow = fps < COMFORT_FPS ? slow + 1 : 0;
       const ratio = renderer.getPixelRatio();
+      // La finesse en plus de l'écran est un luxe : on la rend dès que l'image n'est plus tout à fait fluide.
+      slow = fps < (ratio > devicePixelRatio ? SMOOTH_FPS : COMFORT_FPS) ? slow + 1 : 0;
       if (slow < 6 || ratio <= MIN_PIXEL_RATIO) return;
       slow = 0;
       renderer.setPixelRatio(Math.max(MIN_PIXEL_RATIO, ratio * 0.85));
@@ -131,8 +145,11 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
         pre.overrideMaterial = new THREE.MeshNormalNodeMaterial({ side: THREE.DoubleSide });
         pre.setLayers(new THREE.Layers());
         const shade: N = ao(pre.getTextureNode('depth'), pre.getTextureNode(), camera);
-        shade.radius.value = 0.7;
-        shade.scale.value = 1.25;
+        // Le creux sous un objet, le pied d'un mur : à portée de main, pas plus.
+        shade.radius.value = 0.6;
+        shade.scale.value = 1.35;
+        // Ce qui est plus d'un empan devant ne compte pas : sinon une personne assombrit le décor autour d'elle.
+        shade.thickness.value = 0.35;
         shade.resolutionScale = 0.5;
         // Son grain se répète tous les cinq points : la moyenne d'un carré de cinq l'efface. Seuls comptent les voisins de même profondeur.
         const raw: N = shade.getTextureNode(), deep: N = pre.getTextureNode('depth'), { near, far } = camera;
@@ -160,7 +177,7 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
           const lit: N = crisp.add(halo).add(rays);
           const edge: N = smoothstep(0.35, 0.95, screenUV.sub(0.5).length());
           // Un peu de contraste autour du gris moyen, comme un tirage photo.
-          const graded: N = saturation(lit, 1.04).div(0.18).pow(1.04).mul(0.18).mul(mix(vec3(1), vec3(0.76, 0.78, 0.82), edge));
+          const graded: N = saturation(lit, 0.93).div(0.18).pow(1.04).mul(0.18).mul(mix(vec3(1), vec3(0.76, 0.78, 0.82), edge));
           // Les escaliers et les points isolés se jugent sur l'image telle qu'on la voit : lissage en dernier, tons déjà posés.
           const seen: N = renderOutput(vec4(graded, 1));
           return last ? fxaa(seen) as N : seen;
@@ -172,21 +189,26 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
       } else if (!dressed && self.shafts?.light.shadow.map?.depthTexture) {
         // Les rayons lisent la carte d'ombre, qui n'existe qu'une fois la première image dessinée.
         dressed = true;
-        const air: N = rtt(airlight(self.shafts, deepOf!, camera));
-        air.setResolutionScale(0.5);
+        air = rtt(airlight(self.shafts, deepOf!, camera));
+        (air as N).setResolutionScale(0.5);
         // Le grain du parcours s'annule sur un carré de quatre points : d'où seize lectures, à un point de l'image réduite d'écart.
         // Seuls comptent les voisins de même profondeur : sinon un halo entoure rochers et oiseaux devant le ciel.
         const rays: N = Fn(() => {
           const here: N = away!(screenUV).toVar(), sum: N = vec3(0).toVar(), all: N = float(0).toVar();
           for (const x of [-1.5, -0.5, 0.5, 1.5]) for (const y of [-1.5, -0.5, 0.5, 1.5]) {
             const uv: N = screenUV.add(vec2(x, y).mul(2).div(screenSize)).toVar(), w: N = exp(away!(uv).sub(here).abs().div(here).mul(-6)).add(0.001).toVar();
-            sum.addAssign(air.sample(uv).rgb.mul(w));
+            sum.addAssign((air as N).sample(uv).rgb.mul(w));
             all.addAssign(w);
           }
-          return sum.div(all);
+          return sum.div(all).mul(beams);
         })();
         pipeline.outputNode = finish!(rays, true);
         pipeline.needsUpdate = true;
+      }
+      if (air && self.shafts) {
+        beams.value = raysAt(camera.getWorldDirection(gaze).dot(self.shafts.dir.value), camera.fov, camera.aspect);
+        // Dos au soleil, le parcours n'est même pas calculé.
+        air.autoUpdate = beams.value > 0;
       }
       pipeline.render();
     },

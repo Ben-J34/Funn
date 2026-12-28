@@ -108,8 +108,14 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
 
 #intro {
   position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 14px;
-  padding: calc(8vh + var(--safe-b)) max(24px, 8vw); background: linear-gradient(to top, #12181cd9, #12181c33 60%, transparent); transition: opacity 0.8s;
+  padding: calc(8vh + var(--safe-b)) max(24px, 8vw); transition: opacity 0.8s;
 }
+/* Cinq bandes qui glissent d'un motif entier, puis recommencent : aucune couture. */
+#drift { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: linear-gradient(#5e7487, #93a1a8 38%, #d8c6ab 66%, #c9c0ae); }
+#drift::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, #0b1013d9, #12181c66 38%, transparent 62%); }
+#drift div { position: absolute; left: 0; bottom: 0; width: calc(100% + var(--turn)); height: var(--tall); background: 0 100% / var(--turn) 100% repeat-x; animation: drift var(--time) linear infinite; will-change: transform; }
+@keyframes drift { to { transform: translate3d(calc(-1 * var(--turn)), 0, 0); } }
+@media (prefers-reduced-motion: reduce) { #drift div { animation: none; } }
 #intro.gone { opacity: 0; pointer-events: none; }
 #intro h1 { margin: 0; font: 400 clamp(40px, 8vw, 84px)/1 Georgia, 'Times New Roman', serif; }
 #intro p { margin: 0; max-width: 46ch; }

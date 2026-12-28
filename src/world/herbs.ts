@@ -42,13 +42,13 @@ export function herbCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   // Aux pluies, une part du gazon se couvre de fleurs jaunes.
   const kind: N = select(sown.lessThan(0.5).and(own.lessThan(pluies.mul(0.16))), float(HERB.jaune), sown);
   // Une finesse de moins que la normale : de loin, les brins restent des brins.
-  const shot: N = (texture(tex.herbs, cellOf(kind, at)) as N).bias(-0.45).toVar();
+  const shot: N = (texture(tex.herbs, cellOf(kind, at)) as N).bias(-0.12).toVar();
   // Teinte par plaques et par touffe ; le pied, serré contre les autres, est dans l'ombre.
   const patch: N = (texture(tex.noise, foot.xz.mul(0.023)) as N).r.toVertexStage(), deep: N = smoothstep(-0.05, 0.6, at.y).mul(0.78).add(0.22);
   // Les blonds et les fleurs varient d'une touffe à l'autre : paille, roux, fané.
-  const faded: N = select(kind.greaterThan(3.5), own.mul(0.45).add(0.4), float(0.74));
+  const faded: N = select(kind.greaterThan(3.5), own.mul(0.35).add(0.36), float(0.62));
   const flower: N = kind.greaterThan(3.5).and(kind.lessThan(5.5));
-  const plain: N = saturation(shot.rgb, faded).mul(mix(vec3(0.6, 0.72, 0.4), vec3(0.92, 0.85, 0.62), smoothstep(0.35, 0.65, patch).mul(0.6).add(own.mul(0.4)))).mul(deep).toVar();
+  const plain: N = saturation(shot.rgb, faded).mul(mix(vec3(0.6, 0.72, 0.4), vec3(0.92, 0.85, 0.62), smoothstep(0.35, 0.65, patch).mul(0.6).add(own.mul(0.4)))).mul(deep).mul(select(kind.greaterThan(0.5).and(kind.lessThan(2.5)), float(0.8), float(1))).toVar();
   // Une fleur garde sa couleur ; c'est sa taille qui suit la saison.
   const tone: N = select(flower, plain, grassy(plain, own, at.y)).toVar();
   material.colorNode = vec4(tone, shot.a);
@@ -73,13 +73,14 @@ export function herbCrop(q: Quality, ground: Ground, tex: Textures): Crop {
     sow(x, z, r) {
       const h = ground.at(x, z), dense = meadow(x, z, h), slope = ground.slope(x, z);
       if (slope > 0.85) return 0;
-      const pick = r(), big = 0.75 + r() * 0.6, of = (kind: number, size: number) => kind * KIND + size * big;
+      // En lisière, l'herbe se fait courte et rare : elle se fond dans le sable au lieu d'y dresser un mur.
+      const lush = Math.min(1, Math.max(0, (dense - 0.03) / 0.55)), pick = r(), big = (0.62 + r() * 0.72) * (jungle(x, z, h) > 0.3 ? 1 : 0.38 + 0.62 * lush), of = (kind: number, size: number) => kind * KIND + size * big;
       // Les joncs ourlent les eaux calmes.
       if (h > 0.25 && h < 1.5 && beachMask(x, z) < 0.25) return pick < 0.4 ? of(HERB.jonc, 0.95) : 0;
       if (jungle(x, z, h) > 0.3) return pick < 0.05 ? of(HERB.large, 0.42) : pick < 0.14 ? of(HERB.gazon, 0.42) : 0;
-      if (dense < 0.1 + r() * 0.6) return 0;
+      if (dense < 0.03 + r() ** 1.4 * 0.75) return 0;
       const bloom = fbm(x * 0.085, z * 0.085, 92, 2), gold = fbm(x * 0.055, z * 0.055, 91, 3);
-      if (bloom > 0.27 && pick < 0.05) return of(HERB.pourpre, 0.72);
+      if (bloom > 0.27 && lush > 0.5 && pick < 0.03) return of(HERB.pourpre, 0.72);
       if (bloom < -0.18 && pick < 0.12) return of(HERB.jaune, 0.46);
       // Par grandes plaques : ici les herbes blondes montées en graine, là un gazon vert semé de joncs.
       if (gold > 0.03 + (r() - 0.5) * 0.12) return pick < 0.24 ? of(HERB.folle, 0.78) : pick < 0.36 ? of(HERB.epis, 0.8) : of(HERB.gazon, 0.6);
@@ -108,7 +109,7 @@ export function litterCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(cell, 2));
   geometry.setIndex(index);
 
-  const range = q.detailRange * 0.45, material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.75, alphaTest: 0.5 });
+  const range = q.detailRange * 0.6, material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.75, alphaTest: 0.5 });
   const { at: foot, size, turn } = unpackSpot(range), shot: N = texture(tex.herbs, cellOf(float(HERB.debris), attribute('uv', 'vec2'))) as N;
   const own: N = fract(foot.x.mul(7.7).add(foot.z.mul(2.9)).add((attribute('heart', 'vec2') as N).x.mul(31))).toVertexStage();
   const brown: N = shot.rgb.mul(mix(vec3(0.42, 0.34, 0.28), vec3(1.25, 1, 0.8), own));

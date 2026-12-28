@@ -3,12 +3,13 @@ import { force, hue } from './awake';
 import { isle } from './isle';
 import {
   If,
-  Fn, cameraPosition, clamp, exp, float, floor, fog, fract, max, mix, normalize, positionWorld, pow, saturation, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4,
+  Fn, cameraPosition, clamp, float, floor, fog, fract, max, mix, normalize, positionWorld, pow, saturation, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import { Clouds, cloudTone } from './clouds';
 import type { Climate } from '../survival/climate';
 import type { Textures } from './textures';
+import { mistTo } from './mist';
 import type { N } from './tsl';
 import { brumes, pluies, rousse } from './year';
 
@@ -133,16 +134,14 @@ export function createSky(tex: Textures, q: Quality) {
     return out;
   });
 
-  // Brume : plus dense au ras de l'eau, avec des bancs qui passent.
-  const toFrag: N = positionWorld.sub(cameraPosition);
-  const dist: N = toFrag.length();
-  const bank: N = texture(tex.noise, positionWorld.xz.mul(0.0045).add(vec2(time.mul(0.0016), time.mul(0.0007)))).r;
-  const height: N = max(positionWorld.y.add(cameraPosition.y).mul(0.5), 0);
-  const density: N = fogDensity.mul(exp(height.mul(-0.05))).mul(smoothstep(0.25, 0.8, bank).mul(1.1).add(0.5));
-  const factor: N = float(1).sub(exp(dist.mul(density).negate()));
+  // Brume : dense au ras du sol et de l'eau, légère plus haut ; elle cache le bout du monde.
+  const toFrag: N = positionWorld.sub(cameraPosition), ahead: N = normalize(toFrag).toVar();
+  const mist = mistTo(tex, q, fogDensity, isle.size);
   // Au couchant le soleil passe derrière la montagne : sa lueur ne doit pas baigner l'île à travers elle.
   const open: N = max(behind, smoothstep(75 * SPAN, 130 * SPAN, positionWorld.xz.length()));
-  const fogNode: N = fog(hazeBase.add(hazeColor(normalize(toFrag)).sub(hazeBase).mul(open)), factor);
+  // Le soleil la traverse : la couche basse blanchit de son côté et prend sa teinte. À l'horizon, elle rejoint le ciel.
+  const through: N = clamp(ahead.dot(sunDir).mul(0.5).add(0.5), 0, 1), sunlit: N = sunColor.mul(daylight).mul(pow(through, 3).mul(0.13).add(0.02)).mul(mist.ground).mul(mist.edge.oneMinus()).mul(open);
+  const fogNode: N = fog(hazeBase.add(hazeColor(ahead).sub(hazeBase).mul(open)).add(sunlit), mist.amount);
 
   /** Ce que le sol renvoie vers le haut : une clarté chaude qui remplit le dessous des feuilles et des roches. */
   const bounce: N = vec3(0.3, 0.255, 0.165).mul(daylight.mul(0.62)).mul(overcast.mul(-0.4).add(1)).mul(sunDir.y.max(0.12).mul(0.7).add(0.4));
@@ -168,6 +167,7 @@ export function createSky(tex: Textures, q: Quality) {
   return { dome, skyColor, fogNode, bakeScene, clouds };
 }
 
+/** Plus le soleil monte, plus le sable et la mer renvoient de clarté dans les ombres ; à l'aube, elles restent longues et franches. */
 const AMBIENT = 0.8;
 /** Secondes au moins entre deux calculs de l'éclairage d'ambiance. */
 const BAKE_PAUSE = 2;
@@ -222,7 +222,7 @@ export class SkyCycle {
     // Three ne rafraîchit un matériau sans nœud (écorce, animaux) que si cette intensité change :
     // un écart invisible suffit à lui faire relire soleil, brume et ambiance.
     this.tick = (this.tick + 1) % 1000;
-    this.scene.environmentIntensity = AMBIENT * (1 + 1.1 * grey) * (1 + this.flash * (sun[1] < 0 ? 9 : 1.2)) + this.tick * 1e-7;
+    this.scene.environmentIntensity = AMBIENT * (1 + 1.1 * grey + 0.6 * Math.min(1, Math.max(0, (sun[1] - 0.15) / 0.4)) * (1 - grey)) * (1 + this.flash * (sun[1] < 0 ? 9 : 1.2)) + this.tick * 1e-7;
     if (this.flash > 0.01) {
       const add = this.flash * 0.22;
       hazeBase.value.addScalar(add);

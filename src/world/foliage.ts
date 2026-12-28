@@ -115,7 +115,7 @@ export function foliageMaterial(tex: Textures, tint: N, normal: N): THREE.MeshPh
   const m = new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide, alphaTest: 0.36, alphaToCoverage: true, specularIntensity: 0.12 });
   const limb: N = attribute('limb', 'vec4'), leaf: N = limb.z;
   // Une finesse de moins que la normale : de loin, les découpes restent nettes.
-  const blade: N = (texture(tex.leaves, uv()) as N).bias(-0.4).toVar();
+  const blade: N = (texture(tex.leaves, uv()) as N).bias(-0.12).toVar();
   const rind: N = gain((texture(tex.photo.ecorce.c, uv()) as N).rgb);
   const green: N = blade.rgb.mul(mix(vec3(0.6, 0.86, 0.42), vec3(1.12, 1.24, 0.56), tint));
   // Palmes, frondes et larges feuilles restent vertes ; bouquets et cimes tournent, puis s'éclaircissent.

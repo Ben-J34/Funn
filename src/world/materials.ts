@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, attribute, cameraPosition, cameraViewMatrix, float, max, mix, modelWorldMatrix, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4, normalGeometry, select,
+  Fn, If, attribute, cameraPosition, cameraViewMatrix, dFdx, dFdy, float, max, mix, modelWorldMatrix, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4, normalGeometry, select,
 } from 'three/tsl';
 import { force, hue } from './awake';
 import { blown, gustAt, windForce } from './gusts';
@@ -133,10 +133,32 @@ export function rockMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   return m;
 }
 
+/**
+ * Bruit superposé du sol, à trois échelles : la trentaine de mètres, les cinq mètres, le demi-mètre. Chacune croise deux lectures
+ * tournées, de tailles sans rapport simple : ensemble, elles ne se répètent pas sur l'île. Valeurs autour de 0, à peu près de -1 à 1.
+ */
+function strata(tex: Textures, p: N): { wide: N; mid: N; near: N } {
+  const at: N = p.xz.add(p.y.mul(vec2(0.37, 0.53))).toVar(), turned: N = vec2(at.x.mul(0.62).add(at.y.mul(0.785)), at.y.mul(0.62).sub(at.x.mul(0.785))).toVar();
+  const read = (uv: N, k: number, shift: number): N => (texture(tex.noise, uv.mul(k).add(shift)) as N).r.sub(0.5);
+  return {
+    wide: read(at, 0.0083, 0.13).mul(0.6).add(read(turned, 0.0137, 0.41)).mul(2.6).toVar(),
+    mid: read(at, 0.0531, 0.27).mul(0.8).add(read(turned, 0.0817, 0.63)).mul(2.3).toVar(),
+    near: (tex.rich ? read(at, 0.47, 0.09).mul(0.8).add(read(turned, 0.713, 0.55)) : read(turned, 0.53, 0.55).mul(1.6)).mul(2.1).toVar(),
+  };
+}
+
+/** Pente (x, z) d'une hauteur en mètres posée sur le sol, déduite de ses variations à l'écran : aucune lecture de plus. */
+function slopeOf(height: N, p: N): N {
+  const a: N = (dFdx(p) as N).xz, b: N = (dFdy(p) as N).xz, area: N = a.x.mul(b.y).sub(a.y.mul(b.x)), ha: N = dFdx(height), hb: N = dFdy(height);
+  const g: N = vec2(ha.mul(b.y).sub(hb.mul(a.y)), hb.mul(a.x).sub(ha.mul(b.x))).mul(area.sign()).div(area.abs().max(1e-7));
+  return g.clamp(-0.3, 0.3);
+}
+
 export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   const { albedo: bare, relief, cavity, bump, n, p, shoot } = rockLayers(tex, true), ash = ashen(p, tex);
   const albedo: N = ash ? bare.mul(mix(vec3(1), ash.tone, ash.much)) : bare;
-  const blotch: N = texture(tex.noise, p.xz.mul(0.045)).r.toVar();
+  // Il décide aussi de tout ce qui va par plaques : une tache lue une seule fois reviendrait tous les vingt mètres.
+  const { wide, mid, near } = strata(tex, p), blotch: N = mid.mul(0.24).add(wide.mul(0.12)).add(0.5).clamp(0, 1).toVar();
   const far: N = smoothstep(9, 45, p.distance(cameraPosition)).toVar();
 
   // Sable : rides à l'échelle du pas, grain à l'échelle du doigt. Un second motif, tourné, casse la répétition.
@@ -172,11 +194,11 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   // Entre les touffes : brindilles, feuilles sèches et mousse, telles que photographiées, et des plaques de cailloux.
   const strewn: N = turned.mul(0.36), gritty: N = p.xz.mul(0.31);
   const fallen: N = soil('litiere', strewn).pow(2.2).mul(mix(vec3(0.6, 0.7, 0.62), vec3(0.8, 0.66, 0.48), rousse)).toVar(), stones: N = gain(soil('cailloutis', gritty)).mul(mix(vec3(0.12, 0.105, 0.085), vec3(0.3, 0.265, 0.21), blotch)).toVar();
-  const broad: N = texture(tex.noise, p.xz.mul(0.037).add(0.15)).r, torn: N = blade.sub(0.5).mul(0.22);
+  const broad: N = wide.mul(-0.1).add(texture(tex.noise, p.xz.mul(0.037).add(0.15)).r), torn: N = blade.sub(0.5).mul(0.22);
   const bed: N = smoothstep(0.44, 0.56, broad.add(torn)).mul(0.85).toVar();
   const stony: N = smoothstep(0.6, 0.68, texture(tex.noise, p.xz.mul(0.029).add(0.7)).r.add(torn)).toVar();
   // Sous l'herbe, un sol brun de racines et de brins morts, au bord rongé par le bruit.
-  const turf: N = smoothstep(0.25, 0.75, plan.g.add(blade.sub(0.5).mul(0.7))).mul(steep).mul(float(1).sub(green)).toVar();
+  const turf: N = smoothstep(0.1, 0.7, plan.g.add(blade.sub(0.5).mul(0.7))).mul(steep).mul(float(1).sub(green)).toVar();
   const litter: N = mix(vec3(0.085, 0.07, 0.036), vec3(0.2, 0.17, 0.085), speck.mul(0.5).add(blade.mul(0.5))).mul(sod);
   const wet: N = max(wetness(p, tex, 0.75), soaked.mul(0.6).mul(blotch.mul(0.5).add(0.6)));
 
@@ -196,22 +218,28 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   const cinder: N = ash ? mix(vec3(0.05, 0.047, 0.048), vec3(0.115, 0.1, 0.095), blade).mul(shot.r).mul(ash.tone.mul(2.4)) : null;
   const lawn: N = mix(mix(grass, fallen, bed), stones, stony), open: N = mix(mix(sand, mix(litter, fallen, bed.mul(0.6)), turf.mul(0.85)), lawn, green), ground: N = ash ? mix(open, cinder, ash.much.mul(float(1).sub(smoothstep(0.35, 0.8, plan.g).mul(0.75)))) : open;
   const dry: N = mix(cliff, rime(mix(ground, floor, deep), blade.mul(0.5).add(blotch.mul(0.5)), green.max(turf).mul(float(1).sub(deep.mul(0.7)))), steep).mul(float(1).sub(plan.b.mul(0.42)));
+  // D'une plaque à l'autre, le sol tire vers l'ocre ou vers le gris-vert, s'éclaircit ou fonce. La roche nue bouge deux fois moins.
+  const warm: N = wide.mul(0.6).add(mid.mul(0.4)).mul(0.5).add(0.5).clamp(0, 1), close: N = near.mul(float(1).sub(far.mul(0.6)));
+  const hueShift: N = mix(vec3(0.9, 1, 1.06), vec3(1.1, 1, 0.88), warm), light: N = wide.mul(0.13).add(mid.mul(0.12)).add(close.mul(0.09)).add(1);
+  const varied: N = dry.mul(mix(vec3(1), hueShift.mul(light), steep.mul(0.5).add(0.5)));
   // Les rides ne marquent que par endroits ; ailleurs le sable est lisse, piétiné par la mer.
   const ripples: N = smoothstep(0.38, 0.66, texture(tex.noise, p.xz.mul(0.052).add(0.2)).r).mul(0.42).add(0.1).toVar();
   const waves: N = ride.xy.sub(0.5).mul(ripples).add(grain.xy.sub(0.5).mul(float(1.3).mul(float(1).sub(far.mul(0.7)))));
   // Le relief des débris et des cailloux n'est lu qu'en qualité PC.
   const rough: N = tex.rich ? mix(reef('litiere', strewn).xy.sub(0.5).mul(bed.max(deep)), reef('cailloutis', gritty).xy.sub(0.5), stony).mul(green.max(deep)).mul(2.1) : vec2(0);
   const softBump: N = vec3(waves.x.mul(green.oneMinus()).add(rough.x), 0, waves.y.mul(green.oneMinus()).add(rough.y)).mul(float(1).sub(wet.mul(0.85))).mul(float(1).sub(far.mul(0.45)));
+  // De légers creux et bosses aux trois échelles, que la lumière rasante révèle.
+  const heave: N = slopeOf(wide.mul(0.22).add(mid.mul(0.05)).add(close.mul(0.007)), p), swell: N = vec3(heave.x.negate(), 0, heave.y.negate()).mul(float(1).sub(wet.mul(0.5)));
 
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
-  m.colorNode = dry.mul(mix(float(1), float(0.4), wet)).mul(caustics(p, tex).mul(mud ? float(1.15).sub(mud) : 1.15).add(1));
+  m.colorNode = varied.mul(mix(float(1), float(0.4), wet)).mul(caustics(p, tex).mul(mud ? float(1.15).sub(mud) : 1.15).add(1));
   // Le jour filtré par les feuilles : l'ombre de la jungle est verte, pas noire.
   const shade: N = floor.mul(deep).mul(filtered).mul(steep.mul(0.5).add(0.5));
   m.emissiveNode = ash ? shade.add(stirred(p, tex, steep.oneMinus(), ash.much)) : shade;
   m.aoNode = mix(cavity, float(1), steep).mul(float(1).sub(plan.b.mul(0.6)));
   // Les creux restent mats, les grains lavés accrochent un peu la lumière.
   m.roughnessNode = mix(float(0.99).sub(grain.b.mul(0.13)), float(0.17), wet.max(runs.mul(float(1).sub(steep)).mul(0.42).mul(float(1).sub(deep))).mul(mix(float(0.8), float(1), steep)).mul(float(1).sub(deep.mul(0.45))));
-  m.normalNode = toView(n.add(mix(bump, softBump, steep)).normalize());
+  m.normalNode = toView(n.add(mix(bump, softBump.add(swell), steep)).normalize());
   return m;
 }
 

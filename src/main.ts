@@ -25,6 +25,9 @@ import { FOLK } from './survival/meeting';
 import { CLEARED, createTraces, hearthSolids } from './world/traces';
 import { Rain } from './world/rain';
 import { SkyCycle, createSky, daylight, fogDensity, sunColor, sunDir } from './world/sky';
+import { followSun, frameSun } from './world/sunshade';
+import { finishAll } from './world/surface';
+import { setDrift } from './ui/drift';
 import { heightAt, shoreZ } from './world/terrain';
 import { shareWind } from './world/gusts';
 import { rockMaterial, soaked, terrainMaterial, woodMaterial } from './world/materials';
@@ -62,6 +65,8 @@ async function step(name: string, done: number): Promise<void> {
   await new Promise((r) => setTimeout(r));
 }
 
+setDrift(document.getElementById('intro')!);
+
 async function boot(): Promise<void> {
   const q = pickQuality(), first = isle.id === 'epave';
   // Une île plus grande garde des mailles de même taille.
@@ -91,11 +96,7 @@ async function boot(): Promise<void> {
 
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(q.shadowSize);
-  sun.shadow.camera.left = sun.shadow.camera.bottom = -38;
-  sun.shadow.camera.right = sun.shadow.camera.top = 38;
-  sun.shadow.camera.far = 220;
-  sun.shadow.normalBias = 0.05;
+  frameSun(sun, q.shadowSize);
   sun.shadow.filterNode = smoothShadow(q.shadowSize, q.post);
   // Ses propres calques : sinon elle prendrait ceux de la passe d'occlusion, qui ignore l'herbe.
   sun.shadow.camera.layers.enable(DETAIL);
@@ -221,8 +222,10 @@ async function boot(): Promise<void> {
   await step('Tu ouvres les yeux', 0.9);
   scene.updateMatrixWorld(true);
   ocean.update(renderer, camera, camera.getWorldPosition(eye), 0);
+  finishAll(scene, [...Object.values(items.looks), ...Object.values(items.works).map((mat) => ({ mat }))].map((l) => l.mat), tex);
   warmUp(scene, items, effects.samples(), [...(people ?? []), ...(settlers?.guests ?? [])].map((p) => p.group).concat(arrivals.shy as THREE.Group[]), () => view.render(scene, camera));
   let frame = 0;
+  const gaze = new THREE.Vector3();
   renderer.setAnimationLoop((t) => {
     clock.update(t);
     const dt = Math.min(clock.getDelta(), 0.1);
@@ -232,9 +235,7 @@ async function boot(): Promise<void> {
     player.update(dt);
     camera.getWorldPosition(eye);
     sky.dome.position.copy(eye);
-    // L'ombre suit le joueur par pas entiers, sinon ses bords scintillent.
-    sun.target.position.set(Math.round(eye.x / 4) * 4, 0, Math.round(eye.z / 4) * 4);
-    sun.position.copy(sun.target.position).addScaledVector(sunDir.value, 110);
+    followSun(sun, sunDir.value, eye, camera.getWorldDirection(gaze));
     if (q.shadowEvery > 1 && frame++ % q.shadowEvery === 0) sun.shadow.needsUpdate = true;
     zones.update(eye);
     game.update(dt, clock.getElapsed());

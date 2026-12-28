@@ -550,7 +550,8 @@ export class Game {
     const foot = new THREE.Vector3(p.x, wet ? sea + 0.05 : floor + 0.04, p.z).addScaledVector(this.forward, 0.25);
     if (ground === 'sable' && h > sea + 0.12 && this.climate.rain < 0.3) this.effects.tracks.press(p.x, p.z, Math.atan2(this.forward.x, this.forward.z), now);
     if (wet) this.effects.particles.burst('embrun', foot, running || landed ? 12 : 5);
-    else if (ground === 'sable' && (running || landed) && this.climate.soaked < 0.4) this.effects.particles.burst('sable', foot, landed ? 6 : 3);
+    else if (ground === 'sable' && (running || landed) && this.climate.soaked < 0.4) this.effects.particles.burst('sable', foot, landed ? 10 : 5);
+    else if ((ground === 'herbe' || ground === 'roche') && (running || landed) && this.climate.soaked < 0.2) this.effects.particles.burst('poussiere', foot, landed ? 8 : 3);
   }
 
   /** Un feu à découvert se consume bien plus vite sous la pluie ; un toit proche l'en protège. */
@@ -1027,7 +1028,8 @@ export class Game {
     if (this.camp.built.some((s) => Math.hypot(s.x - x, s.z - z) < (s.matter.plan === 'parcelle' ? 2 : 2.7))) return this.toast('Trop près de ce qui est déjà là.');
     if (isle.id === 'grande' && Math.hypot(x - HEARTHSIDE.x, z - HEARTHSIDE.z) < 6) return this.toast('Pas ici : c’est leur place.');
     this.sound.play('creuser');
-    this.effects.particles.burst('motte', new THREE.Vector3(x, h + 0.1, z), 14);
+    this.effects.particles.burst('motte', new THREE.Vector3(x, h + 0.1, z), 16);
+    this.effects.particles.burst('poussiere', new THREE.Vector3(x, h + 0.1, z), 7);
     this.tilled = { x, z, n: near ? t.n + 1 : 1 };
     if (this.tilled.n < STROKES) return;
     this.tilled.n = 0;
@@ -1769,7 +1771,8 @@ export class Game {
     this.sound.play('entailler');
     this.world.forest.shake(tree);
     const cut = new THREE.Vector3(t.x, this.eye.y - 0.35, t.z), toward = this.eye.clone().sub(cut).setY(0).normalize();
-    this.effects.particles.burst('copeau', cut.addScaledVector(toward, 0.28), 11, toward);
+    this.effects.particles.burst('copeau', cut.addScaledVector(toward, 0.28), 14, toward);
+    this.effects.particles.burst('poussiere', cut, 5, toward);
     w.done += bite * 0.6 * (1 + 0.6 * this.gift('durete'));
     // Un tranchant de métal détache deux branches d'un coup.
     const many = Math.min(w.left, w.done < 1 ? 0 : w.done < 2 ? 1 : 2);

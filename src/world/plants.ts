@@ -98,14 +98,14 @@ export function createTrees(q: Quality, tex: Textures, { Tree }: Awaited<ReturnT
       const reach: N = float(max.y).sub(p.y).div(max.y - min.y).mul((max.x - min.x + max.z - min.z) * 0.22).add(0.6);
       const rim: N = (p.xz.length().div(reach).clamp(0, 1) as N).toVertexStage();
       // Une finesse de moins que la normale : de loin, les aiguilles restent des aiguilles.
-      const bough: N = (texture(tex.pine, uv()) as N).bias(-0.5).toVar();
+      const bough: N = (texture(tex.pine, uv()) as N).bias(-0.15).toVar();
       const clump: N = (texture(tex.noise, p.xz.add(p.y.mul(0.7)).mul(0.05)) as N).r.toVertexStage();
       m.colorNode = vec4(bough.rgb.mul(vec3(0.62, 0.7, 0.56)).mul(rim.mul(rim).mul(1.1).add(0.3)).mul(clump.add(0.55)), bough.a);
       // Normales du volume entier, et non de chaque carte : l'ombrage tourne autour de l'arbre.
       m.normalNode = toView((vec3(p.x, p.xz.length().mul(0.45).add(0.4), p.z).normalize() as N).toVertexStage().normalize());
       // Lumière qui traverse les aiguilles à contre-jour.
       const needle: N = bough.rgb.mul(rim);
-      m.emissiveNode = needle.mul(vec3(0.05, 0.05, 0.022)).mul(daylight).add(throughLight(needle.mul(vec3(0.95, 0.9, 0.5)), float(0.42)));
+      m.emissiveNode = needle.mul(vec3(0.05, 0.05, 0.022)).mul(daylight).add(throughLight(needle.mul(vec3(0.62, 0.8, 0.34)), float(0.2)));
       m.positionNode = sway((attribute('uv', 'vec2') as N).y.mul(0.5).add(0.5), 0.45, float(spot.seed % 7)).add(bend);
       const leaves = new THREE.Mesh(foliage, m);
       leaves.castShadow = leaves.receiveShadow = true;

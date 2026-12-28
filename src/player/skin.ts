@@ -1,16 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cos, dFdx, dFdy, float, mix, normalLocal, normalMap, normalView, positionGeometry, positionView, sin, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
+import { Fn, attribute, cos, float, mix, normalLocal, normalMap, normalView, positionGeometry, sin, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
 import { SkinMaterial } from '../world/flesh';
+import { embossed } from '../world/surface';
 import type { Textures } from '../world/textures';
 import type { N } from '../world/tsl';
-
-/** Relief fin déduit d'une hauteur en mètres, sans carte ni coordonnées de texture. */
-export const embossed = Fn(([height]: [N]): N => {
-  const n: N = (normalView as N).normalize(), sx: N = dFdx(positionView), sy: N = dFdy(positionView);
-  const a: N = sy.cross(n), b: N = n.cross(sx), area: N = sx.dot(a);
-  const slope: N = area.sign().mul(a.mul(dFdx(height)).add(b.mul(dFdy(height))));
-  return area.abs().mul(n).sub(slope).normalize();
-}) as unknown as (height: N) => N;
 
 /** Images de la peau, faites par `tools/bras.py` : couleur ; normale (RV) et creux (B). */
 export interface SkinMaps { c: THREE.Texture; d: THREE.Texture }
