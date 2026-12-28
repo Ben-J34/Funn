@@ -3,6 +3,7 @@ import type { Matter } from '../craft/matter';
 import type { DiscoveryId } from '../craft/plans';
 import { DAWN } from './climate';
 import { FOLK, type Bond } from './meeting';
+import { readWaking, type Waking } from './stones';
 import { readVillage, type Village } from './village';
 
 /**
@@ -23,6 +24,8 @@ export interface Ground {
   folk?: Bond;
   /** Ceux qui se sont installés chez toi, et leur travail en cours. */
   village?: Village;
+  /** Où en est le cercle de pierres, et ce que l'île a reçu. */
+  waking?: Waking;
 }
 
 export interface Save {
@@ -59,11 +62,11 @@ function bond(b: Partial<Bond> | undefined): { folk?: Bond } {
 }
 
 function ground(g: Partial<Ground> | undefined): Ground {
-  const village = readVillage(g?.village);
+  const village = readVillage(g?.village), waking = readWaking(g?.waking);
   return {
     camp: list(g?.camp, (s) => num(s.x, -1e3, 1e3) && num(s.z, -1e3, 1e3)),
     left: list(g?.left, (o: Ground['left'][number]) => Array.isArray(o) && isMatter(o[0]) && num(o[1], -1e3, 1e3) && num(o[2], -1e3, 1e3)),
-    ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk), ...(village && { village }),
+    ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk), ...(village && { village }), ...(waking && { waking }),
   };
 }
 

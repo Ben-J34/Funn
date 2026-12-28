@@ -60,3 +60,11 @@ it('garde une fournée en cours et ce qui pousse', () => {
   const back = parse(JSON.stringify({ ...s, lands: { ...s.lands, epave: { ...s.lands.epave!, camp: [four, plot] } } }))!;
   expect(back.lands.epave!.camp).toEqual([four, plot]);
 });
+
+it('garde l’éveil du cercle, et relit une partie d’avant lui', () => {
+  const s = parse(old)!, waking = { age: 3, lit: [2], since: 8.5, gifts: { durete: 0, inflammabilite: 0.8, souplesse: 0, vivant: 2.44, instabilite: 1 }, seen: ['igname~abcde'] };
+  const there = parse(JSON.stringify({ ...s, isle: 'grande', lands: { ...s.lands, grande: { camp: [], left: [], waking } } }))!;
+  expect(there.lands.grande!.waking).toEqual(waking);
+  expect(crossTo(crossTo(there, 'epave'), 'grande').lands.grande!.waking).toEqual(waking);
+  expect(parse(JSON.stringify({ ...s, lands: { grande: { waking: { age: 'x' } } } }))!.lands.grande).toEqual({ camp: [], left: [] });
+});

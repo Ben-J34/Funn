@@ -1,7 +1,7 @@
 import { assemble, usesOf } from '../craft/assemble';
 import type { Bag } from '../craft/bag';
 import { BASES, type Matter } from '../craft/matter';
-import { growth, damp, sprouts, yieldOf, type Crop } from './garden';
+import { growth, damp, reap, sprouts, type Crop } from './garden';
 import type { Sign } from './meeting';
 import { edible } from './voyage';
 
@@ -146,8 +146,10 @@ export class Hamlet {
   private tend(s: Site, store: Bag, room: boolean, now: number): void {
     const ripe = room && s.plots.find((p) => p.crop && growth(p.crop, now) >= 1);
     if (ripe) {
-      store.add(ripe.crop!.matter, yieldOf(ripe.crop!.matter) - 1);
-      ripe.crop = { matter: ripe.crop!.matter, since: now, water: s.well ? [now] : [] };
+      // Elle garde un pied pour replanter, et met de côté les variétés nées du voisinage.
+      const { matter, beside } = ripe.crop!;
+      for (const [m, n] of reap(ripe.crop!)) store.add(m, m.key === matter.key ? n - 1 : n);
+      ripe.crop = { matter, ...(beside && { beside }), since: now, water: s.well ? [now] : [] };
       return;
     }
     const bare = s.plots.find((p) => !p.crop), seed = bare && store.list().filter((x) => sprouts(x.matter) && x.count > 1).sort((a, b) => +edible(b.matter) - +edible(a.matter))[0]?.matter;
