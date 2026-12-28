@@ -101,7 +101,7 @@ export class Arrivals {
       return at.sub(dir.mul(float(0.5).sub(p.y).mul(long))).add(side.mul(p.x.mul(wide)));
     };
     const quad = new THREE.PlaneGeometry(1, 1), tail: N = positionGeometry.y.add(0.5) as N, lean: N = smoothstep(0.5, 0, (positionGeometry as N).x.abs());
-    const light = () => new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, blending: THREE.AdditiveBlending });
+    const light = () => new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, forceSinglePass: true, side: THREE.DoubleSide, fog: false, blending: THREE.AdditiveBlending });
     const many = q.smallShadows ? 34 : 22, rain = light(), id: N = float(instanceIndex);
     const PERIOD = 11, FLIGHT = 0.8, turn: N = time.div(PERIOD).add(hash(id.add(3))).toVar(), k: N = fract(turn).mul(PERIOD / FLIGHT).toVar();
     const seed = (n: number): N => hash(id.mul(17).add(floor(turn).mul(131)).add(n * 977));

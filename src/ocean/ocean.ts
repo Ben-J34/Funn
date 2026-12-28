@@ -14,7 +14,8 @@ import { clean, seaAt, seaLevel } from '../world/tide';
 import type { N as Node } from '../world/tsl';
 import { SHOAL_DEPTH, SHOAL_MIN, WaveProbe } from './probe';
 import { cpuSimulation, gpuSimulation } from './simulation';
-import { MAX_TILES, selectTiles } from './tiles';
+import { hiddenByRelief } from '../world/sight';
+import { MAX_TILES, selectTiles, under } from './tiles';
 
 /** Portée du niveau le plus fin, en nombre de tuiles ; en dessous de 2,5 le fondu ne se referme plus. */
 const RANGE = 3;
@@ -91,12 +92,32 @@ export class Ocean {
     this.sim.update(renderer, elapsed);
     this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.matrix, camera.coordinateSystem);
-    const { data, count } = selectTiles(eye.x, eye.y, eye.z, this.tileSize, this.tileSize * RANGE, this.frustum);
+    const { data, count } = selectTiles(eye.x, eye.y, eye.z, this.tileSize, this.tileSize * RANGE, this.frustum, (x, z, size) => this.buried(eye, x, z, size));
     (this.tiles.array as Float32Array).set(data.subarray(0, count * 4));
     this.tiles.clearUpdateRanges();
     this.tiles.addUpdateRange(0, count * 4);
     this.tiles.needsUpdate = true;
     this.geometry.instanceCount = count;
+  }
+
+  /** Relevé du sol, quand il est prêt : la mer qui passe sous l'île ou derrière une colline n'est pas dessinée. */
+  relief: ((x: number, z: number) => number) | null = null;
+  private readonly known = new Map<number, boolean>();
+  private readonly from = new THREE.Vector3(1e9, 0, 0);
+
+  private buried(eye: THREE.Vector3, x: number, z: number, size: number): boolean {
+    const { relief: at } = this;
+    if (!at) return false;
+    // Le regard change peu d'un pas à l'autre : on garde la réponse.
+    if (this.from.distanceTo(eye) > 1.2) {
+      this.from.copy(eye);
+      this.known.clear();
+    }
+    const key = (x * 1024 + z) * 1024 + size, before = this.known.get(key);
+    if (before !== undefined) return before;
+    const answer = under(at, x, z, size) || hiddenByRelief(at, eye, x + size / 2, z + size / 2, 4, size * 0.71 + 2, WORLD_SIZE);
+    this.known.set(key, answer);
+    return answer;
   }
 
   private material(q: Quality, tex: Textures, skyColor: Node): THREE.Material {
@@ -121,6 +142,8 @@ export class Ocean {
     );
 
     const material = new THREE.MeshBasicNodeMaterial({ transparent: true, side: THREE.DoubleSide });
+    // Sans cela, Three dessine toute la mer deux fois : l'envers, puis l'endroit.
+    material.forceSinglePass = true;
     material.positionNode = Fn(() => {
       const xz: Node = rest.xy;
       const cover: Node = shelter(tex, xz).toVar(), level: Node = seaLevel(xz, cover).toVar();

@@ -73,7 +73,7 @@ function runeMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
 /** Une colonne de fumée qui se voit de toute l'île : un ruban tourné vers l'œil, que le vent couche peu à peu. `much` : une montagne qui fume, large et rougie par-dessous. */
 export function plume(tex: Textures, foot: THREE.Vector3, TALL: number, much: N | null = null): THREE.Mesh {
   const g = new THREE.PlaneGeometry(1, 1, 1, 26).translate(0, 0.5, 0);
-  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, forceSinglePass: true, side: THREE.DoubleSide });
   const t: N = (positionGeometry as N).y, broad = much ? 3.2 : 1;
   m.positionNode = Fn(() => {
     const drift: N = t.pow(1.7).mul(windForce).mul(9), sway: N = sin(t.mul(7).sub(time.mul(0.35))).mul(t).mul(1.1);

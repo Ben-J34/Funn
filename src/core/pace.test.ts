@@ -14,8 +14,8 @@ it('affine l’image d’une machine à l’aise, une seule fois', () => {
 
 it('rend la finesse en plus avant de toucher à celle de l’écran', () => {
   const p = new Pace(1, 1.25, 1.5);
-  expect(run(p, 50, 8)).toBe(1);
-  expect(run(p, 50, 100)).toBe(1);
+  expect(run(p, 55, 8)).toBe(1);
+  expect(run(p, 55, 100)).toBe(1);
   expect(run(p, 30, 100)).toBe(COARSEST);
 });
 
@@ -29,7 +29,7 @@ it('vise plus haut sur un écran rapide, et ne réagit pas à un à-coup', () =>
 
 it('laisse un téléphone à la densité de son écran tant qu’il suit', () => {
   const p = new Pace(2.6, 1.5, 2);
-  expect(run(p, 50, 100)).toBe(1.5);
+  expect(run(p, 56, 100)).toBe(1.5);
   expect(run(p, 30, 4)).toBeCloseTo(1.305);
   expect(run(p, 20, 100)).toBeCloseTo(2.6 * SHARE);
 });

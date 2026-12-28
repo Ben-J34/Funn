@@ -382,7 +382,8 @@ export function windSway(lever: N, amount: number, phase: N, at: N): N {
  */
 export function sway(weight: N, amount: number, phase: N): N {
   const p: N = positionGeometry;
-  const gust: N = gustAt((modelWorldMatrix as N).mul(vec4(0, 0, 0, 1)).xyz.add(phase)).toVar();
+  // La place du point, et non celle de l'objet : les choses réunies en un seul dessin (`herd.ts`) n'en ont qu'une.
+  const gust: N = gustAt((modelWorldMatrix as N).mul(vec4(positionLocal, 1)).xyz.add(phase)).toVar();
   const flutter: N = sin(time.mul(3.1).add(phase.mul(7)).add(p.x.mul(1.7)).add(p.z.mul(1.3)));
   return positionLocal.add(blown(gust.add(flutter.mul(0.25).mul(windForce)).mul(amount).mul(windForce).mul(max(weight, 0))));
 }

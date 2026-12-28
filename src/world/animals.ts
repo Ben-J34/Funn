@@ -269,7 +269,7 @@ export class Animals {
   /** Ouvrages du joueur : on les contourne. */
   wall: (x: number, z: number) => boolean = () => false;
 
-  constructor(private readonly items: Items, private readonly forest: Forest, many: number) {
+  constructor(private readonly items: Items, private readonly forest: Forest, many: number, private readonly range: number) {
     const skin = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 });
     const shell = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.4 });
     const feather = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 });
@@ -363,7 +363,7 @@ export class Animals {
       const dir = Math.atan2(f.to.x - f.from.x, f.to.z - f.from.z), beat = Math.sin(now * 23 + i * 1.7);
       b.rotation.set(fly ? -0.25 * Math.cos(t * Math.PI) : -0.35, fly ? dir : a + Math.sin(now * 0.3 + i) * 0.8, 0, 'YXZ');
       b.userData.pose.set(fly * (beat * 0.75 + 0.1), fly * Math.sin(now * 23 + i * 1.7 - 1) * 0.6, 1 - fly, 0);
-      b.visible = Math.hypot(b.position.x - eye.x, b.position.z - eye.z) < 75;
+      b.visible = Math.hypot(b.position.x - eye.x, b.position.z - eye.z) < this.range * 1.2;
     });
   }
 
@@ -467,7 +467,7 @@ export class Animals {
       a.object.visible = true;
     }
     const dx = p.x - eye.x, dz = p.z - eye.z, d = Math.hypot(dx, dz);
-    a.object.visible = d < 60;
+    a.object.visible = d < (k.tiny ? this.range * 0.4 : this.range);
     // Elle s'en va hors de vue, et revient avec la belle saison.
     if ((d > 60 || this.leapt) && this.asleep(a)) {
       a.gone = 8;

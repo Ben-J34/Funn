@@ -58,6 +58,8 @@ export interface Quality {
   lodRange: number;
   /** Jusqu'où un habitant garde toute sa finesse. */
   folkRange: number;
+  /** Jusqu'où l'on voit les bêtes ; les oiseaux un peu plus loin. */
+  lifeRange: number;
   /** Une ombre recalculée toutes les `shadowEvery` images. */
   shadowEvery: number;
   /** Particules vivantes au plus (fumée, éclats, embruns). */
@@ -108,6 +110,7 @@ const QUALITIES: Record<'pc' | 'mobile', Quality> = {
     treeShade: 26,
     lodRange: 34,
     folkRange: 9,
+    lifeRange: 60,
     shadowEvery: 2,
     particles: 900,
     tracks: 90,
@@ -150,6 +153,7 @@ const QUALITIES: Record<'pc' | 'mobile', Quality> = {
     treeShade: 18,
     lodRange: 20,
     folkRange: 4.5,
+    lifeRange: 36,
     shadowEvery: 2,
     particles: 360,
     tracks: 40,

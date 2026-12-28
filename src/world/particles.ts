@@ -76,7 +76,7 @@ export class Particles {
 
     const [birth, push, tint, form, air, way] = ['birth', 'push', 'tint', 'form', 'air', 'way'].map((name): N => attribute(name, 'vec4'));
     const age: N = this.now.sub(birth.w), t: N = age.div(push.w.max(0.001)), corner: N = attribute('position', 'vec3');
-    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, forceSinglePass: true, side: THREE.DoubleSide });
     m.positionNode = Fn(() => {
       // L'air freine le grain vers une vitesse limite : le vent à plat, la chute vers le bas. Le trajet s'écrit d'un coup, sans pas de calcul.
       const drag: N = form.z.max(0.05), end: N = vec3(air.x, form.w.negate().div(drag), air.y), keep: N = drag.mul(age).negate().exp();

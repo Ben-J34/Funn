@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, attribute, cameraPosition, float, max, mix, normalWorldGeometry, positionGeometry, positionWorld, property, select, smoothstep, step, texture, uv, vec2, vec3 } from 'three/tsl';
+import { Fn, If, attribute, cameraPosition, float, max, mix, normalWorldGeometry, positionGeometry, positionWorld, property, select, smoothstep, step, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { PAINT, ink, manner, spread } from './drawn';
 import { ashen, facing, soaked, stirred, submerged, toView, wetness } from './materials';
 import { sunDir } from './sky';
@@ -35,12 +35,19 @@ function stone(tex: Textures, p: N, n: N): { tone: N; stroke: N; normal: N } {
   const shoot = facing(p, n), pic = tex.paint!.stone;
   // La pente est rangée dans R et B, la clarté dans V.
   const wide = shoot(pic, 0.17, undefined, (s) => vec2(s.x, s.z.oneMinus())), fine = shoot(pic, 0.55, undefined, (s) => vec2(s.x, s.z.oneMinus()));
-  const stroke: N = wide.value.g.mul(1.24).add(fine.value.g.mul(0.76)).toVar();
-  let tone: N = mix(vec3(0.12, 0.17, 0.29), vec3(0.36, 0.4, 0.47), smoothstep(0.3, 0.9, stroke));
-  tone = mix(tone, vec3(0.7, 0.7, 0.66), smoothstep(0.62, 1.5, stroke).mul(0.75)).mul(spread((texture(tex.noise, p.xz.mul(0.08).add(p.y.mul(0.12))) as N).r).mul(0.28).add(0.86));
-  return { tone, stroke, normal: n.sub(wide.normal.mul(1.5)).sub(fine.normal.mul(0.9)).normalize() };
+  const near: N = smoothstep(9, 3.5, p.sub(cameraPosition).length()).toVar(), close: N = property('vec4', 'peintEclats');
+  close.assign(vec4(0, 0, 0, 0.5));
+  // À portée de main, une troisième lecture, resserrée : la pierre garde des traits nets sous le nez.
+  If(near.greaterThan(0.01), () => {
+    const shot = shoot(pic, 1.9, undefined, (s) => vec2(s.x, s.z.oneMinus()));
+    close.assign(vec4(shot.normal, shot.value.g));
+  });
+  const stroke: N = wide.value.g.mul(1.24).add(fine.value.g.mul(0.76)).add(close.w.sub(0.5).mul(near).mul(0.55)).toVar();
+  let tone: N = mix(vec3(0.12, 0.17, 0.29), vec3(0.36, 0.4, 0.47), smoothstep(0.45, 1, stroke));
+  tone = mix(tone, vec3(0.74, 0.73, 0.68), smoothstep(0.88, 1.42, stroke).mul(0.8)).mul(spread((texture(tex.noise, p.xz.mul(0.08).add(p.y.mul(0.12))) as N).r).mul(0.28).add(0.86));
+  return { tone, stroke, normal: n.sub(wide.normal.mul(1.5)).sub(fine.normal.mul(0.9)).sub(close.xyz.mul(near).mul(0.6)).normalize() };
 }
-const mossOf = (stroke: N): N => mix(vec3(0.12, 0.34, 0.08), vec3(0.4, 0.58, 0.1), smoothstep(0.7, 1.4, stroke));
+const mossOf = (stroke: N): N => mix(vec3(0.09, 0.28, 0.08), vec3(0.32, 0.5, 0.1), smoothstep(0.7, 1.35, stroke));
 
 export function paintedRock(tex: Textures): THREE.MeshStandardNodeMaterial {
   const m = manner(new THREE.MeshStandardNodeMaterial(), 'peint'), face: N = property('vec3', 'peintRoche');
@@ -48,7 +55,7 @@ export function paintedRock(tex: Textures): THREE.MeshStandardNodeMaterial {
     const p: N = (positionWorld as N).toVar(), n: N = (normalWorldGeometry as N).toVar(), ash = ashen(p, tex), { tone: bare, stroke, normal } = stone(tex, p, n);
     face.assign(normal);
     const tone: N = ash ? mix(bare, bare.mul(ash.tone).mul(1.5), ash.much) : bare;
-    const patch: N = spread((texture(tex.noise, p.xz.mul(0.26)) as N).r), moss: N = smoothstep(0.5, 0.78, n.y.add(stroke.sub(1).mul(0.35)).add(patch.sub(0.5).mul(0.35))).mul(smoothstep(1.4, 3, p.y)).mul(ash ? ash.much.mul(-0.85).add(1) : 1);
+    const patch: N = spread((texture(tex.noise, p.xz.mul(0.26)) as N).r), moss: N = smoothstep(0.58, 0.7, n.y.add(stroke.sub(1).mul(0.42)).add(patch.sub(0.5).mul(0.35))).mul(smoothstep(1.4, 3, p.y)).mul(ash ? ash.much.mul(-0.85).add(1) : 1);
     const wet: N = max(wetness(p, tex, 1.05).mul(0.55), soaked.mul(0.3));
     return mix(tone, mossOf(stroke), moss.mul(0.92)).mul(mix(vec3(1), vec3(0.5, 0.56, 0.62), wet)).mul(submerged(p, tex).mul(0.4).add(1));
   })() as N;
@@ -81,7 +88,7 @@ export function paintedGround(tex: Textures): THREE.MeshStandardNodeMaterial {
     // La roche perce dès que le sol penche.
     If(n.y.lessThan(0.94), () => {
       const { tone: bare, stroke, normal } = stone(tex, p, n), steep: N = smoothstep(0.86, 0.78, n.y.add(stroke.sub(1).mul(0.1)).add(b.sub(0.5).mul(0.08))).mul(smoothstep(0.94, 0.9, n.y)).toVar();
-      const moss: N = smoothstep(0.5, 0.76, n.y.add(stroke.sub(1).mul(0.3)).add(a.sub(0.5).mul(0.35))).mul(smoothstep(1.6, 3, p.y)).mul(ash ? ash.much.mul(-0.85).add(1) : 1);
+      const moss: N = smoothstep(0.56, 0.7, n.y.add(stroke.sub(1).mul(0.38)).add(a.sub(0.5).mul(0.35))).mul(smoothstep(1.6, 3, p.y)).mul(ash ? ash.much.mul(-0.85).add(1) : 1);
       const tone: N = ash ? mix(bare, bare.mul(ash.tone).mul(1.5), ash.much) : bare;
       ground.assign(mix(ground, mix(tone, mossOf(stroke), moss.mul(0.92)), steep));
       face.assign((mix(n, normal, steep) as N).normalize());

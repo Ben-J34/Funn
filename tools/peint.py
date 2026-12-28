@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Peint les images du style Dessin : tout est tracé ici, sauf la pierre, tirée au pinceau d'une photo libre du jeu (`falaise`).
+"""Peint les images du style Dessin : tout est tracé ici, rien ne vient d'une photo.
 
-Usage : python3 tools/peint.py     (demande Pillow, numpy et scipy ; écrit dans src/assets/peint)
+Usage : python3 tools/peint.py [pierre]     (tout, ou la seule image nommée ; demande Pillow, numpy et scipy ; écrit dans src/assets/peint)
 
   pierre     G clarté, R et B pente du relief : la lumière accroche les cassures sans grain
   bois, paille       clarté seule, moyenne neutre
@@ -10,46 +10,65 @@ Usage : python3 tools/peint.py     (demande Pillow, numpy et scipy ; écrit dans
   pin        une branche, comme le feuillage
   nuages     six nuages ; R clarté, V liseré, B hauteur, A découpe
 """
-import math, os, random
+import math, os, random, sys
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy.ndimage import gaussian_filter, uniform_filter
+from scipy.ndimage import gaussian_filter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(HERE, '..', 'src', 'assets')
-OUT = os.path.join(SRC, 'peint')
+OUT = os.path.join(HERE, '..', 'src', 'assets', 'peint')
 R = random.Random(5)
 
 
 # --- Pierre : une photo passée au pinceau (filtre de Kuwahara), dont on garde la pente.
-def brushed(im, r):
-    grey = im.mean(2)
-    best, out, s, h = np.full(grey.shape, 1e9), np.zeros_like(im), r + 1, r // 2
-    mean, square = uniform_filter(grey, s, mode='wrap'), uniform_filter(grey * grey, s, mode='wrap')
-    spread, colour = square - mean * mean, np.stack([uniform_filter(im[..., c], s, mode='wrap') for c in range(3)], 2)
-    for dy in (-h, h):
-        for dx in (-h, h):
-            v = np.roll(spread, (dy, dx), (0, 1))
-            less = v < best
-            best = np.where(less, v, best)
-            out[less] = np.roll(colour, (dy, dx), (0, 1))[less]
-    return out
+def cells(n, count, seed, stretch, warp):
+    """Pavage raccordable : pour chaque point, le numéro de sa facette et son écart au cœur, en fractions de l'image."""
+    r = np.random.default_rng(seed)
+    k = int(round(count ** 0.5))
+    heart = (np.stack(np.meshgrid(np.arange(k), np.arange(k)), -1).reshape(-1, 2) + r.uniform(0.05, 0.95, (k * k, 2))) / k
+    turn, long = r.uniform(0, math.pi, k * k), r.uniform(1, stretch, k * k)
+    y, x = np.mgrid[0:n, 0:n] / n
+    x, y = x + warp[0], y + warp[1]
+    best, own, ox, oy = np.full((n, n), 1e9), np.zeros((n, n), int), np.zeros((n, n)), np.zeros((n, n))
+    for c in range(k * k):
+        dx, dy = (x - heart[c, 0] + 0.5) % 1 - 0.5, (y - heart[c, 1] + 0.5) % 1 - 0.5
+        a, b = dx * math.cos(turn[c]) + dy * math.sin(turn[c]), dy * math.cos(turn[c]) - dx * math.sin(turn[c])
+        d = (a / long[c]) ** 2 + (b * long[c]) ** 2
+        m = d < best
+        best[m], own[m], ox[m], oy[m] = d[m], c, dx[m], dy[m]
+    return own, ox, oy, r
 
 
 def stone():
-    n = 512
-    im = np.asarray(Image.open(f'{SRC}/falaise.c.1024.webp').convert('RGB').resize((n, n), Image.LANCZOS)).astype(float) / 255
-    im = im / np.maximum(0.05, np.stack([gaussian_filter(im[..., c], n / 5, mode='wrap') for c in range(3)], 2))
-    im = brushed(brushed(im, 8), 4).mean(2)
-    im = (im - im.mean()) * 1.5 + im.mean()
-    soft = gaussian_filter(im, 1, mode='wrap')
-    im = im + np.clip(soft - np.roll(soft, (3, 3), (0, 1)), -0.2, 0.2) * 0.55  # arêtes éclairées, creux sombres
-    im = np.clip(im / im.mean() * 0.5, 0, 1)
-    g = np.asarray(Image.fromarray((im * 255).astype('uint8')).resize((1024, 1024), Image.BICUBIC)).astype(float) / 255
-    h = gaussian_filter(g, 2.2, mode='wrap')
-    du, dv = np.roll(h, -2, 1) - np.roll(h, 2, 1), np.roll(h, 2, 0) - np.roll(h, -2, 0)
-    pack = lambda d: np.clip(0.5 + d * 2.2, 0, 1)
-    Image.fromarray((np.stack([pack(du), g, pack(dv)], 2) * 255).astype('uint8')).save(f'{OUT}/pierre.webp', quality=84, method=6)
+    """Roche taillée : de grandes facettes, chacune fendue en éclats. Une marche tournée vers la lumière porte une arête claire, l'autre une fente."""
+    n, out = 1536, 1024
+    r = np.random.default_rng(11)
+    soft = lambda s: (lambda v: v / np.abs(v).max())(gaussian_filter(r.standard_normal((n, n)), s, mode='wrap'))
+    warp = [soft(45) * 0.01 + soft(9) * 0.0016 for _ in 'xy']
+    high, gx, gy = np.zeros((n, n)), np.zeros((n, n)), np.zeros((n, n))
+    for count, seed, tilt, step, stretch in ((16, 3, 0.62, 0.05, 1.42), (121, 5, 0.44, 0.012, 1.3)):
+        own, ox, oy, q = cells(n, count, seed, stretch, warp)
+        a, b, h = q.normal(0, tilt, count), q.normal(0, tilt * 1.25, count), q.uniform(-step, step, count)
+        high += h[own] + a[own] * ox + b[own] * oy
+        gx += a[own]
+        gy += b[own]
+    # Lumière d'en haut, un peu de gauche. `gy` descend avec l'image : une face qui monte vers le bas regarde le ciel.
+    light = (-0.36, -0.93)
+    v = 0.5 + 0.2 * np.tanh(-(gx * light[0] + gy * light[1]) * 1.1)
+    toward = lambda d: np.roll(high, (-round(light[1] * d), -round(light[0] * d)), (0, 1))
+    lip, crack = np.clip(high - toward(5), 0, 0.03) / 0.03, np.clip(toward(4) - high, 0, 0.03) / 0.03
+    # La main n'appuie pas partout : arêtes et fentes naissent, s'épaississent et se perdent.
+    press = lambda: np.clip(soft(26) * 2.2 + 0.35, 0, 1)
+    lip, crack = lip * press(), crack * (0.35 + 0.65 * press())
+    shade = sum(np.clip(toward(d) - high - d / n * 0.7, 0, 0.03) / 0.03 for d in (12, 21, 33)) / 3
+    v = v + gaussian_filter(lip, 0.9, mode='wrap') * 0.26 - gaussian_filter(crack, 0.9, mode='wrap') * 0.3 - gaussian_filter(shade, 4, mode='wrap') * 0.15
+    # Coups de brosse, couchés en travers, et quelques éclats plus clairs.
+    long = gaussian_filter(r.standard_normal((n, n)), (2, 22), mode='wrap')
+    v = v + long / long.std() * 0.016 + soft(40) * 0.05
+    small = lambda a: np.asarray(Image.fromarray(a.astype('f')).resize((out, out), Image.BOX))
+    pack = lambda d: np.clip(0.5 + d, 0, 1)
+    v, sx, sy = small(np.clip(v / v.mean() * 0.5, 0, 1)), small(gaussian_filter(gx, 3, mode='wrap')), small(gaussian_filter(gy, 3, mode='wrap'))
+    Image.fromarray((np.stack([pack(sx * 0.17), v, pack(-sy * 0.17)], 2) * 255).astype('uint8')).save(f'{OUT}/pierre.webp', quality=86, method=6)
 
 
 # --- Bois et paille : des coups de pinceau, raccordés d'un bord à l'autre.
@@ -394,10 +413,6 @@ def clouds():
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
-    stone()
-    sheet('bois', bark)
-    sheet('paille', straw)
-    foliage()
-    herbs()
-    pine()
-    clouds()
+    works = {'pierre': stone, 'bois': lambda: sheet('bois', bark), 'paille': lambda: sheet('paille', straw), 'feuillage': foliage, 'herbes': herbs, 'pin': pine, 'nuages': clouds}
+    for name in sys.argv[1:] or works:
+        works[name]()

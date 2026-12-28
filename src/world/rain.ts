@@ -23,7 +23,7 @@ export class Rain {
 
   constructor(q: Quality) {
     this.max = q.rain;
-    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, forceSinglePass: true, side: THREE.DoubleSide, fog: false });
     const id: N = float(instanceIndex);
     const seed: N = vec3(hash(id), hash(id.add(7919)), hash(id.add(15887)));
     const rel: N = fract(seed.add(this.gone.mul(seed.x.mul(0.2).add(0.9)).sub(this.eye).div(BOX))).sub(0.5).mul(BOX).toVar();

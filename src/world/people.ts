@@ -6,6 +6,7 @@ import type { Guest } from '../survival/village';
 import { HairMaterial, SkinMaterial, strandShift } from './flesh';
 import { gain } from './materials';
 import { HOLDING, SIGNS, armsAt } from './signs';
+import { paintedCloth, paintedEye, paintedHair, paintedSkin, redraw, type Paints } from './portrait';
 import { Route, wrap, type Blocked, type Walker } from './steer';
 import { Stride } from './stride';
 import { Strand, type Limb, type Vec } from './sway';
@@ -37,15 +38,25 @@ const LOOKS: Record<Soul, Look> = {
   charpentier: { skin: [0.45, 0.225, 0.15], hair: [0.15, 0.062, 0.028], iris: [0.05, 0.085, 0.1], dyes: [SAIL, SAIL, [0.06, 0.075, 0.09], CORD], age: 0.55 },
 };
 
+/** Les mêmes, à la palette du peintre (style Dessin). */
+const PAINTS: Record<Soul, Paints> = {
+  ancienne: { skin: '#d6a184', dusk: '#8d4d42', blush: '#d47a5e', lips: '#b65f55', hair: '#d9d3dc', deep: '#8f88a6', gloss: '#ffffff', brow: [0.0022, 0.1], iris: '#7a5a34', dyes: ['#d9bd8c', '#d9bd8c', '#8a4a5e', '#5b3a2c'], trim: ['#e8c25a', '#8a3f4c'] },
+  pecheur: { skin: '#e0a886', dusk: '#97503f', blush: '#dd7f5c', lips: '#bd6a58', hair: '#4d2f2a', deep: '#2a1820', gloss: '#a5674a', brow: [0.0042, 0.35], beard: true, iris: '#8a5423', dyes: ['#e0c48e', '#e0c48e', '#e0c48e', '#5b3a2c'], trim: ['#2f8f96', '#f3e3b8'] },
+  vanniere: { skin: '#ebb698', dusk: '#a05746', blush: '#e88768', lips: '#cf6660', hair: '#5a3129', deep: '#311a22', gloss: '#b87350', brow: [0.0026, 0.1], iris: '#a8691f', dyes: ['#e6cd98', '#d8694a', '#e6cd98', '#5b3a2c'], trim: ['#d8694a', '#fbe9bd'] },
+  passeur: { skin: '#b98062', dusk: '#6f3730', blush: '#bd6547', lips: '#98503f', hair: '#33222a', deep: '#1c121c', gloss: '#7d5560', brow: [0.0038, 0.1], beard: true, iris: '#6b4220', dyes: ['#b8503a', '#b8503a', '#d9bd8c', '#4d3228'], trim: ['#f0c869', '#5a2834'] },
+  semeuse: { skin: '#ac7458', dusk: '#65312c', blush: '#b65c44', lips: '#a14e48', hair: '#3a2430', deep: '#1f1420', gloss: '#8a5a5e', brow: [0.003, 0], iris: '#74461d', dyes: ['#dcc58f', '#5d9a55', '#d9bd8c', '#4d3228'], trim: ['#5d9a55', '#f6e6b4'] },
+  charpentier: { skin: '#f3c8b0', dusk: '#b06a5a', blush: '#ee8f72', lips: '#d07468', hair: '#d2632c', deep: '#8a3420', gloss: '#ffb060', brow: [0.0044, 0.5], beard: true, iris: '#3f8fb4', dyes: ['#efe4c8', '#efe4c8', '#3f6a94', '#5b3a2c'], trim: ['#e9dcb4', '#28476c'] },
+};
+
 /** Place d'un point dans les masques du fichier : voir `pack()` dans l'outil. */
 const mask = (): N => attribute('_mask', 'vec4');
 
 /** Images partagées par tous : la peau d'un homme et d'une femme (`tools/peau.py`), son grain de près, et une nappe de cheveux (`tools/meches.py`). */
 interface Flesh { homme: { c: THREE.Texture; d: THREE.Texture }; femme: { c: THREE.Texture; d: THREE.Texture }; grain: THREE.Texture; strands: THREE.Texture }
 let flesh: Promise<Flesh> | null = null;
-function loadFlesh(size: number): Promise<Flesh> {
+function loadFlesh(size: number, drawn: boolean): Promise<Flesh> {
   return (flesh ??= (async () => {
-    const waiting: Promise<void>[] = [], pic = (name: string, side = size) => picture(`gens/${name}`, side, waiting);
+    const waiting: Promise<void>[] = [], pic = (name: string, side = size) => picture(drawn && name !== 'meches' ? 'vide' : `gens/${name}`, side, waiting);
     const got = { homme: { c: pic('homme.c'), d: pic('homme.d') }, femme: { c: pic('femme.c'), d: pic('femme.d') }, grain: pic('grain.d', 512), strands: pic('meches', 512) };
     got.strands.wrapT = THREE.ClampToEdgeWrapping;
     await Promise.all(waiting);
@@ -193,11 +204,21 @@ export class Person<S extends Soul = Soul> {
   constructor(readonly who: S, scene: THREE.Object3D, tex: Textures, pics: Flesh, private readonly seed: number, private readonly range: number, tool: Simplifier) {
     const look = LOOKS[who], mats: Record<string, () => THREE.Material> = { peau: () => skinOf(tex, look, pics), cheveux: () => hairOf(tex, look, pics), oeil: () => eyeOf(tex, look), tissu: () => clothOf(tex, look) };
     this.time = seed * 7;
+    if (tex.paint) {
+      const p = PAINTS[who];
+      Object.assign(mats, { cheveux: () => paintedHair(p, pics.strands), oeil: () => paintedEye(p), tissu: () => paintedCloth(tex, p) });
+    }
+    scene.updateMatrixWorld(true);
     scene.traverse((o) => {
       if ((o as THREE.Bone).isBone) this.bones[o.name] = o as THREE.Bone;
       const mesh = o as THREE.SkinnedMesh;
       if (!mesh.isSkinnedMesh) return;
-      mesh.material = mats[mesh.name]();
+      if (!tex.paint) mesh.material = mats[mesh.name]();
+      else {
+        const { bones, boneInverses } = mesh.skeleton, spot = (name: string) => new THREE.Vector3().setFromMatrixPosition(bones.find((b) => b.name === name)!.matrixWorld);
+        const marks = redraw(mesh, bones[0].matrixWorld.clone().multiply(boneInverses[0]), { left: spot('eyeL'), right: spot('eyeR'), neck: spot('head'), woman: !!look.woman, age: look.age });
+        mesh.material = mesh.name === 'peau' ? paintedSkin(tex, PAINTS[who], marks, !!look.woman, look.age) : mats[mesh.name]();
+      }
       mesh.receiveShadow = true;
       if (FEWER[mesh.name]) this.levels.push({ mesh, fine: mesh.geometry, low: coarse(mesh.geometry, tool, FEWER[mesh.name]) });
       mesh.castShadow = mesh.name !== 'oeil';
@@ -460,7 +481,7 @@ const LID = 0.5;
 export async function loadPeople<S extends Soul>(who: readonly S[], tex: Textures, range: number): Promise<Person<S>[]> {
   const [{ GLTFLoader }, { MeshoptDecoder }, { MeshoptSimplifier: tool }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js'), import('meshoptimizer/simplifier')]);
   await tool.ready;
-  const pics = await loadFlesh(tex.rich ? 1024 : 512);
+  const pics = await loadFlesh(tex.rich && !tex.paint ? 1024 : 512, !!tex.paint);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const got = await Promise.all(who.map(async (name, i) => {
     try {

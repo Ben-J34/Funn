@@ -21,6 +21,7 @@ import { WRECK, WRECKED, deckAt } from './wreck';
 import { scanMaterial, type Model, type Models } from './models';
 import type { Photo, Textures } from './textures';
 import type { N } from './tsl';
+import { Herd } from './herd';
 import { BRICK, CAST, FILL, MOULD, POT, workLooks, type Work } from './pottery';
 
 export interface Pickup {
@@ -368,7 +369,7 @@ function kindred(m: THREE.MeshStandardNodeMaterial): void {
 }
 
 /** Là où vont les objets ramassés : à hauteur de ceinture. */
-const POCKET = new THREE.Vector3();
+const POCKET = new THREE.Vector3(), LENS = new THREE.Matrix4();
 
 export class Items {
   readonly group = new THREE.Group();
@@ -377,6 +378,12 @@ export class Items {
   /** Matières nées du feu et de la houe. */
   readonly works: Record<Work, THREE.MeshStandardNodeMaterial>;
   private readonly rocks: MeshBVH;
+  /** Ce que l'île sème en nombre : une forme, un seul ordre de dessin. */
+  /** D'où l'on regarde : ce qui est hors champ n'est pas dessiné. */
+  camera: THREE.Camera | null = null;
+  private readonly frustum = new THREE.Frustum();
+  private readonly ball = new THREE.Sphere(undefined, 1);
+  private readonly herds: { herd: Herd; geometry: THREE.BufferGeometry; material: THREE.Material }[];
   private readonly fetched: { object: THREE.Object3D; from: THREE.Vector3; t: number }[] = [];
 
   /** Ce que l'île fait naître à la place d'une matière semée, selon son rang ; la même tant que rien ne s'éveille. */
@@ -391,6 +398,8 @@ export class Items {
     this.works = workLooks(tex);
     for (const { mat } of Object.values(this.looks)) kindred(mat as THREE.MeshStandardNodeMaterial);
     kindred(this.works.pousse);
+    this.herds = Object.values(this.looks).map(({ geo, mat }) => ({ herd: new Herd(geo, mat), geometry: geo, material: mat }));
+    this.group.add(...this.herds.flatMap((h) => h.herd.meshes));
     this.rocks = new MeshBVH(rockCollider.geometry.clone());
     if (WRECKED) {
       this.scatter();
@@ -966,6 +975,15 @@ export class Items {
     return p.matter;
   }
 
+  /** Une matière brute se dessine avec ses semblables ; ce qui est assemblé, teinté ou trop nombreux, tout seul. */
+  private muster(p: Pickup): void {
+    const [mesh, more] = p.object.children as THREE.Mesh[], kin = this.herds.find((h) => h.geometry === mesh?.geometry && h.material === mesh.material);
+    if (!kin || more || mesh.userData.kin) return;
+    p.object.updateMatrixWorld();
+    this.ball.center.copy(p.object.position);
+    mesh.visible = !kin.herd.put(mesh.matrixWorld, !this.camera || this.frustum.intersectsSphere(this.ball), !p.dim);
+  }
+
   /** Un nouvel âge : ce qui est loin du joueur a changé quand il y revient ; le reste changera en repoussant. */
   turnOver(eye: THREE.Vector3, away: number): void {
     this.pickups.forEach((p, i) => {
@@ -994,6 +1012,8 @@ export class Items {
       this.group.remove(f.object);
       this.fetched.splice(i, 1);
     }
+    for (const { herd } of this.herds) herd.clear();
+    if (this.camera) this.frustum.setFromProjectionMatrix(LENS.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse), this.camera.coordinateSystem);
     for (const [i, p] of this.pickups.entries()) {
       if (p.away > 0) {
         p.away -= dt * this.haste * this.vigour;
@@ -1029,6 +1049,8 @@ export class Items {
         if (t >= 1.6) p.fall = null;
       }
       p.object.scale.setScalar(p.grow * (p === target ? 1.06 + 0.04 * Math.sin(now * 5) : 1));
+      this.muster(p);
     }
+    for (const { herd } of this.herds) herd.settle();
   }
 }

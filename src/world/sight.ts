@@ -10,8 +10,8 @@ const STEP = 2, SPREAD = 3;
 
 export interface Eye { x: number; y: number; z: number }
 
-/** Vrai si un cylindre de rayon `radius` dont le sommet est à `top` est entièrement derrière le relief. */
-export function hiddenByRelief(at: (x: number, z: number) => number, eye: Eye, x: number, z: number, top: number, radius: number): boolean {
+/** `limit` : au-delà, plus aucun relief à craindre. Vrai si un cylindre de rayon `radius` dont le sommet est à `top` est entièrement derrière le relief. */
+export function hiddenByRelief(at: (x: number, z: number) => number, eye: Eye, x: number, z: number, top: number, radius: number, limit = Infinity): boolean {
   const dx = x - eye.x, dz = z - eye.z, d = Math.hypot(dx, dz), near = d - radius;
   if (near < 10) return false;
   // Point du cylindre vu le plus haut : son bord proche s'il nous dépasse, son bord lointain sinon.
@@ -20,7 +20,7 @@ export function hiddenByRelief(at: (x: number, z: number) => number, eye: Eye, x
   for (let i = -rays; i <= rays; i++) {
     const side = rays ? (i / rays) * radius : 0, ux = (dx + ax * side) / d, uz = (dz + az * side) / d;
     let blocked = false;
-    for (let s = STEP; s < near && !blocked; s += STEP) blocked = at(eye.x + ux * s, eye.z + uz * s) - MARGIN > eye.y + slope * s;
+    for (let s = STEP; s < Math.min(near, limit) && !blocked; s += STEP) blocked = at(eye.x + ux * s, eye.z + uz * s) - MARGIN > eye.y + slope * s;
     if (!blocked) return false;
   }
   return true;

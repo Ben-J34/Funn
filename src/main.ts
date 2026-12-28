@@ -25,12 +25,13 @@ import { FOLK } from './survival/meeting';
 import { CLEARED, createTraces, hearthSolids } from './world/traces';
 import { Rain } from './world/rain';
 import { drawAll } from './world/drawn';
+import { createSpires } from './world/spires';
 import { HairMaterial, SkinMaterial } from './world/flesh';
 import { SkyCycle, createSky, daylight, fogDensity, sunColor, sunDir } from './world/sky';
 import { Casting, followSun, frameSun } from './world/sunshade';
 import { finishAll } from './world/surface';
 import { setDrift } from './ui/drift';
-import { heightAt, shoreZ } from './world/terrain';
+import { WORLD_SIZE, heightAt, shoreZ } from './world/terrain';
 import { shareWind } from './world/gusts';
 import { rockMaterial, soaked, terrainMaterial, woodMaterial } from './world/materials';
 import { wind } from './world/wind';
@@ -120,6 +121,7 @@ async function boot(): Promise<void> {
   const models = await scans, rocks = await createRocks(q, rockMaterial(tex), models.rochers), strand = createStrand(q, models);
   const wreck = first ? createWreck(woodMaterial(tex, 0x2c2622, 0.6)) : null;
   scene.add(strand.group, ...(debris && wreck ? [debris, wreck.group] : []));
+  if (q.drawn) scene.add(createSpires(tex, isle));
   await step('Le sol se dessine', 0.45);
   const ground = new Ground(await forge.ground, segments);
   const soil = groundMesh(ground);
@@ -137,10 +139,12 @@ async function boot(): Promise<void> {
   harden(rocks.collider, dead.solid);
   for (const { mesh, radius } of dead.pieces) zones.addStaged(mesh, [mesh.geometry], radius, Infinity, q.herbRange);
   const items = new Items(tex, models, rocks.collider, trunks), traces = first ? null : createTraces(items, tex);
+  items.camera = camera;
   if (traces) scene.add(traces.group);
 
   await step('La houle se lève', 0.7);
   const ocean = new Ocean(q, view.backend === 'WebGPU', tex, sky.skyColor);
+  ocean.relief = (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < WORLD_SIZE / 2 ? ground.at(x, z) : -20);
   scene.add(ocean.mesh);
 
   const place = savedPlace() ?? { x: 0, z: shoreZ(0) - 9 };
@@ -155,7 +159,7 @@ async function boot(): Promise<void> {
   scene.add(items.group, effects.group);
   const raft = new Raft(items, ocean.surface);
   // La caméra porte l'objet tenu : elle doit appartenir à la scène.
-  const animals = new Animals(items, forest, q.smallShadows ? 16 : 9);
+  const animals = new Animals(items, forest, q.smallShadows ? 16 : 9, q.lifeRange);
   const swarms = new Swarms(q, tex);
   // Le foyer des autres a, lui aussi, son sol battu.
   const beaten = first ? [] : [{ ...HEARTH, radius: 3.4 }];
@@ -251,7 +255,7 @@ async function boot(): Promise<void> {
     followSun(sun, sunDir.value, eye, camera.getWorldDirection(gaze));
     casting.update(sun, sunDir.value, camera);
     if (q.shadowEvery > 1 && frame++ % q.shadowEvery === 0) sun.shadow.needsUpdate = true;
-    zones.update(eye, 1, casting);
+    zones.update(eye, 1, casting, camera);
     game.update(dt, clock.getElapsed());
     forest.update(eye, camera, dt, casting);
     turnYear(climate.days, climate.soaked);

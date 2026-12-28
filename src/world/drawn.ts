@@ -74,9 +74,10 @@ const tanned = (c: N): N => {
 
 /**
  * Comment une matière prend la lumière dessinée (`userData.drawn`) : `peint`, ses couleurs sont déjà celles du dessin ; `feuille`, pareil, et la lumière
- * tourne loin autour d'elle ; `peau`, un hâle plus clair et moins orangé ; sans rien, elle est réaliste et `vivid()` la traduit.
+ * tourne loin autour d'elle ; `peau`, un hâle plus clair et moins orangé ; `chair`, un
+ * personnage peint : ombre d'un seul trait, chaude, et un liseré de lumière ; sans rien, elle est réaliste et `vivid()` la traduit.
  */
-export type Manner = 'peint' | 'feuille' | 'peau' | undefined;
+export type Manner = 'peint' | 'feuille' | 'peau' | 'chair' | undefined;
 export const manner = <M extends THREE.Material>(m: M, how: Manner): M => {
   m.userData.drawn = how;
   return m;
@@ -100,8 +101,12 @@ class DrawnLight extends Base {
 
   direct({ lightDirection, lightColor, reflectedLight }: Direct): void {
     const facing: N = (normalView as N).dot(lightDirection).toVar();
-    const lit: N = this.how === 'feuille' ? ramp(facing, -0.5, 0.22, 0.55, 0.1) : ramp(facing, -0.12, 0.2, 0.5);
+    const lit: N = this.how === 'feuille' ? ramp(facing, -0.5, 0.22, 0.55, 0.1) : this.how === 'chair' ? smoothstep(-0.02, 0.2, facing) : ramp(facing, -0.12, 0.2, 0.5);
     reflectedLight.directDiffuse.addAssign(lit.mul(lightColor).mul(matte(this.tone)));
+    if (this.how === 'chair') {
+      const rim: N = smoothstep(0.55, 0.8, float(1).sub((normalView as N).dot(positionViewDirection).abs())).mul(smoothstep(0, 0.4, facing));
+      reflectedLight.directDiffuse.addAssign(rim.mul(lightColor).mul(matte(this.tone)).mul(0.28));
+    }
     if (this.how) return;
     // Ce qui est lisse ou en métal porte une touche de lumière franche ; le reste, rien.
     const half: N = (lightDirection as N).add(positionViewDirection).normalize(), smooth: N = float(1).sub(roughness).toVar();
@@ -112,7 +117,7 @@ class DrawnLight extends Base {
   indirect({ context: { ambientOcclusion, reflectedLight } }: Around): void {
     // Le sol renvoie toujours un peu de sa chaleur : une ombre toute au ciel vire au gris.
     const up: N = (normalWorld as N).y.mul(0.34).add(0.42);
-    reflectedLight.indirectDiffuse.addAssign(mix(PAINT.earth, PAINT.sky, up).mul(fill).mul(mix(float(1), ambientOcclusion, 0.55)).mul(matte(this.tone)));
+    reflectedLight.indirectDiffuse.addAssign(mix(PAINT.earth, PAINT.sky, up).mul(fill).mul(mix(float(1), ambientOcclusion, 0.55)).mul(matte(this.how === 'chair' ? this.tone.mul(vec3(1.18, 0.98, 0.96)) : this.tone)));
   }
 }
 

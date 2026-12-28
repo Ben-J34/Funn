@@ -10,7 +10,7 @@ import type { Place } from './save';
 /** De quoi manger pendant la traversée, en portions pleines. */
 export const RATIONS = 5;
 /** Ouverture du passage : au-delà, le courant ramène. */
-const GAP = 0.8;
+export const GAP = 0.8;
 
 export type Obstacle = 'cap' | 'elan' | 'charge' | 'courant' | 'vivres' | 'temps';
 

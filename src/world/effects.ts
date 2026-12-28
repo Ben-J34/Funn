@@ -97,7 +97,7 @@ export class Effects {
     const heat: N = smoothstep(0.05, 0.85, body).mul(float(1.1).sub(p.y.mul(0.7))).toVar();
     const tint: N = mix(mix(vec3(0.55, 0.045, 0.004), vec3(1.5, 0.36, 0.035), smoothstep(0.05, 0.4, heat)), vec3(2.3, 1.15, 0.3), smoothstep(0.4, 0.95, heat));
     // Fondu ordinaire, pas additif : en plein jour, la lumière s'ajoutait au sable et tout virait au blanc.
-    this.flameMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    this.flameMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, forceSinglePass: true, side: THREE.DoubleSide, fog: false });
     // La flamme se couche sous la rafale, de plus en plus vers la pointe.
     const blow: N = gustAt((modelWorldMatrix as N).mul(vec4(0, 0, 0, 1)).xyz).mul(windForce).mul(p.y.mul(p.y)).mul(0.24);
     this.flameMaterial.positionNode = (positionLocal as N).add((modelWorldMatrixInverse as N).mul(vec4(windDir.x.mul(blow), blow.mul(-0.25), windDir.y.mul(blow), 0)).xyz);
