@@ -8,6 +8,7 @@ import { bake, filled, smoke } from './craft/kiln';
 import { FLOATS_NEEDED, fitsRaft, isFloat, isRaftPart, raftSpot } from './craft/raft';
 import { advice, kindOf, placeFor, slotOf, type ShelterState } from './craft/shelter';
 import { familyOf, isTool } from './craft/sort';
+import { DULLEST, dulled, edged, honed, keenness, lasts, THINNEST, wearOf } from './craft/wear';
 import type { Ground, Sound } from './audio/sound';
 import { REFUSALS, eatenOnTheWay, epilogue, obstacle, passage, rations, tooHeavy, weigh } from './survival/voyage';
 import { SAVE_KEY, STATE_KEY, crossTo, leaveWith, load, read, write, type Save } from './survival/save';
@@ -376,7 +377,10 @@ export class Game {
     const from = into ? this.bag : stash, all = Array<Matter>(Math.max(0, Math.min(n, from.count(matter.key)))).fill(matter);
     if (into && this.chest?.matter.plan === 'grenier' && !stores(matter)) return this.toast('Le grenier garde ce qui se mange et ce qui se sème. Le reste y prendrait l’odeur.');
     if (!all.length || !from.take(all)) return;
-    if (into) stash.add(matter, all.length);
+    if (into) {
+      stash.add(matter, all.length);
+      if (this.chest?.matter.plan === 'atelier' && wearOf(matter).dull && this.world.settlers?.rules.has('charpentier')) this.toast('Il passera le pouce dessus dès que tu auras le dos tourné.');
+    }
     else this.receive(matter, all.length);
     this.saveState();
   }
@@ -1100,6 +1104,55 @@ export class Game {
     this.saveState();
   }
 
+  /** Coups déjà donnés depuis le dernier cran d'usure, en part de ce que le fil tient. */
+  private strain = new Map<string, number>();
+
+  /** Un outil change d'état sans quitter la main ni sa place à la ceinture. */
+  private refit(old: Matter, next: Matter): void {
+    if (!this.bag.count(old.key)) return;
+    this.strain.delete(old.key);
+    this.belt.rename(old.key, next.key);
+    if (this.held?.key === old.key) this.held = next;
+    this.bag.swap(old, next);
+    if (this.bag.count(old.key)) this.belt.offer(old.key);
+  }
+
+  /** Chaque coup use un peu le fil de ce qu'on tient ; rend l'outil tel qu'il est après. */
+  private blunt(m: Matter, share = 1): Matter {
+    if (!edged(m) || wearOf(m).dull >= DULLEST) return m;
+    const done = (this.strain.get(m.key) ?? 0) + share / lasts(m);
+    if (done < 1) {
+      this.strain.set(m.key, done);
+      return m;
+    }
+    const next = dulled(m);
+    this.refit(m, next);
+    this.toast(['Le coup glisse un peu : le fil s’arrondit.', 'Le fil est rond. Contre une roche, il se redresserait.', 'Cela ne coupe plus, cela cogne. Il lui faudrait une roche, ou un établi.'][wearOf(next).dull - 1]);
+    this.saveState();
+    return next;
+  }
+
+  /** Ce qui, devant soi, rendrait son fil à une lame : un établi, sinon la roche. */
+  private whetstone(): 'etabli' | 'roche' | null {
+    if (this.camp.chestNear(this.eye, 2.3, this.forward)?.matter.plan === 'atelier') return 'etabli';
+    return [0.9, 1.3, 1.7].some((d) => {
+      const [x, z] = this.ahead(d);
+      return this.items.groundAt(x, z, 3) > heightAt(x, z) + 0.3;
+    }) ? 'roche' : null;
+  }
+
+  private hone(m: Matter, gentle: boolean): void {
+    const next = honed(m, gentle), { dull, thin } = wearOf(next), [x, z] = this.ahead(0.9);
+    this.refit(m, next);
+    this.sound.play('affuter');
+    this.effects.particles.burst('etincelle', new THREE.Vector3(x, this.eye.y - 0.45, z), 5);
+    this.toast(dull ? 'Le fil revient. Encore une passe.'
+      : gentle ? 'Le fil accroche l’ongle, et la lame n’y a rien perdu.'
+      : thin >= THINNEST ? 'Le fil est revenu, sur une lame bien mince. Elle en réclamera souvent.' : 'Le fil accroche l’ongle. La roche a mangé un peu de lame.');
+    this.discover('fil');
+    this.saveState();
+  }
+
   /** Met au sac et l'annonce d'un mot. */
   private gain(m: Matter): void {
     this.sound.play('prendre');
@@ -1229,7 +1282,7 @@ export class Game {
     };
     if (this.player.aboard) return this.held?.plan === 'rame' ? null : best((m) => (m.plan === 'rame' ? 1 : 0));
     if (this.world.arrivals.mark(this.eye, this.forward)) return best((m) => (m.plan === 'pelle' ? 1 : 0)) ?? this.barehanded();
-    const bite = (m: Matter) => Math.max(usesOf(m).trancher, usesOf(m).frapper * 0.6);
+    const bite = (m: Matter) => Math.max(usesOf(m).trancher, usesOf(m).frapper * 0.6) * keenness(m);
     if (this.animals.within(this.eye, this.forward, 2.6)) return best((m) => bite(m) * (m.plan === 'lance' ? 2 : 1));
     if (this.world.forest.at(this.eye, this.forward) >= 0) return best((m) => bite(m) * (EDGE[m.plan ?? ''] ?? 1));
     const four = this.camp.near('four', this.eye, 2.5, this.forward), rack = this.camp.near('fumoir', this.eye, 2.5, this.forward), plot = this.camp.near('parcelle', this.eye, 2.2, this.forward);
@@ -1400,9 +1453,12 @@ export class Game {
     if (m.plan === 'pelle' && ashore) return this.digGesture();
 
     // Ce qui doit être bâti n'est pas une arme : un crabe de passage ne doit pas voler le geste.
-    const bite = familyOf(m) === 'camp' ? 0 : Math.max(uses.trancher, uses.frapper * 0.6);
+    const bite = familyOf(m) === 'camp' ? 0 : Math.max(uses.trancher, uses.frapper * 0.6), keen = keenness(m);
     const prey = this.animals.within(this.eye, this.forward, m.plan === 'lance' ? 2.8 : 1.9);
-    if (prey && bite > ABLE) return { label: `Frapper le ${prey.kind.name}`, motion: m.plan === 'lance' || m.plan === 'couteau' ? 'piquer' : 'frapper', run: () => this.wound(prey, bite * 1.3) };
+    if (prey && bite > ABLE) return { label: `Frapper le ${prey.kind.name}`, motion: m.plan === 'lance' || m.plan === 'couteau' ? 'piquer' : 'frapper', run: () => {
+      this.wound(prey, bite * keen * 1.3);
+      this.blunt(m, 0.5);
+    } };
 
     const kiln = ashore ? this.kilnGesture(m) : null;
     if (kiln) return kiln;
@@ -1415,7 +1471,9 @@ export class Game {
       }
     }
     const tree = this.world.forest.at(this.eye, this.forward);
-    if (tree >= 0 && bite > ABLE) return { label: 'Entailler l’arbre', motion: 'frapper', run: () => this.chop(tree, bite * (EDGE[m.plan ?? ''] ?? 1)) };
+    if (tree >= 0 && bite > ABLE) return { label: 'Entailler l’arbre', motion: 'frapper', run: () => this.chop(tree, bite * keen * (EDGE[m.plan ?? ''] ?? 1)) && this.blunt(m) };
+    const stone = ashore && wearOf(m).dull ? this.whetstone() : null;
+    if (stone) return { label: `Affûter : ${m.name}`, motion: 'affuter', run: () => this.hone(m, stone === 'etabli') };
 
     if (ashore) {
       const field = this.fieldGesture(m);
@@ -1431,7 +1489,7 @@ export class Game {
     if (m.plan ? portionsOf(m) > 0 : uses.nourrir > ABLE && uses.nourrir >= uses.bruler) return { label: 'Manger', motion: 'manger', run: () => this.eat(m, portionsOf(m)) };
     if (ashore && (m.plan === 'torche' || (m.plan === 'fanal' && this.oil > 0))) return { label: 'Allumer un feu', motion: 'poser', run: () => this.light(this.bag.list().map((s) => s.matter).find((k) => !k.plan && usesOf(k).bruler > 0.35) ?? null, true) };
     if (ashore && uses.bruler > 0.35 && !m.plan) return { label: 'Allumer un feu', motion: 'poser', run: () => this.light(m, false) };
-    if (m.plan === 'lance') return { label: 'Lancer', motion: 'darder', run: () => this.hurl(m, 1.1, 14) };
+    if (m.plan === 'lance') return { label: 'Lancer', motion: 'darder', run: () => this.hurl(this.blunt(m), 1.1 * keen, 14) };
     if (m.props.durete >= 0.65 && !m.plan) return { label: 'Lancer', motion: 'lancer', run: () => this.hurl(m, 0.5, 11) };
     return null;
   }
@@ -1763,11 +1821,15 @@ export class Game {
     return this.bag.take([m]);
   }
 
-  private chop(tree: number, bite: number): void {
+  /** Faux si l'arbre n'a plus rien à donner. */
+  private chop(tree: number, bite: number): boolean {
     const t = this.world.forest.trunks[tree], gift = TREE_GIFT[t.species];
     const w = this.work.get(tree) ?? { done: 0, left: gift.wood };
     this.work.set(tree, w);
-    if (w.left === 0) return this.toast('Cet arbre n’a plus rien à céder.');
+    if (w.left === 0) {
+      this.toast('Cet arbre n’a plus rien à céder.');
+      return false;
+    }
     this.sound.play('entailler');
     this.world.forest.shake(tree);
     const cut = new THREE.Vector3(t.x, this.eye.y - 0.35, t.z), toward = this.eye.clone().sub(cut).setY(0).normalize();
@@ -1778,6 +1840,7 @@ export class Game {
     const many = Math.min(w.left, w.done < 1 ? 0 : w.done < 2 ? 1 : 2);
     if (many) w.done = 0;
     for (let i = 0; i < many; i++) this.fall(t, w, cut, i);
+    return true;
   }
 
   private fall(t: Trunk, w: { left: number }, cut: THREE.Vector3, i: number): void {
@@ -1864,7 +1927,7 @@ export class Game {
     const { warmth, food } = this.vitals, { home, parts } = this.raft;
     return {
       isle: isle.id, ...(!this.started && this.from && { from: this.from }),
-      warmth, food, belt: this.belt.slots, held: this.held?.key ?? null, oil: Math.round(this.oil), days: this.climate.days, looted: [...this.looted], ...(this.beasts.pages.size && { beasts: this.beasts.toJSON() }), known: [...this.known],
+      warmth, food, belt: this.belt.slots, held: this.held?.key ?? null, ...(this.strain.size && { strain: Object.fromEntries([...this.strain].map(([k, n]) => [k, +n.toFixed(3)])) }), oil: Math.round(this.oil), days: this.climate.days, looted: [...this.looted], ...(this.beasts.pages.size && { beasts: this.beasts.toJSON() }), known: [...this.known],
       raft: { x: home.x, z: home.y, parts },
       lands: {
         ...this.lands,
@@ -1885,6 +1948,7 @@ export class Game {
     this.vitals.food = s.food;
     this.belt.restore(s.belt);
     this.recall = s.held ?? null;
+    this.strain = new Map(Object.entries(s.strain ?? {}));
     this.climate.days = s.days;
     this.from = s.from;
     this.oil = s.oil ?? LAMP_SECONDS;

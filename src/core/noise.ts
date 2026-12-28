@@ -49,11 +49,11 @@ export function fbm(x: number, y: number, z = 0, octaves = 5, period = 0): numbe
   return sum;
 }
 
-/** Crêtes vives, pour la roche. Dans [0, 1]. */
-export function ridged(x: number, y: number, z = 0, octaves = 5, period = 0): number {
+/** Crêtes vives, pour la roche. Dans [0, 1]. `blunt` émousse leur fil : à 0, chaque croisement de crêtes fait une pointe. */
+export function ridged(x: number, y: number, z = 0, octaves = 5, period = 0, blunt = 0): number {
   let sum = 0, amp = 0.5, f = 1, total = 0;
   for (let i = 0; i < octaves; i++) {
-    const n = 1 - Math.abs(noise(x * f, y * f, z * f + i * 31.7, period * f));
+    const a = noise(x * f, y * f, z * f + i * 31.7, period * f), n = 1 - (blunt ? Math.sqrt(a * a + blunt * blunt) : Math.abs(a));
     sum += amp * n * n;
     total += amp;
     amp *= 0.5;

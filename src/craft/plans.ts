@@ -91,7 +91,7 @@ export type PlanId =
   | 'pot' | 'eau' | 'moule' | 'fonte' | 'parcelle';
 
 /** Découvertes qui ne sont pas des objets, mais des gestes. */
-export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte' | 'voisin' | 'village' | 'eveil' | 'age' | 'variete' | 'sauvage' | 'echouage' | 'maree' | 'banc' | 'etoiles';
+export type DiscoveryId = PlanId | 'fil' | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte' | 'voisin' | 'village' | 'eveil' | 'age' | 'variete' | 'sauvage' | 'echouage' | 'maree' | 'banc' | 'etoiles';
 
 export interface Plan {
   id: PlanId;
@@ -229,6 +229,7 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'eclat', name: 'Éclat', after: [], hint: 'Que se passe-t-il quand deux choses dures se rencontrent ?', note: 'Du dur contre du dur : une arête coupante.' },
       { id: 'couteau', name: 'Couteau', after: ['eclat'], hint: 'L’éclat entaille aussi la main. Il lui faudrait une prise souple.', note: 'Un éclat gainé d’un lien. Il dépouille le gibier.' },
       { id: 'hache', name: 'Hache', after: ['eclat'], hint: 'Au bout d’un bras de levier bien lié, l’éclat mordrait le bois.', note: 'Une lame au bout d’une perche. Les arbres cèdent vite.' },
+      { id: 'fil', name: 'Le fil', after: ['hache'], hint: 'À force de mordre, l’arête s’arrondit. Ce qui l’a faite saurait la refaire.', aid: 'Un tranchant émoussé en main, face à un rocher : quelques passes, et le fil revient. Un établi le fait aussi, sans rien manger de la lame.', note: 'La roche rend le fil, mais amincit la lame. Le grain d’un établi est plus doux, et le métal tient bien plus longtemps que la pierre.' },
       { id: 'masse', name: 'Masse', after: ['corde'], hint: 'Lourd au bout d’un manche, solidement attaché.', note: 'Du lourd au bout d’une perche. Elle assomme et brise.' },
       { id: 'panier', name: 'Panier', after: ['corde'], hint: 'Deux mains ne suffisent pas. Des brins croisés sur un arceau en feraient une troisième.', note: 'Une perche courbée, trois liens. Dans le sac, il offre deux places de plus à la ceinture, et l’on ramasse d’un geste tout ce qui se ressemble alentour.' },
     ],

@@ -25,7 +25,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, saisons, pêche, houle, terrain, four, cultures, sac, démarche, prise de la main, ouvrages solides, bois mort, finesse de l'image, vent, poids et flottaison, étoffes, jungle, élagage, départ, sauvegarde, grande île, marche et rencontre des habitants, village, pierres, croisements, événements, marée, poissons, bestiaire
+npm test           # règles d'assemblage, plans, ceinture, rangement, usure des lames, radeau, survie, abri, climat, saisons, pêche, houle, terrain, four, cultures, sac, démarche, prise de la main, ouvrages solides, bois mort, finesse de l'image, vent, poids et flottaison, étoffes, jungle, élagage, départ, sauvegarde, grande île, marche et rencontre des habitants, village, pierres, croisements, événements, marée, poissons, bestiaire
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
@@ -43,7 +43,7 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 6. Ne pas ajouter de lumière en cours de partie (recompilation de tous les matériaux) : utiliser la réserve de `Effects.glow()`.
 7. Avant de toucher au rendu, lire `.claude/skills/webgpu-threejs-tsl/`. Avant de modeler ou d'animer avec Blender, lire `.claude/skills/blender/`.
 8. Donner un `instanceCount` à toute `InstancedBufferGeometry` dès sa création : il vaut l'infini par défaut, ce que WebGPU refuse et que WebGL2 tolère sans rien dire.
-9. `sort.ts`, `belt.ts`, `kiln.ts` et `breed.ts` ne nomment pas non plus de matière (testé). Tout ce qui entre au sac en jeu passe par `Game.receive()`.
+9. `sort.ts`, `belt.ts`, `kiln.ts`, `wear.ts` et `breed.ts` ne nomment pas non plus de matière (testé). Tout ce qui entre au sac en jeu passe par `Game.receive()`.
 10. Une seule île est chargée à la fois. Changer d'île, c'est sauvegarder puis recharger la page (`leaveWith()`), jamais reconstruire le monde en place. `isle` (`src/world/isle.ts`) dit où l'on est ; ce qui n'existe que sur une île se décide à la construction.
 11. Tout changement du format de sauvegarde passe par `parse()` (`src/survival/save.ts`), qui doit encore relire les parties plus anciennes (testé).
 
@@ -81,6 +81,7 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
   - Ordre de dessin : troncs, objets, sol, puis ciel (`renderOrder`), pour ne rien calculer de cher derrière autre chose.
   - Sous-bois : une photo à plat fait tapis. Les feuilles s'y décalent selon le regard (relief lu dans `reef`, une fois sur mobile, deux sur PC), les creux sont sombres, la terre noire paraît là où le tapis s'amincit. Les feuilles posées dessus (`litterCrop`) ont chacune la normale de leur pli. Le relief de l'humus est chargé aussi sur mobile (`REEFS` : les deux premiers).
 - **Roche** (`rockLayers`) : une vraie paroi fracturée lue à deux échelles (une seule sur mobile), plus le grain d'une vraie roche à lichens, et de près (moins de 11 m) les pores de la même photo, resserrés. Le bruit ne fait que varier la teinte : un motif calculé qui porte la forme donne un effet de dessin. Les blocs sont scannés (`rocher1` à `rocher4`, forme seule, 22 Ko chacun), ramenés à trois finesses par `meshoptimizer` au démarrage ; sans eux, `rockGeometry()`. Des affleurements percent les pentes trop raides pour y marcher (`steepAround()` : jamais sur un passage) ; `clearOfRock()` pose sur la pierre qui se réveillerait dedans ; le maillage du sol, à un mètre par point, ne peut pas porter ces cassures.
+- **Relief et rochers** : les crêtes de la première île sont émoussées (`ridged(…, blunt)`), sinon elles font des pyramides à un point par mètre. Les rochers sont tirés d'une seule suite au hasard : le moindre refus de plus les déplacerait tous, sous les abris adossés des parties en cours. Leur tirage lit donc le relief d'origine (`heightAt(x, z, true)`), leur hauteur le nouveau. Même précaution pour tout changement de relief.
 - **Nuages** (`clouds.ts`) : cumulus en volume, parcourus pas à pas dans une image du ciel entier, une bande par image du jeu (`cloudBands`). Le ciel, l'eau et l'ambiance lisent cette image. Le dôme qui sert à l'ambiance renvoie sous l'horizon une clarté chaude, celle du sol, et son bleu est retenu : sinon tout ce qui est à l'ombre vire au bleu.
 - **Rayons du soleil** (`sunrays.ts`, testé) : seulement si le soleil est dans le champ ou tout près (`raysAt()`), sinon rien n'est calculé. `VEIL` plafonne leur clarté et épargne ce qui est proche : une bête doit toujours se distinguer. Ils lisent la profondeur de l'image entière, feuillages compris, pas celle de l'occlusion.
 - **Image finale** (`renderer.ts`, qualité PC) : rayons à demi-résolution, qui lisent la carte d'ombre du soleil (`View.shafts`), netteté, léger contraste, puis lissage des bords (`fxaa`) sur l'image aux tons déjà posés. Les rayons ne mélangent que des voisins de même profondeur, sinon un halo entoure ce qui se découpe sur le ciel.
@@ -117,6 +118,9 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
   - `Matter.melts` : le métal qu'une pierre contient. La pierre verte ne se trouve qu'autour du volcan ; le fer de l'épave se coule aussi, dès la première île.
 - **Cultures** : règles dans `src/survival/garden.ts`, image dans `src/world/plot.ts`. Une parcelle est un ouvrage (`Structure.crop`) ; `growth()` se déduit de `days`, de la pluie et des arrosages, `sprouts()` et `yieldOf()` des propriétés. La silhouette aussi : souple, elle grimpe ; dure, elle fait racine ; sinon elle buissonne. Redessinée par paliers, une parcelle à la fois. `freshAt()` (`terrain.ts`) distingue la rivière du lagon.
 - **Formes du four** (`src/world/pottery.ts`) : poteries, moule, lame et voûte calculés. Leurs matières (`Items.works`) sont créées au démarrage et montrées à `warmUp()`.
+- **Usure** : règles dans `src/craft/wear.ts` (sans Three.js, sans nom de matière, testé). Une lame s'émousse par crans (`Matter.wear`), mord moins, et ne casse jamais. `lasts()` lit la pièce la plus dure : le métal, un peu ductile, tient trois fois plus que la pierre ; le verre s'ébrèche vite.
+  - Affûter : face à un rocher (la lame s'amincit et tient moins longtemps) ou à un établi (rien n'est perdu). Le charpentier du village affûte ce qu'on laisse sur son établi.
+  - L'état fait partie de la clé (`…#20`) : deux haches inégales ne s'empilent pas. L'image, la silhouette et les assemblages lisent `plainKey()`. Dans le sac, un exemplaire change d'état par `Bag.swap()`, sans jamais vider la main. Le cran en cours est dans `Game.strain`, sauvegardé.
 - **Coffre** : une structure avec son propre `Bag` (`Structure.stash`), sauvegardé avec le camp. Touche E pour l'ouvrir : page « Coffre » du panneau ; tant qu'il est ouvert, le carnet y puise aussi. Il ne se démonte que vide.
 - **Mains vides** : bouton « Ranger », touche X, ou la case de l'objet tenu. Ramasser ne remplit plus une main vidée exprès (`Game.free`).
 - **Gestes** (`Game.findGesture()`) : un seul geste proposé à la fois, déduit de l'objet tenu et de ce qui est devant le joueur ; à défaut, `suggest()` propose de prendre ce qui servirait ici. Le geste ne fait effet qu'au contact (`Move.hit` dans `hand.ts`), pas à l'appui.
@@ -200,4 +204,4 @@ WebGPU exige HTTPS ou `localhost` : par l'adresse IP du réseau local, un télé
 
 ## Suite envisagée
 
-Toujours sans fin : habitants qui changent avec les âges, bêtes qui varient elles aussi. Aussi : usure des outils, écume persistante.
+Toujours sans fin : habitants qui changent avec les âges, bêtes qui varient elles aussi. Aussi : écume persistante.

@@ -1,3 +1,4 @@
+import { plainKey } from '../craft/wear';
 import * as THREE from 'three/webgpu';
 import { float, materialColor, materialEmissive, mix, normalMap, normalView, positionGeometry, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -405,7 +406,7 @@ export class Items {
 
   private figure(matter: Matter): THREE.Group {
     const group = new THREE.Group();
-    const rand = rng([...matter.key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7));
+    const rand = rng([...plainKey(matter)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7));
     const count = (id: BaseId) => Math.min(4, matter.content[id] ?? 0);
     const alone = Object.values(matter.content).reduce((a, b) => a + b, 0) === 1;
     const add = (id: BaseId) => {

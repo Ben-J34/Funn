@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { assemble } from '../craft/assemble';
 import { Bag } from '../craft/bag';
 import { BASES, type Matter } from '../craft/matter';
+import { dulled } from '../craft/wear';
 import { FOLK } from './meeting';
 import { growth, type Crop } from './garden';
 import { DAWN } from './climate';
@@ -111,4 +112,11 @@ it('se relit d’une sauvegarde, et ignore ce qui est abîmé', () => {
   expect(save.lands.grande!.village).toEqual(v);
   expect(parse(JSON.stringify({ isle: 'grande', days: DAWN, lands: { grande: { camp: [], left: [] } } }))!.lands.grande).not.toHaveProperty('village');
   expect(FOLK.some((f) => (GUESTS as string[]).includes(f))).toBe(false);
+});
+
+it('affûte les lames laissées sur l’établi, sans les amincir', () => {
+  const eclat = assemble([BASES.silex, pierre]).item, hache = assemble([eclat, bois, liane]).item, dead = dulled(dulled(dulled(hache)));
+  const h = new Hamlet({ folk: [{ who: 'charpentier', since: 10 }], seen: 10, done: {}, owed: 0, turn: 0 }, 10), s = site({ bench: bag([dead, 1]) });
+  h.advance(s, 13, true);
+  expect([s.bench!.count(hache.key), s.bench!.count(dead.key)]).toEqual([1, 0]);
 });

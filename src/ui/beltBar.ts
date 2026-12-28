@@ -1,6 +1,7 @@
 import type { Bag } from '../craft/bag';
 import { BELT_SIZE, type Belt } from '../craft/belt';
 import type { Matter } from '../craft/matter';
+import { plainKey, wearOf } from '../craft/wear';
 import type { Thumbs } from './thumbs';
 
 /** Ceinture affichée au bas de l'écran : une touche ou un doigt suffit pour changer d'objet. */
@@ -41,8 +42,9 @@ export class BeltBar {
       b.setAttribute('aria-pressed', String(!!s && s.matter.key === held?.key));
       b.setAttribute('aria-label', s ? `Tenir : ${s.matter.name}` : 'Place libre');
       b.title = s?.matter.name ?? '';
+      b.dataset.dull = String(s ? wearOf(s.matter).dull : 0);
       b.lastElementChild!.textContent = s && s.count > 1 ? String(s.count) : '';
-      if (pic.dataset.thumb === (s?.matter.key ?? '')) return;
+      if (pic.dataset.thumb === (s ? plainKey(s.matter) : '')) return;
       pic.style.backgroundImage = '';
       if (s) this.thumbs.paint(pic, s.matter);
       else pic.dataset.thumb = '';

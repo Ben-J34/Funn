@@ -48,6 +48,15 @@ export class Bag {
     this.onChange();
   }
 
+  /** Remplace un exemplaire par son nouvel état, d'un seul coup : la main ne se vide pas entre-temps. */
+  swap(old: Matter, next: Matter): boolean {
+    const s = this.stacks.get(old.key);
+    if (!s || old.key === next.key) return false;
+    if (!--s.count) this.stacks.delete(old.key);
+    this.add(next);
+    return true;
+  }
+
   /** Retire toutes les pièces, ou aucune s'il en manque une. */
   take(parts: readonly Matter[]): boolean {
     const need = new Map<string, number>();

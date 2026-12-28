@@ -4,6 +4,7 @@ import { BASES, type Matter } from '../craft/matter';
 import { growth, damp, reap, sprouts, type Crop } from './garden';
 import type { Sign } from './meeting';
 import { edible } from './voyage';
+import { honed, wearOf } from '../craft/wear';
 
 /**
  * Ton village : qui vient, à quelles conditions, et ce que chacun y fait. Sans Three.js.
@@ -160,6 +161,9 @@ export class Hamlet {
 
   /** Réunir de quoi bâtir, en faire des claies, et fermer les murs qui bâillent. */
   private carve(s: Site, bench: Bag): void {
+    // Une lame émoussée laissée sur l'établi passe avant le reste : une passe par tour de travail.
+    const blade = bench.list().find((x) => wearOf(x.matter).dull)?.matter;
+    if (blade) return void bench.swap(blade, honed(blade, true));
     const panel = bench.list().find((x) => x.matter.plan === 'claie')?.matter;
     if (panel && s.mend(panel)) return void bench.take([panel]);
     const parts = [BASES.bois, BASES.bois, BASES.liane];

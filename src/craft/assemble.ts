@@ -1,5 +1,6 @@
 import { PROPERTIES, USES, pieceCount, type BaseId, type Matter, type Properties, type Property, type Use } from './matter';
 import { PLANS, fits, planOf, type Plan } from './plans';
+import { plainKey } from './wear';
 
 /**
  * Assemblage libre. RÈGLE D'OR : ce fichier ne connaît que des propriétés.
@@ -227,7 +228,7 @@ export function assemble(parts: readonly Matter[]): Assembly {
   if (plan) item.plan = plan.id;
   const kept = plan?.keeps && parts.find((p) => fits(plan.keeps!, p, usesOf(p)));
   if (kept) item.keeps = kept.keeps ?? kept;
-  item.key = `(${parts.map((p) => p.key).join('+')})`;
+  item.key = `(${parts.map(plainKey).join('+')})`;
   return {
     item,
     plan,

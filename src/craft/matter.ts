@@ -44,6 +44,8 @@ export interface Matter {
   /** Espèce de ce poisson, et combien de repas il porte. */
   fish?: FishId;
   flesh?: number;
+  /** Usure du fil ; absente d'un outil neuf (voir wear.ts). */
+  wear?: { dull: number; thin: number };
   /** Accord du nom, pour « cuit » ou « cuite ». */
   masculine?: boolean;
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { mix, modelViewMatrix, normalGeometry, normalWorldGeometry, positionGeometry, positionWorld, smoothstep, texture, vec2, vec3, vec4 } from 'three/tsl';
+import { cameraPosition, dFdx, dFdy, mix, modelViewMatrix, normalGeometry, normalWorldGeometry, positionGeometry, positionView, positionWorld, smoothstep, texture, vec2, vec3, vec4 } from 'three/tsl';
 import { rng } from '../core/noise';
 import { isle } from './isle';
 import { filtered, gain } from './materials';
@@ -70,10 +70,19 @@ function fibrous(m: THREE.MeshStandardNodeMaterial, tex: Textures, lying: boolea
   const share: N = smoothstep(0.35, 0.65, other.div(side.add(other).max(0.01))).toVar();
   const end: N = smoothstep(0.6, 0.85, lying ? face.x : face.y).toVar(), cut: N = (lying ? vec2(q.z, q.y) : vec2(q.x, q.z)).mul(1.3);
   const read = (from: THREE.DataArrayTexture): N => mix(mix((texture(from, first) as N).depth(0), (texture(from, second) as N).depth(0), share), (texture(from, cut) as N).depth(0), end);
-  const shot: N = gain(read(tex.bark).rgb);
+  // De près, les mêmes fibres une seconde fois, plus fines : la photo étalée n'en dirait plus rien.
+  const close: N = smoothstep(7, 2, positionWorld.distance(cameraPosition)), tight: N = mix(first, second, share).mul(3.7).add(0.19);
+  const fine: N = gain((texture(tex.bark, tight) as N).depth(0).rgb).pow(1.3);
+  const shot: N = gain(read(tex.bark).rgb).mul(mix(vec3(1), fine, close.mul(end.oneMinus()).mul(0.75))).toVar();
   // Sans relief (mobile), les fibres se marquent davantage dans la couleur.
   const bare: N = (m.colorNode as N).mul(shot.pow(tex.rich ? 1.25 : 2.1));
-  if (!tex.rich) return bare;
+  if (!tex.rich) {
+    // Sur mobile, pas de carte de relief : la pente se déduit des fibres elles-mêmes, sans lecture de plus.
+    const h: N = shot.g.mul(0.012).toVar(), dx: N = dFdx(positionView), dy: N = dFdy(positionView), n: N = m.normalNode as N, r1: N = dy.cross(n), r2: N = n.cross(dx), det: N = dx.dot(r1);
+    const push: N = r1.mul(dFdx(h)).add(r2.mul(dFdy(h))).mul(det.sign()).div(det.abs().max(1e-7));
+    m.normalNode = n.sub(push.div(push.length().max(1)).mul(close)).normalize();
+    return bare;
+  }
   const rind: N = read(tex.rind).toVar(), n: N = m.normalNode as N;
   const along: N = (modelViewMatrix as N).mul(vec4(...(lying ? [1, 0, 0] : [0, 1, 0]) as [number, number, number], 0)).xyz.normalize(), across: N = n.cross(along);
   const bump: N = rind.xy.sub(0.5).mul(2.8);

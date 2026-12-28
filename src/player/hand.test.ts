@@ -34,10 +34,10 @@ function forearm(hand: Hand): THREE.Vector3[] {
 
 /** Gestes que chaque objet reçoit vraiment. */
 const PLAYED: [Matter['plan'] | null, Motion[]][] = [
-  ...(['hache', 'coupecoupe', 'masse', 'cognee', 'houe', 'pelle', 'torche', 'fanal'] as const).map((p): [Matter['plan'], Motion[]] => [p, ['frapper', 'poser', 'prendre']]),
-  ['couteau', ['piquer', 'frapper', 'poser', 'prendre']], ['lance', ['piquer', 'darder', 'poser', 'prendre']], ['rame', ['ramer', 'poser', 'prendre']],
+  ...(['hache', 'coupecoupe', 'masse', 'cognee', 'houe', 'pelle', 'torche', 'fanal'] as const).map((p): [Matter['plan'], Motion[]] => [p, ['frapper', 'affuter', 'poser', 'prendre']]),
+  ['couteau', ['piquer', 'frapper', 'affuter', 'poser', 'prendre']], ['lance', ['piquer', 'darder', 'affuter', 'poser', 'prendre']], ['rame', ['ramer', 'poser', 'prendre']],
   ['canne', ['ligne', 'ferrer', 'prendre']], ['longuevue', ['poser', 'prendre']], ['panier', ['poser', 'prendre']],
-  [undefined, ['lancer', 'manger', 'poser', 'prendre']], [null, ['saluer', 'poser', 'prendre']],
+  [undefined, ['lancer', 'affuter', 'manger', 'poser', 'prendre']], [null, ['saluer', 'poser', 'prendre']],
 ];
 
 describe('gestes', () => {

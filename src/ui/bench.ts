@@ -1,3 +1,4 @@
+import { edgeState, wearOf } from '../craft/wear';
 import { MAX_PARTS, canAssemble, omen, usesOf, type Assembly, type EffectKind } from '../craft/assemble';
 import { Bag, type Stack } from '../craft/bag';
 import type { Belt } from '../craft/belt';
@@ -86,6 +87,8 @@ function purpose(matter: Matter): HTMLElement[] {
   // Une pièce à bâtir ne se juge pas à son tranchant : on rappelle ce qu'on en a compris.
   if (matter.plan && familyOf(matter) === 'camp') out.push(el('p', discovery(matter.plan).note));
   else if (best.length) out.push(el('p', `Bon pour : ${best.map((u) => USE_LABELS[u].toLowerCase()).join(', ')}`));
+  const edge = edgeState(matter);
+  if (edge) out.push(el('p', edge));
   return out.length ? out : [el('p', 'Une matière, rien de plus pour l’instant.')];
 }
 
@@ -301,6 +304,7 @@ export class Bench {
         this.render();
       }, 'tile');
       tile.append(this.picture(matter), el('span', matter.name));
+      tile.setAttribute('data-dull', String(wearOf(matter).dull));
       if (left !== 1) tile.append(el('b', String(left)));
       if (building) {
         const roles = rolesOf(matter, usesOf(matter));

@@ -87,9 +87,9 @@ export async function createRocks(q: Quality, material: THREE.Material, scans: T
   const wide = isle.id === 'grande', many = wide ? 150 : 62, reach = wide ? isle.reach + 14 : 62;
   for (let tries = 0, n = 0; tries < 4000 && n < many; tries++) {
     const a = rand() * Math.PI * 2, r = 12 + rand() * reach;
-    const x = Math.sin(a) * r, z = Math.cos(a) * r, h = heightAt(x, z);
+    const x = Math.sin(a) * r, z = Math.cos(a) * r, h = heightAt(x, z, true);
     if (h < -3.2 || h > 9 || beachMask(x, z) > 0.6 || calm(x, z) > 0.05) continue;
-    if (h > 2.5 && slopeAt(x, z) < 0.35) continue;
+    if (h > 2.5 && slopeAt(x, z, true) < 0.35) continue;
     place(x, z, 0.7 + rand() ** 2 * 3.2, 0.55);
     n++;
   }
@@ -111,15 +111,15 @@ export async function createRocks(q: Quality, material: THREE.Material, scans: T
   // Affleurements : la roche perce les pentes trop raides pour qu'on y marche, couchée dans le sens du terrain.
   const up = new THREE.Vector3(0, 1, 0), lean = new THREE.Vector3(), out: [number, number, number][] = [];
   for (let tries = 0; tries < 9000 && out.length < (wide ? 130 : 46); tries++) {
-    const a = rand() * Math.PI * 2, r = 8 + rand() * (wide ? isle.reach + 6 : 54), x = Math.sin(a) * r, z = Math.cos(a) * r, h = heightAt(x, z);
-    if (h < 2 || slopeAt(x, z) < 0.72 || out.some(([u, v, s]) => Math.hypot(u - x, v - z) < s * 1.1)) continue;
+    const a = rand() * Math.PI * 2, r = 8 + rand() * (wide ? isle.reach + 6 : 54), x = Math.sin(a) * r, z = Math.cos(a) * r;
+    if (heightAt(x, z, true) < 2 || slopeAt(x, z, true) < 0.72 || out.some(([u, v, s]) => Math.hypot(u - x, v - z) < s * 1.1)) continue;
     const size = 0.9 + rand() ** 1.6 * 2.3;
     // Pentue tout autour aussi : un affleurement ne déborde jamais sur un sol où l'on marche.
     if (!steepAround(x, z, size * 1.2)) continue;
     out.push([x, z, size]);
     lean.set(heightAt(x - 1, z) - heightAt(x + 1, z), 2, heightAt(x, z - 1) - heightAt(x, z + 1)).normalize();
     spots[Math.floor(rand() * SHAPES)].push(new THREE.Matrix4().compose(
-      new THREE.Vector3(x, h, z).addScaledVector(lean, size * -0.14),
+      new THREE.Vector3(x, heightAt(x, z), z).addScaledVector(lean, size * -0.14),
       new THREE.Quaternion().setFromUnitVectors(up, lean).multiply(new THREE.Quaternion().setFromAxisAngle(up, rand() * 6.3)),
       new THREE.Vector3(size * (1 + rand() * 0.5), size * (0.55 + rand() * 0.25), size * (1 + rand() * 0.5)),
     ));
@@ -145,7 +145,7 @@ export async function createRocks(q: Quality, material: THREE.Material, scans: T
 
 /** Pente assez forte sur tout un cercle pour que personne n'y passe à pied. */
 function steepAround(x: number, z: number, r: number): boolean {
-  for (let k = 0; k < 8; k++) if (slopeAt(x + Math.cos(k * 0.785) * r, z + Math.sin(k * 0.785) * r) < 0.55) return false;
+  for (let k = 0; k < 8; k++) if (slopeAt(x + Math.cos(k * 0.785) * r, z + Math.sin(k * 0.785) * r, true) < 0.55) return false;
   return true;
 }
 

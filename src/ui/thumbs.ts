@@ -1,3 +1,4 @@
+import { plainKey } from '../craft/wear';
 import * as THREE from 'three/webgpu';
 import type { Matter } from '../craft/matter';
 import { UPRIGHT } from '../world/fishes';
@@ -35,7 +36,7 @@ export class Thumbs {
   paint(el: HTMLElement, matter: Matter): void {
     // Un poisson se présente de profil, sauf la raie, qu'on regarde d'en haut ; les objets longs, en diagonale.
     const pose: Shot['pose'] = matter.fish === 'raie' ? [0.75, 0.5, 0] : matter.fish ? [UPRIGHT + 0.3, 0, 0.12] : [0, 0.5, matter.plan ? 0.62 : 0.12];
-    this.show(el, matter.key, () => ({ object: this.items.mesh(matter), pose, near: matter.fish ? 0.98 : matter.plan ? 0.74 : 0.86 }));
+    this.show(el, plainKey(matter), () => ({ object: this.items.mesh(matter), pose, near: matter.fish ? 0.98 : matter.plan ? 0.74 : 0.86 }));
   }
 
   /** Le portrait d'une bête. */

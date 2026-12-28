@@ -78,3 +78,10 @@ it('garde ce que les événements ont déjà donné, et la lanterne ; une partie
   expect(back.lands.epave!.found).toEqual(['echouage:3:caisse']);
   expect(parse(JSON.stringify({ ...s, oil: 'plein' }))!.oil).toBeUndefined();
 });
+
+it('garde l’usure en cours ; une partie d’avant elle se relit, outils neufs', () => {
+  expect(parse(old)!.strain).toBeUndefined();
+  const s = parse(JSON.stringify({ ...JSON.parse(old), strain: { a: 0.4, b: 'x', c: 7 } }))!;
+  expect(s.strain).toEqual({ a: 0.4 });
+  expect(parse(JSON.stringify(s))).toEqual(s);
+});

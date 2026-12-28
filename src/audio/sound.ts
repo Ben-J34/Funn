@@ -4,7 +4,7 @@
  */
 export type Ground = 'sable' | 'roche' | 'herbe' | 'eau' | 'bois';
 export type Cue =
-  | 'prendre' | 'assembler' | 'entailler' | 'frapper' | 'lancer' | 'manger' | 'batir' | 'allumer' | 'cuire'
+  | 'prendre' | 'assembler' | 'entailler' | 'affuter' | 'frapper' | 'lancer' | 'manger' | 'batir' | 'allumer' | 'cuire'
   | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'rame' | 'fouiller' | 'creuser' | 'defourner' | 'filer' | 'grincer' | 'casse' | 'reflux' | 'flot' | 'meteore' | 'pierre';
 
 export interface Ambience {
@@ -193,6 +193,13 @@ export class Sound {
       case 'entailler':
         n({ freq: 190, to: 110, dur: 0.12, gain: 0.5, at: 0.12 });
         b({ type: 'bandpass', freq: 1100, q: 1.4, dur: 0.07, gain: 0.6, at: 0.12 });
+        break;
+      case 'affuter':
+        // La lame glisse sur le grain, deux fois.
+        for (const at of [0, 0.42]) {
+          b({ type: 'bandpass', freq: 2600, to: 4200, q: 2.2, dur: 0.3, gain: 0.13, attack: 0.06, at });
+          b({ type: 'highpass', freq: 5200, dur: 0.22, gain: 0.035, attack: 0.05, at: at + 0.04 });
+        }
         break;
       case 'frapper':
         b({ type: 'lowpass', freq: 500, dur: 0.12, gain: 0.7, at: 0.1 });

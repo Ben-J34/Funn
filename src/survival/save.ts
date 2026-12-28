@@ -40,6 +40,8 @@ export interface Save {
   /** Secondes de lumière qui restent dans la lanterne. */
   oil?: number;
   held?: string | null;
+  /** Usure en cours, par outil : part du cran déjà entamée. */
+  strain?: Record<string, number>;
   days: number;
   looted: string[];
   /** Bêtes et poissons vus, pris, et les plus belles prises. */
@@ -91,6 +93,7 @@ export function parse(text: string | null): Save | null {
       ...(num(s.oil, 0, 1e4) && { oil: s.oil }),
       ...(typeof s.beasts === 'object' ? { beasts: s.beasts } : {}),
       held: typeof s.held === 'string' ? s.held : null,
+      ...(s.strain && typeof s.strain === 'object' && { strain: Object.fromEntries(Object.entries(s.strain).filter(([, n]) => num(n, 0, 1)).slice(0, 40)) }),
       days: num(s.days, DAWN, 1e6) ? s.days : DAWN,
       looted: list(s.looted, (id) => typeof id === 'string'),
       known: list(s.known, (id) => typeof id === 'string'),

@@ -26,7 +26,8 @@ function inland(x: number, z: number): number {
   return radius - r;
 }
 
-export function heightAt(x: number, z: number): number {
+/** `raw` : crêtes d'avant qu'elles soient émoussées. Seul le tirage des rochers le demande, pour qu'aucun ne change de place dans une partie commencée. */
+export function heightAt(x: number, z: number, raw = false): number {
   if (far()) return grande.heightAt(x, z);
   const d = inland(x, z);
   const beach = beachMask(x, z);
@@ -44,7 +45,8 @@ export function heightAt(x: number, z: number): number {
   if (toRock === 0) return sand;
 
   const rise = smoothstep(2, 46, d);
-  const crags = ridged(x * 0.035 + 3.1, z * 0.035 + 8.4, 2, 5);
+  // Crêtes émoussées, sans détail plus fin que le maillage : à un point par mètre, il en ferait des pyramides.
+  const crags = raw ? ridged(x * 0.035 + 3.1, z * 0.035 + 8.4, 2, 5) : ridged(x * 0.035 + 3.1, z * 0.035 + 8.4, 2, 4, 0, 0.12);
   let rock = d * 0.12 + rise * (4 + 13 * crags * crags) + fbm(x * 0.2, z * 0.2, 7, 4) * 1.1 * smoothstep(0, 6, d);
   // Strates : la roche se casse en gradins irréguliers.
   const step = 1.7;
@@ -54,9 +56,9 @@ export function heightAt(x: number, z: number): number {
   return lerp(sand, Math.max(rock, sand * 0.6), toRock);
 }
 
-export function slopeAt(x: number, z: number): number {
+export function slopeAt(x: number, z: number, raw = false): number {
   const e = 0.6;
-  return Math.hypot(heightAt(x + e, z) - heightAt(x - e, z), heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
+  return Math.hypot(heightAt(x + e, z, raw) - heightAt(x - e, z, raw), heightAt(x, z + e, raw) - heightAt(x, z - e, raw)) / (2 * e);
 }
 
 /** Densité de la jungle, de 0 à 1 : elle tient l'intérieur de l'île, percée de clairières. `h` : altitude déjà connue. */

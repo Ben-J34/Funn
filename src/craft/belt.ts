@@ -35,6 +35,12 @@ export class Belt {
     if (!this.slots.includes(key) && this.slots.includes(null)) this.place(key);
   }
 
+  /** Le même objet sous une autre clé : il garde sa place. */
+  rename(old: string, next: string): void {
+    const i = this.slots.indexOf(old);
+    if (i >= 0) this.slots[i] = this.slots.includes(next) ? null : next;
+  }
+
   remove(key: string): void {
     const i = this.slots.indexOf(key);
     if (i >= 0) this.slots[i] = null;
