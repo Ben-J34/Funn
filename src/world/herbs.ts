@@ -128,7 +128,7 @@ export function litterCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   const range = q.detailRange * 0.46, material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.75, alphaTest: 0.5 });
   const { at: foot, size, turn } = unpackSpot(range), shot: N = texture(tex.herbs, cellOf(float(HERB.debris), attribute('uv', 'vec2'))) as N;
   const own: N = fract(foot.x.mul(7.7).add(foot.z.mul(2.9)).add((attribute('heart', 'vec2') as N).x.mul(31))).toVertexStage();
-  const brown: N = saturation(shot.rgb, float(0.42)).mul(mix(vec3(0.5, 0.36, 0.26), vec3(1.02, 0.76, 0.53), own));
+  const brown: N = saturation(shot.rgb, float(0.42)).mul(mix(vec3(0.42, 0.35, 0.25), vec3(0.8, 0.7, 0.47), own));
   const fallen: N = mix(brown, brown.mul(mix(vec3(1.55, 0.88, 0.45), vec3(1.7, 1.25, 0.6), own)), rousse.mul(0.8)).toVar();
   material.colorNode = vec4(fallen, shot.a);
   // Comme le sol qu'elles couvrent : à l'ombre des arbres, elles restent brunes au lieu de faire des trous noirs.

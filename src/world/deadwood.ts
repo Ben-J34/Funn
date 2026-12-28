@@ -71,7 +71,8 @@ function fibrous(m: THREE.MeshStandardNodeMaterial, tex: Textures, lying: boolea
   const end: N = smoothstep(0.6, 0.85, lying ? face.x : face.y).toVar(), cut: N = (lying ? vec2(q.z, q.y) : vec2(q.x, q.z)).mul(1.3);
   const read = (from: THREE.DataArrayTexture): N => mix(mix((texture(from, first) as N).depth(0), (texture(from, second) as N).depth(0), share), (texture(from, cut) as N).depth(0), end);
   const shot: N = gain(read(tex.bark).rgb);
-  const bare: N = (m.colorNode as N).mul(shot.pow(1.25));
+  // Sans relief (mobile), les fibres se marquent davantage dans la couleur.
+  const bare: N = (m.colorNode as N).mul(shot.pow(tex.rich ? 1.25 : 2.1));
   if (!tex.rich) return bare;
   const rind: N = read(tex.rind).toVar(), n: N = m.normalNode as N;
   const along: N = (modelViewMatrix as N).mul(vec4(...(lying ? [1, 0, 0] : [0, 1, 0]) as [number, number, number], 0)).xyz.normalize(), across: N = n.cross(along);
