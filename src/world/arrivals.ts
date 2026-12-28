@@ -45,6 +45,8 @@ export class Arrivals {
   /** Ce qui a déjà été pris ou fouillé, par nom. */
   readonly found = new Set<string>();
   /** Le banc du moment ; `strong` : de 0 (il s'annonce) à 1. */
+  /** Hauteur de l'eau, vagues comprises. */
+  sea = seaAt;
   shoal: { x: number; z: number; strong: number } | null = null;
 
   onOmen: (id: EventId) => void = () => {};
@@ -91,7 +93,7 @@ export class Arrivals {
     this.mounds = Array.from({ length: HOLES }, () => mesh(MOUND, sand));
     this.crater = mesh(MOUND, items.works.terre);
     this.crater.scale.set(2.3, 1.7, 2.3);
-    this.leapers = Array.from({ length: 3 }, (_, i) => ({ object: items.mesh(FISH.sardine), t: -i * 0.7, x: 0, z: 0, yaw: 0, high: 0.5 }));
+    this.leapers = Array.from({ length: 10 }, (_, i) => ({ object: items.mesh(FISH.sardine), t: -i * 0.3, x: 0, z: 0, yaw: 0, high: 0.5 }));
 
     // Traînées : un quad étiré le long de sa course, qui regarde l'œil.
     const streak = (at: N, dir: N, wide: N, long: N): N => {
@@ -132,6 +134,7 @@ export class Arrivals {
       m.layers.set(DETAIL);
       m.renderOrder = 2;
     }
+    for (const l of this.leapers) l.object.scale.setScalar(1.5);
     this.shy = [this.sparks, this.comet, this.beam, this.crater, ...this.mounds, ...Object.values(this.bodies), ...this.leapers.map((l) => l.object)];
     for (const o of this.shy) o.visible = false;
     this.group.add(...this.shy);
@@ -337,19 +340,19 @@ export class Arrivals {
       if (l.t > 1) {
         const a = Math.random() * 6.28, r = Math.random() * 2.8;
         Object.assign(l, { t: -Math.random() * (2.6 - 1.7 * s.strong), x: s.x + Math.cos(a) * r, z: s.z + Math.sin(a) * r, yaw: Math.random() * 6.28, high: 0.35 + Math.random() * 0.45 });
-        this.splash(l.x, l.z, 5);
+        this.splash(l.x, l.z, 9);
       }
       l.object.visible = l.t > 0;
       if (l.t <= 0) continue;
       const go = (l.t - 0.5) * 0.9;
-      l.object.position.set(l.x + Math.cos(l.yaw) * go, seaAt(l.x, l.z) - 0.1 + l.high * 4 * l.t * (1 - l.t), l.z - Math.sin(l.yaw) * go);
+      l.object.position.set(l.x + Math.cos(l.yaw) * go, this.sea(l.x, l.z) - 0.1 + l.high * 4 * l.t * (1 - l.t), l.z - Math.sin(l.yaw) * go);
       l.object.rotation.set(0, l.yaw, 1.1 * (1 - 2 * l.t), 'YXZ');
       l.object.children[0].rotation.x = UPRIGHT;
     }
-    if (s && near && Math.random() < dt * 9 * s.strong) this.splash(s.x + (Math.random() - 0.5) * 6, s.z + (Math.random() - 0.5) * 6, 3);
+    if (s && near && Math.random() < dt * 14 * s.strong) this.splash(s.x + (Math.random() - 0.5) * 6, s.z + (Math.random() - 0.5) * 6, 7);
   }
   private splash(x: number, z: number, n: number): void {
-    this.effects.particles.burst('embrun', new THREE.Vector3(x, seaAt(x, z) + 0.05, z), n);
+    this.effects.particles.burst('embrun', new THREE.Vector3(x, this.sea(x, z) + 0.05, z), n);
   }
 
   /** Un sol dégagé où la pierre peut tomber, toujours le même pour une même nuit. */

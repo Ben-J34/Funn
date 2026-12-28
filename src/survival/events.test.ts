@@ -78,3 +78,14 @@ it('rend toujours quelque chose, et le verre poli à chaque caisse', () => {
   for (const h of all.echouage) expect(washedUp(h, 'caisse').some(([id]) => id === 'loupe')).toBe(true);
   for (const h of all.maree) expect(new Set(Array.from({ length: HOLES }, (_, i) => JSON.stringify(buried(h, i)))).size).toBe(HOLES);
 });
+
+it('un banc s’annonce toujours : jamais sous la pluie, qui retient les oiseaux', () => {
+  let n = 0;
+  for (let d = 0.5; d < 60; d += 0.01) {
+    const h = eventAt('banc', d);
+    if (!h || d > h.from + 0.07) continue;
+    n++;
+    expect(stormAt(d), `jour ${d.toFixed(2)}`).toBeLessThan(0.3);
+  }
+  expect(n).toBeGreaterThan(30);
+});

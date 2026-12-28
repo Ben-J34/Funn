@@ -16,7 +16,7 @@ export interface Happening { id: EventId; n: number; omen: number; from: number;
 /** Chances, par dépression pour l'échouage, par jour ou par nuit pour les autres. */
 const ODDS: Record<EventId, Record<Season, number>> = {
   echouage: { claire: 0.65, rousse: 0.6, brumes: 0.6, pluies: 0.38 },
-  banc: { claire: 0.45, rousse: 0.6, brumes: 0.95, pluies: 0.6 },
+  banc: { claire: 0.75, rousse: 0.85, brumes: 1, pluies: 0.85 },
   maree: { claire: 0.6, rousse: 0.5, brumes: 0.45, pluies: 0.65 },
   etoiles: { claire: 0.55, rousse: 0.8, brumes: 0.25, pluies: 0.6 },
 };
@@ -52,11 +52,18 @@ function springTide(day: number): Happening | null {
 /** Par temps calme seulement, et jamais quand la mer se retire. */
 function shoal(day: number): Happening | null {
   if (!comes('banc', day, day)) return null;
-  const from = day + 0.14 + 0.32 * chance(day, 13), tide = springTide(day);
-  if (stormAt(from) > 0.3 && day !== FIRST.banc) return null;
-  if (tide && from < tide.to + 0.03 && from + SHOAL > tide.omen) return null;
-  return { id: 'banc', n: day, omen: from - 0.04, from, to: from + SHOAL };
+  const tide = springTide(day);
+  for (let k = 0; k < 4; k++) {
+    const from = day + 0.14 + 0.32 * chance(day, 13 + k * 5);
+    // Sous la pluie, les oiseaux qui l'annoncent restent à terre.
+    if (Math.max(stormAt(from - 0.04), stormAt(from), stormAt(from + SHOAL / 2)) > 0.25) continue;
+    if (tide && from < tide.to + 0.03 && from + SHOAL > tide.omen) continue;
+    return { id: 'banc', n: day, omen: from - 0.04, from, to: from + SHOAL };
+  }
+  return null;
 }
+
+while (!shoal(FIRST.banc)) FIRST.banc++;
 
 const DUSK = 0.76;
 const clear = (day: number) => stormAt(day + DUSK) < 0.25 && stormAt(day + DUSK + SHOWER) < 0.25;

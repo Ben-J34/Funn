@@ -348,6 +348,7 @@ export class Game {
       this.sound.play('flot');
       this.toast(FLOOD);
     };
+    arrivals.sea = world.sea;
     arrivals.onHigh = () => this.washIn();
     arrivals.onFall = (x, z) => {
       this.sound.play('meteore');
@@ -853,7 +854,7 @@ export class Game {
     const c = this.climate, still = calm(x, z), fresh = freshAt(x, z), mangrove = mangroveAt(x, z);
     return {
       depth: seaAt(x, z) - heightAt(x, z), sun: c.sun[1], dark: c.night ? 1 : gloom(c.days), rain: c.rain, calm: still,
-      fresh: fresh ? 1 - mangrove : 0, mangrove, lagoon: isle.id === 'grande' ? still * cleanAt(x, z) : 0, shoal: this.inShoal(x, z) ? 1 : 0, year: yearAt(c.days),
+      fresh: fresh ? 1 - mangrove : 0, mangrove, lagoon: isle.id === 'grande' && !fresh ? still * cleanAt(x, z) * (1 - mangrove) : 0, shoal: this.inShoal(x, z) ? 1 : 0, year: yearAt(c.days),
     };
   }
 
@@ -1387,7 +1388,7 @@ export class Game {
     const ashore = !this.player.aboard && !this.player.perched;
 
     if (m.plan === 'canne') {
-      if (this.line?.phase === 'combat') return { label: this.line.running ? 'Laisse filer' : 'Tiens, ramène', run: () => {} };
+      if (this.line?.phase === 'combat') return { label: this.line.running ? 'Laisse filer' : this.line.tension > 0.8 ? 'Doucement' : 'Tiens, ramène', run: () => {} };
       if (this.line) return { label: this.line.phase === 'prise' ? 'Ferrer !' : 'Ramener la ligne', motion: 'ferrer', run: () => this.strike() };
       const water = this.waterAhead();
       return water && { label: 'Lancer la ligne', motion: 'ligne', run: () => this.castLine(...water) };
