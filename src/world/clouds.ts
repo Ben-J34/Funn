@@ -44,7 +44,8 @@ export class Clouds {
         const dir: N = vec3(c.x.mul(up.add(1)), up.max(0), c.y.mul(up.add(1))).toVar();
         // La Terre est ronde : à l'horizon, la couche reste à distance finie.
         const climb: N = sqrt(dir.y.mul(dir.y).add(0.0045)).toVar(), near: N = float(BASE).div(climb), step: N = float(DEEP).div(climb).div(steps).min(0.5).toVar();
-        const grain: N = read(c.mul(37.3)).g;
+        // Décalage ordonné : neuf points voisins se partagent un pas. `read()` les réunit, sinon les petits nuages ne sont que des points.
+        const spot: N = (uv() as N).mul(q.cloudSize).floor(), grain: N = spot.x.mul(0.06711056).add(spot.y.mul(0.00583715)).fract().mul(52.9829189).fract().toVar();
         const go: N = near.add(step.mul(grain)).toVar(), through: N = float(1).toVar(), lit: N = float(0).toVar(), sky: N = float(0).toVar();
         const toSun: N = vec3(sunDir.x, max(sunDir.y, 0.12), sunDir.z).normalize().toVar();
         Loop(steps, ({ i }: { i: N }) => {
@@ -76,7 +77,14 @@ export class Clouds {
   read(dir: N, tex: Textures): N {
     const at: N = dir.xz.div(max(dir.y, 0).add(1)).div(2 * RIM).add(0.5).toVar();
     const fray: N = (texture(tex.noise, at.mul(11).add(time.mul(0.0004))) as N).level(0).g.sub(0.5);
-    const c: N = (texture(this.target.texture, at.add(fray.mul(0.0035))) as N).level(0).toVar();
+    const spot: N = at.add(fray.mul(0.0035)).toVar(), wide = 1 / this.q.cloudSize, c: N = vec4(0).toVar(), sum: N = float(0).toVar();
+    // Moyenne de neuf points, pesée par la couverture : un point vide n'assombrit pas son voisin.
+    for (const [x, y] of [[-1, -0.5], [0.5, -1], [1, 0.5], [-0.5, 1]]) {
+      const s: N = (texture(this.target.texture, spot.add(vec2(x * wide, y * wide))) as N).level(0).toVar();
+      c.addAssign(vec4(s.rgb.mul(s.a), s.a));
+      sum.addAssign(s.a);
+    }
+    c.assign(vec4(c.rgb.div(max(sum, 0.001)), c.a.mul(0.25)));
     return vec4(c.rgb, smoothstep(0.03, 0.85, c.a.add(fray.mul(0.22).mul(c.a).mul(c.a.oneMinus()).mul(4))));
   }
 

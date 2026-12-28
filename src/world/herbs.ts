@@ -42,7 +42,7 @@ export function herbCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   // Aux pluies, une part du gazon se couvre de fleurs jaunes.
   const kind: N = select(sown.lessThan(0.5).and(own.lessThan(pluies.mul(0.16))), float(HERB.jaune), sown);
   // Une finesse de moins que la normale : de loin, les brins restent des brins.
-  const shot: N = (texture(tex.herbs, cellOf(kind, at)) as N).bias(-0.9).toVar();
+  const shot: N = (texture(tex.herbs, cellOf(kind, at)) as N).bias(-0.45).toVar();
   // Teinte par plaques et par touffe ; le pied, serré contre les autres, est dans l'ombre.
   const patch: N = (texture(tex.noise, foot.xz.mul(0.023)) as N).r.toVertexStage(), deep: N = smoothstep(-0.05, 0.6, at.y).mul(0.78).add(0.22);
   // Les blonds et les fleurs varient d'une touffe à l'autre : paille, roux, fané.

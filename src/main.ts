@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { assemble } from './craft/assemble';
 import { BASES } from './craft/matter';
 import { isTouch, pickQuality } from './core/quality';
-import { DETAIL, createView } from './core/renderer';
+import { DETAIL, createView, smoothShadow } from './core/renderer';
 import { Game, builtPlaces, savedPlace } from './game';
 import { Ocean } from './ocean/ocean';
 import { Hand } from './player/hand';
@@ -96,8 +96,7 @@ async function boot(): Promise<void> {
   sun.shadow.camera.right = sun.shadow.camera.top = 38;
   sun.shadow.camera.far = 220;
   sun.shadow.normalBias = 0.05;
-  // Le flou est tramé : trop large sur la carte plus grossière du mobile, sa trame se voit.
-  sun.shadow.radius = q.shadowSize < 4096 ? 0.7 : 1.6;
+  sun.shadow.filterNode = smoothShadow(q.shadowSize, q.post);
   // Ses propres calques : sinon elle prendrait ceux de la passe d'occlusion, qui ignore l'herbe.
   sun.shadow.camera.layers.enable(DETAIL);
   sun.shadow.autoUpdate = q.shadowEvery === 1;

@@ -1429,7 +1429,7 @@ export class Game {
     if (m.plan ? portionsOf(m) > 0 : uses.nourrir > ABLE && uses.nourrir >= uses.bruler) return { label: 'Manger', motion: 'manger', run: () => this.eat(m, portionsOf(m)) };
     if (ashore && (m.plan === 'torche' || (m.plan === 'fanal' && this.oil > 0))) return { label: 'Allumer un feu', motion: 'poser', run: () => this.light(this.bag.list().map((s) => s.matter).find((k) => !k.plan && usesOf(k).bruler > 0.35) ?? null, true) };
     if (ashore && uses.bruler > 0.35 && !m.plan) return { label: 'Allumer un feu', motion: 'poser', run: () => this.light(m, false) };
-    if (m.plan === 'lance') return { label: 'Lancer', motion: 'lancer', run: () => this.hurl(m, 1.1, 14) };
+    if (m.plan === 'lance') return { label: 'Lancer', motion: 'darder', run: () => this.hurl(m, 1.1, 14) };
     if (m.props.durete >= 0.65 && !m.plan) return { label: 'Lancer', motion: 'lancer', run: () => this.hurl(m, 0.5, 11) };
     return null;
   }

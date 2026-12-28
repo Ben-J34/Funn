@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, Loop, builtinAOContext, exp, float, getViewPosition, interleavedGradientNoise, lightShadowMatrix, mix, mrt, normalView, pass, rtt, saturation, screenCoordinate, screenSize, screenUV, smoothstep, texture, uniform, vec2, vec3, vec4,
+  Fn, If, Loop, builtinAOContext, exp, float, getViewPosition, interleavedGradientNoise, lightShadowMatrix, mix, mrt, normalView, pass, renderOutput, rtt, saturation, screenCoordinate, screenSize, screenUV, smoothstep, texture, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import type { N } from '../world/tsl';
 import type { Quality } from './quality';
 
@@ -48,6 +49,26 @@ function airlight({ light, dir, tint, haze }: Shafts, depth: N, camera: THREE.Pe
   })() as N;
 }
 
+/**
+ * Bord d'ombre doux et sans grain. Le filtre de Three tourne ses lectures au hasard d'un point à l'autre, ce qui sème des points
+ * sur la peau et le sable. Ici, une moyenne régulière : quatre lectures placées entre les cases de la carte, ou neuf si `wide`.
+ */
+export function smoothShadow(size: number, wide: boolean): N {
+  return Fn(({ depthTexture, shadowCoord }: { depthTexture: THREE.DepthTexture; shadowCoord: N }) => {
+    const at: N = shadowCoord.xy.mul(size).toVar(), base: N = at.add(0.5).floor().toVar(), f: N = at.add(0.5).sub(base).toVar();
+    // Poids et place de chaque lecture, sur un axe puis sur l'autre.
+    const taps: [N, N][] = (wide
+      ? [[vec2(4).sub(f.mul(3)), (w: N) => vec2(3).sub(f.mul(2)).div(w).sub(2)], [vec2(7), (w: N) => f.add(3).div(w)], [f.mul(3).add(1), (w: N) => f.div(w).add(2)]]
+      : [[vec2(3).sub(f.mul(2)), (w: N) => vec2(2).sub(f).div(w).sub(1)], [f.mul(2).add(1), (w: N) => f.div(w).add(1)]]
+    ).map(([w, place]) => { const k = (w as N).toVar(); return [k, (place as (w: N) => N)(k).toVar()]; });
+    const lit: N = float(0).toVar();
+    for (const [wy, y] of taps) for (const [wx, x] of taps) {
+      lit.addAssign((texture(depthTexture, base.sub(0.5).add(vec2(x.x, y.y)).div(size)) as N).compare(shadowCoord.z).mul(wx.x).mul(wy.y));
+    }
+    return lit.div(wide ? 144 : 16);
+  }) as unknown as N;
+}
+
 /** Calque de ce que l'occlusion ambiante ignore : herbe, feuilles, menus objets. Elle les redessinerait pour rien. */
 export const DETAIL = 1;
 
@@ -75,7 +96,7 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
   const isWebGPU = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
   let pipeline: THREE.RenderPipeline | null = null;
   let slow = 0;
-  let finish: ((rays: N) => N) | null = null, dressed = false, depth: N | null = null;
+  let finish: ((rays: N, last: boolean) => N) | null = null, dressed = false, away: ((uv: N) => N) | null = null, deepOf: N | null = null;
 
   const self: View = {
     shafts: null,
@@ -90,7 +111,13 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
     },
     render(scene, camera) {
       if (!q.post) {
-        renderer.render(scene, camera);
+        // Sans effets, il reste le lissage des bords : sur un petit écran, un point isolé se voit autant.
+        if (!pipeline) {
+          pipeline = new THREE.RenderPipeline(renderer);
+          pipeline.outputColorTransform = false;
+          pipeline.outputNode = fxaa(renderOutput(pass(scene, camera).getTextureNode('output'))) as N;
+        }
+        pipeline.render();
         return;
       }
       if (!pipeline) {
@@ -109,11 +136,11 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
         shade.resolutionScale = 0.5;
         // Son grain se répète tous les cinq points : la moyenne d'un carré de cinq l'efface. Seuls comptent les voisins de même profondeur.
         const raw: N = shade.getTextureNode(), deep: N = pre.getTextureNode('depth'), { near, far } = camera;
-        const away = (uv: N): N => float(near * far).div(float(far).sub(deep.sample(uv).r.mul(far - near)));
+        const range = (uv: N): N => float(near * far).div(float(far).sub(deep.sample(uv).r.mul(far - near)));
         const smooth: N = rtt(Fn(() => {
-          const here: N = away(screenUV).toVar(), sum: N = float(0).toVar(), all: N = float(0).toVar();
+          const here: N = range(screenUV).toVar(), sum: N = float(0).toVar(), all: N = float(0).toVar();
           for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) {
-            const uv: N = screenUV.add(vec2(x, y).div(screenSize)), w: N = exp(away(uv).sub(here).abs().div(here).mul(-14));
+            const uv: N = screenUV.add(vec2(x, y).div(screenSize)), w: N = exp(range(uv).sub(here).abs().div(here).mul(-14));
             sum.addAssign(raw.sample(uv).r.mul(w));
             all.addAssign(w);
           }
@@ -125,7 +152,7 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
         // Elle n'assombrit que la lumière indirecte : le soleil direct a déjà ses ombres.
         main.contextNode = builtinAOContext(smooth.sample(screenUV).r);
         const color: N = main.getTextureNode('output'), halo: N = (bloom(color, 0.2, 0.6, 0.95) as N).rgb;
-        finish = (rays) => {
+        finish = (rays, last) => {
           // Netteté : chaque point s'écarte un peu de la moyenne de ses voisins, sans jamais les dépasser de beaucoup.
           const near = (x: number, y: number): N => color.sample(screenUV.add(vec2(x, y).div(screenSize))).rgb.min(4);
           const here: N = color.rgb, soft: N = near(1, 0).add(near(-1, 0)).add(near(0, 1)).add(near(0, -1)).mul(0.25).toVar();
@@ -134,19 +161,31 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
           const edge: N = smoothstep(0.35, 0.95, screenUV.sub(0.5).length());
           // Un peu de contraste autour du gris moyen, comme un tirage photo.
           const graded: N = saturation(lit, 1.04).div(0.18).pow(1.04).mul(0.18).mul(mix(vec3(1), vec3(0.76, 0.78, 0.82), edge));
-          return vec4(graded, 1);
+          // Les escaliers et les points isolés se jugent sur l'image telle qu'on la voit : lissage en dernier, tons déjà posés.
+          const seen: N = renderOutput(vec4(graded, 1));
+          return last ? fxaa(seen) as N : seen;
         };
-        pipeline.outputNode = finish(vec3(0));
-        depth = pre.getTextureNode('depth');
+        pipeline.outputColorTransform = false;
+        pipeline.outputNode = finish(vec3(0), false);
+        away = range;
+        deepOf = deep;
       } else if (!dressed && self.shafts?.light.shadow.map?.depthTexture) {
         // Les rayons lisent la carte d'ombre, qui n'existe qu'une fois la première image dessinée.
         dressed = true;
-        const air: N = rtt(airlight(self.shafts, depth!, camera));
+        const air: N = rtt(airlight(self.shafts, deepOf!, camera));
         air.setResolutionScale(0.5);
         // Le grain du parcours s'annule sur un carré de quatre points : d'où seize lectures, à un point de l'image réduite d'écart.
-        let sum: N = vec3(0);
-        for (const x of [-1.5, -0.5, 0.5, 1.5]) for (const y of [-1.5, -0.5, 0.5, 1.5]) sum = sum.add(air.sample(screenUV.add(vec2(x, y).mul(2).div(screenSize))).rgb);
-        pipeline.outputNode = finish!(sum.div(16));
+        // Seuls comptent les voisins de même profondeur : sinon un halo entoure rochers et oiseaux devant le ciel.
+        const rays: N = Fn(() => {
+          const here: N = away!(screenUV).toVar(), sum: N = vec3(0).toVar(), all: N = float(0).toVar();
+          for (const x of [-1.5, -0.5, 0.5, 1.5]) for (const y of [-1.5, -0.5, 0.5, 1.5]) {
+            const uv: N = screenUV.add(vec2(x, y).mul(2).div(screenSize)).toVar(), w: N = exp(away!(uv).sub(here).abs().div(here).mul(-6)).add(0.001).toVar();
+            sum.addAssign(air.sample(uv).rgb.mul(w));
+            all.addAssign(w);
+          }
+          return sum.div(all);
+        })();
+        pipeline.outputNode = finish!(rays, true);
         pipeline.needsUpdate = true;
       }
       pipeline.render();

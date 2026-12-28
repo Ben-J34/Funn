@@ -90,7 +90,7 @@ export function createTrees(q: Quality, tex: Textures, { Tree }: Awaited<ReturnT
     holder.add(trunkMesh);
 
     if (!spot.bare) {
-      const m = new THREE.MeshStandardNodeMaterial({ alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85 });
+      const m = new THREE.MeshStandardNodeMaterial({ alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.85 });
       const foliage: THREE.BufferGeometry = tree.leavesMesh.geometry;
       foliage.computeBoundingBox();
       const { min, max } = foliage.boundingBox!, p: N = positionGeometry;
@@ -98,7 +98,7 @@ export function createTrees(q: Quality, tex: Textures, { Tree }: Awaited<ReturnT
       const reach: N = float(max.y).sub(p.y).div(max.y - min.y).mul((max.x - min.x + max.z - min.z) * 0.22).add(0.6);
       const rim: N = (p.xz.length().div(reach).clamp(0, 1) as N).toVertexStage();
       // Une finesse de moins que la normale : de loin, les aiguilles restent des aiguilles.
-      const bough: N = (texture(tex.pine, uv()) as N).bias(-1).toVar();
+      const bough: N = (texture(tex.pine, uv()) as N).bias(-0.5).toVar();
       const clump: N = (texture(tex.noise, p.xz.add(p.y.mul(0.7)).mul(0.05)) as N).r.toVertexStage();
       m.colorNode = vec4(bough.rgb.mul(vec3(0.62, 0.7, 0.56)).mul(rim.mul(rim).mul(1.1).add(0.3)).mul(clump.add(0.55)), bough.a);
       // Normales du volume entier, et non de chaque carte : l'ombrage tourne autour de l'arbre.

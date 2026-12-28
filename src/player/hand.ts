@@ -9,27 +9,32 @@ import type { Gait } from './gait';
 import { HandRig, SKEW, type Pose } from './handRig';
 import { skinMaterial } from './skin';
 
-export type Motion = 'frapper' | 'piquer' | 'lancer' | 'ligne' | 'ferrer' | 'manger' | 'prendre' | 'poser' | 'ramer' | 'saluer';
+export type Motion = 'frapper' | 'piquer' | 'lancer' | 'darder' | 'ligne' | 'ferrer' | 'manger' | 'prendre' | 'poser' | 'ramer' | 'saluer';
 
 /** Étape d'un geste : instant (0 à 1), rotation de l'épaule (haut-bas, côté), avancée (x, y, z), cassure du poignet. */
 type Key = [t: number, lift: number, turn: number, x: number, y: number, z: number, wrist: number];
 interface Move { seconds: number; hit: number; keys: Key[] }
 
 /** Chaque geste s'arme, porte, puis revient. `hit` : l'instant où il fait effet. */
-const MOVES: Record<Motion, Move> = {
+export const MOVES: Record<Motion, Move> = {
   frapper: { seconds: 0.72, hit: 0.46, keys: [[0, 0, 0, 0, 0, 0, 0], [0.32, 0.62, -0.12, 0.05, 0.03, 0.06, 0.55], [0.46, -0.06, 0.24, -0.09, 0.03, -0.2, -0.85], [0.56, -0.02, 0.2, -0.07, 0.03, -0.16, -0.7], [1, 0, 0, 0, 0, 0, 0]] },
-  piquer: { seconds: 0.6, hit: 0.42, keys: [[0, 0, 0, 0, 0, 0, 0], [0.27, 0.06, -0.05, 0.03, 0.02, 0.17, 0.05], [0.42, 0.02, 0.1, -0.08, 0.05, -0.36, -0.06], [0.55, 0.02, 0.1, -0.07, 0.04, -0.32, -0.04], [1, 0, 0, 0, 0, 0, 0]] },
+  piquer: { seconds: 0.6, hit: 0.42, keys: [[0, 0, 0, 0, 0, 0, 0], [0.27, 0.06, -0.05, 0.03, 0.02, 0.17, 0.05], [0.42, 0.02, 0.1, -0.08, 0.02, -0.2, -0.04], [0.55, 0.02, 0.1, -0.07, 0.015, -0.17, -0.03], [1, 0, 0, 0, 0, 0, 0]] },
   lancer: { seconds: 0.68, hit: 0.44, keys: [[0, 0, 0, 0, 0, 0, 0], [0.32, 0.8, -0.2, 0.08, 0.04, 0.12, 0.5], [0.44, -0.12, 0.2, -0.12, 0.05, -0.26, -0.5], [0.62, -0.5, 0.25, -0.12, -0.08, -0.16, -0.5], [1, 0, 0, 0, 0, 0, 0]] },
+  // La lance reste pointée devant : le poignet défait ce que l'épaule lève.
+  darder: { seconds: 0.7, hit: 0.46, keys: [[0, 0, 0, 0, 0, 0, 0], [0.32, 0.3, -0.1, 0.06, 0.1, 0.2, -0.24], [0.46, 0.06, 0.12, -0.08, 0.06, -0.18, -0.06], [0.64, -0.3, 0.2, -0.1, -0.08, -0.12, -0.1], [1, 0, 0, 0, 0, 0, 0]] },
   ligne: { seconds: 0.95, hit: 0.5, keys: [[0, 0, 0, 0, 0, 0, 0], [0.32, 0.45, -0.15, 0.04, 0.05, 0.1, 0.55], [0.5, -0.12, 0.08, -0.05, 0.02, -0.14, -0.5], [0.66, 0.05, 0.03, -0.02, 0, -0.05, 0.08], [1, 0, 0, 0, 0, 0, 0]] },
   ferrer: { seconds: 0.7, hit: 0, keys: [[0, 0, 0, 0, 0, 0, 0], [0.2, 0.42, -0.1, 0.02, 0.06, 0.1, 0.5], [0.45, 0.34, -0.08, 0.02, 0.05, 0.08, 0.4], [1, 0, 0, 0, 0, 0, 0]] },
   manger: { seconds: 0.95, hit: 0.55, keys: [[0, 0, 0, 0, 0, 0, 0], [0.45, 0.1, 0.1, -0.2, 0.12, 0.2, 0.7], [0.55, 0.1, 0.1, -0.2, 0.1, 0.22, 0.85], [0.66, 0.1, 0.1, -0.2, 0.12, 0.2, 0.7], [1, 0, 0, 0, 0, 0, 0]] },
   prendre: { seconds: 0.48, hit: 0, keys: [[0, 0, 0, 0, 0, 0, 0], [0.38, -0.22, 0.2, -0.12, -0.05, -0.2, -0.4], [1, 0, 0, 0, 0, 0, 0]] },
   ramer: { seconds: 1.5, hit: 0.42, keys: [[0, 0, 0, 0, 0, 0, 0], [0.28, 0.1, 0.16, -0.03, 0.04, -0.12, 0.12], [0.42, -0.02, 0.12, -0.02, -0.03, -0.12, -0.12], [0.76, -0.03, -0.2, 0.03, -0.03, 0, -0.14], [0.87, 0.07, -0.16, 0.03, 0.03, 0, 0.06], [1, 0, 0, 0, 0, 0, 0]] },
-  saluer: { seconds: 1.5, hit: 0.35, keys: [[0, 0, 0, 0, 0, 0, 0], [0.28, 0.42, 0, -0.06, 0.12, -0.1, 1.15], [0.45, 0.42, 0.06, -0.06, 0.13, -0.1, 1.2], [0.6, 0.42, -0.06, -0.06, 0.13, -0.1, 1.2], [0.75, 0.42, 0, -0.06, 0.12, -0.1, 1.15], [1, 0, 0, 0, 0, 0, 0]] },
+  saluer: { seconds: 1.7, hit: 0.35, keys: [[0, -0.35, 0, 0, -0.12, 0, -0.5], [0.26, 0.04, 0, -0.02, 0.03, -0.06, 0.05], [0.4, 0.05, 0.07, -0.02, 0.035, -0.06, 0.08], [0.55, 0.05, -0.05, -0.02, 0.035, -0.06, 0.08], [0.72, 0.04, 0.02, -0.02, 0.03, -0.06, 0.05], [1, -0.35, 0, 0, -0.12, 0, -0.5]] },
   poser: { seconds: 0.75, hit: 0.45, keys: [[0, 0, 0, 0, 0, 0, 0], [0.45, -0.32, 0.18, -0.14, -0.06, -0.24, -0.3], [0.58, -0.3, 0.18, -0.14, -0.05, -0.22, -0.3], [1, 0, 0, 0, 0, 0, 0]] },
 };
 
 const TURN = new THREE.Quaternion(), SWING = new THREE.Quaternion(), ELBOW = new THREE.Vector3();
+
+/** Cassure du poignet à ne jamais dépasser. */
+const STIFF = 0.62;
 
 const ease = (t: number) => t * t * (3 - 2 * t);
 
@@ -64,6 +69,9 @@ export const GRIPS: Partial<Record<NonNullable<Matter['plan']>, Grip>> = {
   panier: { at: 0, along: [-0.85, 0.05, -0.52], edge: [0, 1, 0], elbow: [0.35, -0.4, 0.85], scale: 0.5, hung: true },
   canne: { at: -ROD / 2 + 0.2, along: [-0.32, 0.76, -0.56], edge: [0, 0.6, 0.8], elbow: [0.1, -0.75, 0.55], scale: 0.62 },
 };
+
+/** Mains vides : prête à prendre, ou levée, paume vers l'autre et doigts en l'air. */
+const BARE = { prendre: TOOL, saluer: { ...TOOL, along: [-0.95, 0.12, -0.12], elbow: [0.22, -0.95, 0.3] } satisfies Grip };
 
 /** Rayons que les doigts savent entourer. */
 const [SLIM, BROAD] = [0.008, 0.036];
@@ -217,7 +225,7 @@ export class Hand {
     this.next = null;
     this.empty = !matter;
     this.palm.clear();
-    if (!object || !matter) return;
+    if (!object || !matter) return this.bare(TOOL);
     this.grip = grasp(object, matter);
     this.fingers.quaternion.copy(this.grip.fist);
     this.curl = 0;
@@ -228,6 +236,17 @@ export class Hand {
       this.palm.position.copy(this.rig.hollow(this.grip.radius)).applyQuaternion(this.grip.fist);
     }
     this.palm.add(object);
+  }
+
+  /** Rend à la main vide sa propre pose, au lieu de celle du dernier objet tenu. */
+  private bare({ along, elbow }: Grip): void {
+    const toward = v(...elbow).normalize();
+    this.grip = { fist: turnFist(v(...along).normalize(), toward), elbow: toward, radius: 0.014 };
+    this.fingers.quaternion.copy(this.grip.fist);
+    if (!this.rig) return;
+    this.closed = this.rig.close(this.grip.radius);
+    this.curl = 0;
+    this.rig.pose(this.rig.open);
   }
 
   /** Fixe `child` sur l'objet pris, mais dressé quelle que soit l'inclinaison du manche. */
@@ -253,6 +272,7 @@ export class Hand {
 
   /** Joue un geste ; `hit` est appelé au moment du contact. */
   play(motion: Motion, hit: (() => void) | null = null): void {
+    if (this.empty && !this.next) this.bare(motion === 'saluer' ? BARE.saluer : BARE.prendre);
     this.move = { motion, t: 0, hit };
     this.fire();
   }
@@ -300,10 +320,12 @@ export class Hand {
     if (this.rig) {
       // Le coude suit à moitié : l'avant-bras s'oriente vers lui au lieu de rester raide.
       const pull = ELBOW.set(x, y, z).multiplyScalar(-0.45).addScaledVector(this.grip.elbow, 0.36).normalize();
-      pull.applyQuaternion(SWING.setFromEuler(this.wrist.rotation).multiply(this.grip.fist).invert());
-      const angle = Math.min(0.62, this.rig.fore.angleTo(pull));
-      if (angle > 1e-3) (this.bend.axis.value as THREE.Vector3).crossVectors(this.rig.fore, pull).normalize();
+      pull.applyQuaternion(SWING.copy(this.wrist.quaternion).multiply(this.grip.fist).invert());
+      const wide = this.rig.fore.angleTo(pull), angle = Math.min(STIFF, wide), axis = this.bend.axis.value as THREE.Vector3;
+      if (wide > 1e-3) axis.crossVectors(this.rig.fore, pull).normalize();
       this.bend.angle.value = angle;
+      // Poignet en butée : c'est toute la main qui tourne. Sinon l'avant-bras remonterait vers l'œil, qui le trancherait.
+      if (wide > angle) this.wrist.quaternion.multiply(SWING.setFromAxisAngle(ELBOW.copy(axis).applyQuaternion(this.grip.fist), wide - angle));
     }
     if (this.standing?.parent) this.standing.quaternion.copy(this.standing.parent.getWorldQuaternion(TURN).invert());
   }
