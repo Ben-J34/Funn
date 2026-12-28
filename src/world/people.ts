@@ -133,6 +133,9 @@ function coarse(g: THREE.BufferGeometry, tool: Simplifier, [share, error]: reado
 /** Part des triangles gardée de loin, et écart permis. */
 const FEWER: Record<string, readonly [number, number]> = { peau: [0.25, 0.01], tissu: [0.25, 0.01], cheveux: [0.35, 0.03] };
 
+/** Ligne qui pend du bout d'une canne jusque dans l'eau. */
+const LINE = new THREE.CylinderGeometry(0.004, 0.004, 3.2, 4).translate(0, -1.6, 0);
+
 export class Person<S extends Soul = Soul> {
   /** Où se posent les pieds : le sol, ou un ponton. */
   static floor: (x: number, z: number) => number = heightAt;
@@ -265,7 +268,7 @@ export class Person<S extends Soul = Soul> {
   }
 
   private pole: THREE.Group | null = null;
-  /** Tient un long manche à sa vraie taille, le bout levé devant soi ; `null` pour le ranger. */
+  /** Tient une canne à sa vraie taille, le bout levé devant soi, la ligne à l'eau ; `null` pour la ranger. */
   hold(object: THREE.Object3D | null): void {
     this.pole?.removeFromParent();
     this.pole = null;
@@ -277,6 +280,14 @@ export class Person<S extends Soul = Soul> {
     this.pole.add(object);
     // Le manche est couché sur x : on le tourne vers l'avant, puis on le lève.
     this.pole.rotation.set(0, -Math.PI / 2 - 0.12, 0.5, 'YXZ');
+    let look: THREE.Material | undefined;
+    object.traverse((o) => (look ??= (o as THREE.Mesh).material as THREE.Material | undefined));
+    if (look) {
+      const line = new THREE.Mesh(LINE, look);
+      line.position.x = box.max.x - box.min.x - 0.32;
+      line.quaternion.setFromEuler(this.pole.rotation).invert();
+      this.pole.add(line);
+    }
     this.pole.traverse((o) => (o.castShadow = true));
     this.group.add(this.pole);
   }

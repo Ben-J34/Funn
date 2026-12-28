@@ -117,10 +117,10 @@ export class Settlers extends Company<Guest> {
   }
 
   /** Une lisière cachée, d'où l'on peut marcher jusqu'au grenier. */
-  private edge(v: Visitor): [number, number] | null {
+  private edge(v: Visitor, rank = 0): [number, number] | null {
     const { x, z } = this.heart!;
     for (let i = 0; i < 40; i++) {
-      const a = i * 2.4 + this.time, r = 18 + (i % 5) * 4, q: [number, number] = [x + Math.sin(a) * r, z + Math.cos(a) * r];
+      const a = i * 2.4 + this.time + rank * 2.1, r = 18 + (i % 5) * 4, q: [number, number] = [x + Math.sin(a) * r, z + Math.cos(a) * r];
       if (!this.closed(...q) && !this.seen(v, ...q) && Math.hypot(q[0] - v.eye.x, q[1] - v.eye.z) > 14 && this.reaches(q)) return q;
     }
     return null;
@@ -188,7 +188,7 @@ export class Settlers extends Company<Guest> {
     const p = m.person, { at, who } = p, list = this.posts(who, v.night);
     if (!p.group.visible) {
       const post = list[0], hidden = !this.seen(v, post.x, post.z) || Math.hypot(post.x - v.eye.x, post.z - v.eye.z) > 34;
-      const from = hidden ? null : this.edge(v);
+      const from = hidden ? null : this.edge(v, GUESTS.indexOf(who));
       if (!hidden && !from) return;
       this.enter(m, from ?? [post.x, post.z]);
       m.spot = 0;
@@ -200,6 +200,8 @@ export class Settlers extends Company<Guest> {
     const gap = Math.hypot(at.x - v.eye.x, at.z - v.eye.z), post = this.posted.get(who) ?? list[0];
     if (gap < 12) this.onWord('voisin');
     if (gap < 20 && this.rules.folk.length === GUESTS.length) this.onWord('village');
+    // Avant de s'arrêter pour toi : tu attends peut-être près du foyer froid.
+    if (v.night && who === GUESTS.find((g) => this.rules.has(g)) && !p.route.walking && Math.hypot(at.x - post.x, at.z - post.z) < 0.8) this.kindle();
     if (gap < 3.4 && this.time > this.sulk) {
       // On s'arrête pour toi, mais le poisson n'attend pas : la ligne reste à l'eau.
       p.route.stop();
@@ -225,7 +227,6 @@ export class Settlers extends Company<Guest> {
     p.face = post.yaw;
     if (Math.hypot(at.x - post.x, at.z - post.z) > 0.8) return;
     this.rod(m, !!post.rod);
-    if (v.night && who === GUESTS.find((g) => this.rules.has(g))) this.kindle();
     if (!post.acts.length || p.busy || this.time < (this.acts.get(who) ?? 0)) return;
     const long = p.play(post.acts[Math.floor(this.time * 0.37) % post.acts.length]);
     this.acts.set(who, this.time + long + 0.6 + ((this.time * 3.7) % 3));

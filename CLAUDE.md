@@ -21,7 +21,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, four, cultures, sac, démarche, prise de la main, jungle, élagage, départ, sauvegarde, grande île, marche et rencontre des habitants
+npm test           # règles d'assemblage, plans, ceinture, rangement, radeau, survie, abri, climat, pêche, houle, terrain, four, cultures, sac, démarche, prise de la main, ouvrages solides, étoffes, jungle, élagage, départ, sauvegarde, grande île, marche et rencontre des habitants, village
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
@@ -63,11 +63,12 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Joueur** : `three-player-controller` en vue subjective. Il raisonne en centimètres (échelle 0,01) et ses `setPlayerSpeed`/`setGravity` attendent aussi des centimètres. Ses commandes tactiles sont remplacées par `src/player/touch.ts`, car sa détection rate l'iPad. Pas de bouton de saut au tactile : rien ne le demande pour le moment (Espace au clavier).
 - **Écran** (`src/ui/screen.ts`) : bouton « Plein écran » (touche P), qui verrouille le paysage sur Android. iOS ignore ce verrou et Safari sur iPhone refuse le plein écran : là, le jeu s'installe sur l'écran d'accueil (`public/manifest.webmanifest`). Toute mise à la taille passe par `onResize()`.
 - **Collisions** : maillages fusionnés confiés au contrôleur (`three-mesh-bvh`). Les rochers ont une version allégée.
+  - `solids.ts` (sans Three.js) : fuseaux et planches orientées décrivent tentes, murs, meubles et habitants. Le joueur (`Camp.block()`), les bêtes, les marcheurs et les objets lancés s'y heurtent ; ceux-ci rebondissent et roulent selon leur dureté (`Game.fly()`). Un ouvrage nouveau a ses solides dans `Camp.solids()`.
 - **Arbres** : `@dgreenheck/ez-tree`, chargé à part. Le build vide ses 4 Mo de textures (`vite.config.ts`) : écorce et branches sont les nôtres. Les normales du feuillage sont celles du houppier entier, le cœur est assombri.
 - **Lumière** (`materials.ts`) : `throughLight()` éclaire les feuilles à contre-jour, `caustics()` fait danser la lumière au fond de l'eau.
 - **Feu** (`effects.ts`) : bûches et braises (`hearthGeometry()`), langues de flamme en fondu normal, pas additif, pour rester visibles de jour.
 - **Traces de pas** (`src/world/tracks.ts`) : empreintes instanciées, une réserve fixe (`q.tracks`), effacées en 90 s, seulement sur le sable sec.
-- **Photos et modèles scannés** (`src/assets/`, CC0 sauf la main, MIT ; sources dans `CREDITS.md`) : préparés par `tools/matieres.py`, `tools/feuillage.py` et `tools/modeles.py`, à relancer plutôt que de retoucher les fichiers. Ajouter une photo : une ligne dans `MATTERS`, une dans `PHOTOS` (`textures.ts`), une dans `CREDITS.md`.
+- **Photos et modèles scannés** (`src/assets/`, toutes CC0 ; sources dans `CREDITS.md`) : préparés par `tools/matieres.py`, `tools/feuillage.py` et `tools/modeles.py`, à relancer plutôt que de retoucher les fichiers. Ajouter une photo : une ligne dans `MATTERS`, une dans `PHOTOS` (`textures.ts`), une dans `CREDITS.md`.
   - Une photo est ramenée à une moyenne neutre et **module** une teinte (`gain()`) : la palette reste décidée par le shader. `.c` couleur, `.d` normale (RV) et relief (B).
   - Deux tailles, 1024 et 512, selon `photoSize`. Sur mobile, le relief photographié de la roche et de la falaise n'est pas chargé (`FINE`).
   - Le sol mêle grain de roche et falaise vue en grand. Herbe et mousse sont projetées sur trois axes, sinon elles s'étirent sur les pentes. Une projection sur deux axes avec dérivées explicites a été essayée : plus lente.
@@ -90,8 +91,8 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Mains vides** : bouton « Ranger », touche X, ou la case de l'objet tenu. Ramasser ne remplit plus une main vidée exprès (`Game.free`).
 - **Gestes** (`Game.findGesture()`) : un seul geste proposé à la fois, déduit de l'objet tenu et de ce qui est devant le joueur ; à défaut, `suggest()` propose de prendre ce qui servirait ici. Le geste ne fait effet qu'au contact (`Move.hit` dans `hand.ts`), pas à l'appui.
 - **Main** (`src/player/hand.ts`) : attachée à la caméra, un mouvement par geste (`MOVES`), une prise par outil (`GRIPS`) : point du manche, axe, tranchant, côté du coude. `grasp()` mesure la pièce qui passe dans la main et aligne le poing sur son axe ; sans prise déclarée, la forme décide (long, plat, ramassé). L'avant-bras vise le coude : garder l'axe assez loin de sa direction, sinon le poignet casse.
-  - `handRig.ts` : modèle articulé des profils WebXR (`main.glb`, MIT), recousu et affiné au démarrage. `close(rayon)` plie chaque phalange jusqu'au contact, puis cherche la place du pouce ; une nappe se pince (`sheet`). Les points sont déplacés sur le processeur, seulement pendant que la main s'ouvre ou se ferme : aucun matériau de plus.
-  - `skin.ts` : peau, plis, tendons, veines et ongles calculés, d'après la place de chaque point sur son doigt (`limb`). À juger à pleine résolution : à basse résolution, le relief fin pixelise.
+  - `handRig.ts` : bras articulé (`bras/`, 160 Ko, plus ses deux images), façonné par `tools/bras.py`. `close(rayon)` plie chaque phalange jusqu'au contact, puis cherche la place du pouce ; une nappe se pince (`sheet`). Les points sont déplacés sur le processeur, seulement pendant que la main s'ouvre ou se ferme : aucun matériau de plus.
+  - `skin.ts` : la matière de la peau, d'après les images de `tools/bras.py` (couleur ; normale et creux). Tendons, veines, plis et poils se règlent là-bas. À juger à pleine résolution.
   - Sans le modèle, l'objet tenu s'affiche seul.
 - **Démarche** (`src/player/gait.ts`, sans Three.js) : pas, balancement et flexion des genoux. La caméra bouge par `Player.nod()` seulement ; rien si `prefers-reduced-motion`.
 - **Particules** (`src/world/particles.ts`) : copeaux, étincelles, embruns, sable, fumée, escarbilles ; une réserve, un appel de dessin.
@@ -105,7 +106,8 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Pêche** : règles dans `src/survival/fishing.ts` (attente, frémissement, plongée du bouchon), image dans `src/world/tackle.ts`. Le bouton change de texte et un son prévient : jouable sans voir le bouchon.
 - **Épave** (`src/world/wreck.ts`) : `deckAt()` donne la hauteur du pont incliné, relayée par `Items.groundAt()`. Le joueur y tient par `Player.climb()` ; un maillage simplifié, jamais dessiné, sert aux collisions. Les fouilles (`LOOT` dans `game.ts`) ne se font qu'une fois. Les pages du journal donnent des indices vrais, vérifiés par un test.
 - **Animaux** (`src/world/animals.ts`) : géométrie et mouvements générés ; `lives()` borne leur milieu. Un maillage par bête, articulé dans le vertex shader : attribut `joint` (pivot, membre) et `userData.pose`. Crabes, lapins et râles se chassent ; les lézards (`tiny`) non. Les volées (`Flock`) changent d'arbre quand on approche. Le butin tombe après la chute (`FALL`).
-- **Habitants** (`src/world/people.ts`) : trois adultes façonnés par `tools/personnage.py` à partir des données CC0 de MakeHuman (jamais son code, AGPL) : corps, squelette réduit, vêtements tombés par simulation, cheveux en rubans. Un fichier de 445 à 465 Ko par personne, chargé sur la grande île seulement ; quatre maillages (`peau`, `tissu`, `cheveux`, `oeil`) sur un même squelette ; `_mask` porte les zones de couleur et l'ombre propre. La peau cachée par les vêtements est retirée du fichier. Sans les fichiers, l'île se joue sans eux.
+- **Habitants** (`src/world/people.ts`) : six adultes façonnés par `tools/personnage.py` à partir des données CC0 de MakeHuman (jamais son code, AGPL) : corps, squelette réduit, vêtements tombés par simulation, cheveux en rubans. `PEOPLE` y décrit chacun, `STYLE` ses cheveux, sa barbe, son châle. Un fichier de 470 à 730 Ko par personne ; quatre maillages (`peau`, `tissu`, `cheveux`, `oeil`) sur un même squelette ; `_mask` porte les zones de couleur et l'ombre propre. La peau cachée par les vêtements est retirée du fichier. Les trois du foyer se chargent sur la grande île seulement ; les trois du village, quand un grenier est debout. Sans les fichiers, l'île se joue sans eux.
+  - `sway.ts` (sans Three.js) : pans du pagne et cheveux longs, en files de points qui pèsent, prennent le vent et contournent les jambes. Rien si la personne est loin.
   - Matières calculées ici, créées avant `warmUp()`. Cheveux et yeux sur le calque `DETAIL` : l'occlusion verrait les mèches comme des planches.
   - De loin (`folkRange`), `meshoptimizer` donne au chargement un second ordre de triangles, trois fois plus court, sur les mêmes points. Un regroupement par cases a été essayé : il trouait les vêtements.
   - `Person.update()` : souffle, appui, clignement, regard (les yeux d'abord, la tête ensuite, dans un angle limité), marche, geste, objet tenu à gauche (`carry()`).
@@ -116,6 +118,12 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
   - Un manque est un rôle, mimé, jamais une matière nommée. Une parure est toujours acceptée ; ce qui est instable, jamais.
   - Personne n'apparaît ni ne disparaît sous les yeux du joueur. `FURNITURE` dit ce que l'on contourne autour du foyer : à tenir à jour avec ce que `traces.ts` y pose.
   - Sauvé dans `lands.grande.folk` (`Bond`).
+- **Village** : règles dans `src/survival/village.ts` (sans Three.js), ouvrages dans `src/world/steading.ts`, mise en scène dans `src/world/hamlet.ts`. `company.ts` porte ce que les gens du foyer et ceux du village ont en commun (marcher, s'éviter, se montrer hors de vue).
+  - Le grenier en est le cœur : seuls comptent les ouvrages à moins de `REACH` mètres. Quelqu'un vient s'il y a un lit de plus (`shelterBeds()`), quatre vivres par personne, et sa raison à lui (`CALLS`) : ponton pour le passeur, semis pour la semeuse, tous deux amis du foyer ; établi pour le charpentier, naufragé, qui n'attend personne.
+  - `advance()` calcule leur travail d'après `days`, par pas : pêche, semis et récolte, claies et murs. Trois fois moins vite quand on est au loin, moins encore si le grenier est vide. Rien n'est jamais détruit, personne ne part.
+  - Grenier et établi sont des coffres (`Structure.stash`) dont les premières réserves se voient ; `stores()` dit ce que le grenier accepte. `SHELVES` (`ui/bench.ts`) leur donne leurs mots.
+  - Ponton : `Camp.deckAt()` donne sa hauteur, rampe comprise, relayée à `Items.groundAt()`, `Person.floor` et `Player.planks`. C'est le seul maillage ajouté au contrôleur en cours de partie (`Player.setDecks()`).
+  - Les ouvrages se bâtissent partout ; on ne vient s'installer que sur la grande île. Sauvé dans `lands.grande.village`.
 - **Essaims** (`src/world/swarms.ts`) : papillons, lucioles, poissons, entièrement dans le vertex shader. Papillons et lucioles suivent le joueur dans un carré qui se referme sur lui-même. 
 - **Temps et météo** (`src/survival/climate.ts`, sans Three.js) : tout découle de `days`, seul nombre sauvegardé. Cycle de 20 min, dont 64 % de jour ; dépressions déterministes, toujours annoncées par les nuages. Froid de la nuit et de la pluie dans `chill` ; un toit (`abri`) protège le joueur et le feu.
 - **Ciel** (`src/world/sky.ts`) : table `HOURS` de teintes par hauteur de soleil, interpolée dans des uniforms. Une seule lumière directionnelle, soleil puis lune ; elle change de direction à `HANDOVER`, où son éclat est nul. L'ambiance est recalculée dans la même texture quand le soleil a bougé de `skyStep`. Three ne rafraîchit un matériau sans nœud que si `environmentIntensity` change : `SkyCycle` la fait varier d'un écart infime, ne pas l'enlever.
@@ -132,4 +140,4 @@ WebGPU exige HTTPS ou `localhost` : par l'adresse IP du réseau local, un télé
 
 ## Suite envisagée
 
-La grande île, par étapes : le village ; le mystère des pierres et une vraie fin. Aussi : usure des outils, écume persistante.
+La grande île : le mystère des pierres et une vraie fin. Aussi : usure des outils, écume persistante.
