@@ -91,3 +91,9 @@ export function advice(base: Matter, parts: readonly Part[]): string {
   if (!s.bed) return 'Ni vent, ni pluie. Il ne manque qu’une litière.';
   return kind === 'cabane' && !s.door ? 'Le froid n’entre plus que par-devant.' : 'Ni vent, ni pluie. Tu y es bien.';
 }
+
+/** Dormeurs qu'un abri loge : un sous tout toit, deux dans une cabane close. */
+export function shelterBeds(base: Matter, parts: readonly Part[]): number {
+  const s = shelterState(base, parts);
+  return s.roof ? (s.whole && kindOf(base) === 'cabane' ? 2 : 1) : 0;
+}

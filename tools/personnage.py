@@ -34,6 +34,19 @@ PEOPLE = {
     'vanniere': dict(sex='female', old=0.16, muscle=0.12, weight=-0.35, height=0.1, race={'african': 0.2, 'asian': 0.24, 'caucasian': 0.56}, more={
         'head/head-oval': 0.6, 'head/head-fat-decr': 0.5, 'head/head-age-incr': 0.25, 'expression/units/caucasian/mouth-corner-puller': 0.22, 'cheek/l-cheek-bones-incr': 0.3, 'cheek/r-cheek-bones-incr': 0.3, 'chin/chin-width-decr': 0.5, 'chin/chin-bones-decr': 0.35, 'neck/neck-scale-horiz-decr': 0.3, 'nose/nose-width2-decr': 0.25, 'nose/nose-point-up': 0.15,
         'mouth/mouth-upperlip-volume-incr': 0.35, 'mouth/mouth-lowerlip-volume-incr': 0.35, 'eyebrows/eyebrows-trans-down': 0.12, 'stomach/stomach-tone-incr': 0.4}),
+    'passeur': dict(sex='male', old=0.2, muscle=0.5, weight=-0.5, height=-0.05, race={'african': 0.3, 'asian': 0.3, 'caucasian': 0.4}, more={
+        **FACE, 'head/head-oval': 0.5, 'nose/nose-width2-decr': 0.1, 'stomach/stomach-tone-incr': 0.8, 'torso/torso-vshape-incr': 0.2, 'mouth/mouth-lowerlip-volume-incr': 0.3}),
+    'semeuse': dict(sex='female', old=0.4, muscle=0.3, weight=0.2, height=-0.12, race={'african': 0.34, 'asian': 0.2, 'caucasian': 0.46}, more={
+        **FACE, 'head/head-round': 0.4, 'cheek/l-cheek-bones-incr': 0.25, 'cheek/r-cheek-bones-incr': 0.25, 'mouth/mouth-lowerlip-volume-incr': 0.25}),
+    'charpentier': dict(sex='male', old=0.5, muscle=0.6, weight=0.25, height=0.0, race={'african': 0.02, 'asian': 0.02, 'caucasian': 0.96}, more={
+        'head/head-square': 0.4, 'nose/nose-hump-incr': 0.3, 'nose/nose-width2-incr': 0.2, 'chin/chin-width-incr': 0.3, 'eyebrows/eyebrows-trans-down': 0.3, 'torso/torso-vshape-incr': 0.1}),
+}
+
+
+# Coiffure (et longueur des boucles), barbe (et longueur des poils), châle sur les épaules, pagne long.
+STYLE = {
+    'ancienne': dict(hair='chignon', shawl=True, long=True), 'pecheur': dict(hair='boucles', curls=1, beard=1), 'vanniere': dict(hair='longs'),
+    'passeur': dict(hair='boucles', curls=0.72, beard=0.7), 'semeuse': dict(hair='chignon', long=True), 'charpentier': dict(hair='boucles', curls=0.5, beard=2.1, shawl=True, long=True),
 }
 
 
@@ -511,7 +524,7 @@ def scalp(base, low=0):
 
 
 # Front dégagé ou non : de combien la naissance des cheveux descend.
-LOW = {'ancienne': 0.05, 'pecheur': 0.04, 'vanniere': 0.1}
+LOW = {'ancienne': 0.05, 'pecheur': 0.04, 'vanniere': 0.1, 'passeur': 0.06, 'semeuse': 0.05, 'charpentier': 0.0}
 
 
 def beard(base):
@@ -560,7 +573,8 @@ def hair(name, skin, base, heads, rand):
         flat, n = skin.push(out.reshape(-1, 3), 0.0015)
         return flat.reshape(out.shape), unit(ns + side * (np.cos(a) * 0.5)[..., None])
 
-    if name == 'pecheur':
+    style = STYLE[name]
+    if style['hair'] == 'boucles':
         # Des boucles souples, en bataille : elles partent de l'épi et retombent sur le front, les oreilles et la nuque.
         many = 1150
         p, n, _ = skin.scatter(np.where(roots > 0, 0.25 + roots, 0), many, rand)
@@ -571,7 +585,7 @@ def hair(name, skin, base, heads, rand):
             d = unit(d - m * (d * m).sum(1, keepdims=True))
             return d * 0.8 + m * (0.42 - 0.75 * t) + stray * 0.5
         front = np.clip((p[:, 2] - at('head')[2] - 0.05) / 0.05, 0, 1)
-        long = rand.uniform(0.045, 0.082, many) * (1 - 0.35 * front) * np.interp(p[:, 1] - at('head')[1], [-0.03, 0.05, 0.12], [0.55, 0.85, 1])
+        long = style['curls'] * rand.uniform(0.045, 0.082, many) * (1 - 0.35 * front) * np.interp(p[:, 1] - at('head')[1], [-0.03, 0.05, 0.12], [0.55, 0.85, 1])
         path, ns = grow(p, n, 9, long, way, rand.uniform(0.004, 0.02, many) * np.interp(p[:, 1] - at('head')[1], [-0.02, 0.08], [0.45, 1]), lambda t: 0.1 + 0.5 * t)
         path, ns = curl(path, ns, 0.0085, rand.uniform(1.0, 1.9, many), 210, 0.55)
         parts.append(ribbons(path, ns, rand.uniform(0.007, 0.0115, many), rand, 0.45))
@@ -579,11 +593,12 @@ def hair(name, skin, base, heads, rand):
         p, n, _ = skin.scatter(np.where(roots > 0, 0.4 + roots, 0), 520, rand)
         path, ns = grow(p, n, 4, rand.uniform(0.018, 0.03, len(p)), lambda q, m, t: unit((q - whorl) - m * ((q - whorl) * m).sum(1, keepdims=True)) + m * 0.12, 0.003, lambda t: 0.4)
         parts.append(ribbons(path, ns, rand.uniform(0.012, 0.017, len(p)), rand, 0.6))
-        p, n, _ = skin.scatter(beard(base), 1900, rand)
-        lean = rand.normal(0, 0.24, p.shape)
-        path, ns = grow(p, n, 3, rand.uniform(0.004, 0.0088, len(p)), lambda q, m, t: np.array([0, -1, 0.1]) + m * 0.3 + lean, 0.001, lambda t: 0.2)
-        parts.append(ribbons(path, ns, rand.uniform(0.0022, 0.0036, len(p)), rand, 0.2, 1))
-    elif name == 'vanniere':
+        if style.get('beard'):
+            p, n, _ = skin.scatter(beard(base), 1900, rand)
+            lean = rand.normal(0, 0.24, p.shape)
+            path, ns = grow(p, n, 3, style['beard'] * rand.uniform(0.004, 0.0088, len(p)), lambda q, m, t: np.array([0, -1, 0.1]) + m * 0.3 + lean, 0.001, lambda t: 0.2)
+            parts.append(ribbons(path, ns, rand.uniform(0.0022, 0.0036, len(p)), rand, 0.2, 1))
+    elif style['hair'] == 'longs':
         LAY = 0.004
         # Longs, ondulés, à demi relevés : le dessus se noue derrière la tête, le reste tombe dans le dos et devant l'épaule.
         many = 900
@@ -650,7 +665,7 @@ def hair(name, skin, base, heads, rand):
         ball = np.stack([np.cos(a) * np.sqrt(1 - h ** 2), np.sin(a) * np.sqrt(1 - h ** 2), h * 0.72], -1)
         parts.append(ribbons(knot + [0, 0, -0.006] + ball * r[..., None], unit(ball), rand.uniform(0.008, 0.014, m), rand, 0.8))
     # Sourcils : de petits traits couchés le long de l'arcade.
-    m = 210 if name == 'pecheur' else 130
+    m = 210 if PEOPLE[name]['sex'] == 'male' else 130
     for s in (1, -1):
         t = rand.random(m)
         x = np.interp(t, [0, 1], [0.13, 0.62])
@@ -877,7 +892,7 @@ def pack(name, z, base, uvs, groups, rig, skin, body, out):
         if k.startswith('finger') or k[:-2] in ('lowerarm01', 'lowerleg01', 'toes'):
             r = 0.012 if k.startswith('finger') else 0.045
             red = np.maximum(red, np.exp(-(np.linalg.norm(b - heads[at[k]], axis=1) / r) ** 2 * 0.6) * 0.8)
-    stubble = np.maximum(roots, beard(base) * 0.8 if name == 'pecheur' else 0)
+    stubble = np.maximum(roots, beard(base) * 0.8 if STYLE[name].get('beard') else 0)
     tris = triangles(back.reshape(-1, 4))
     meshes = {'peau': dict(p=b[who], n=n[who], uv=uvs[corners[:, 1]], tris=tris, joints=rig.index[who], weights=rig.weight[who],
                            mask=np.stack([soft(lip, body, 1), soft(red, body, 3), soft(stubble, body, 1), soft(sky, body, 1)], 1)[who])}
@@ -947,7 +962,7 @@ def dress(name, v, heads, rig, body, skin):
     np.put_along_axis(full, rig.index[:BODY], rig.weight[:BODY], 1)
     trunk = full[:, arms].sum(1) < 0.12
     waist, chest, knee = (heads[at[k], 1] for k in ('spine04', 'spine01', 'lowerleg01.L'))
-    made, cords, old, man = {}, [], name == 'ancienne', name == 'pecheur'
+    made, cords, old, man, shawl, long = {}, [], name == 'ancienne', PEOPLE[name]['sex'] == 'male', STYLE[name].get('shawl'), STYLE[name].get('long')
     top = waist + (-0.005 if man else -0.012)
     if not man:
         # Une bande de toile serrée sur la poitrine, retenue par un lien passé derrière la nuque.
@@ -964,7 +979,7 @@ def dress(name, v, heads, rig, body, skin):
         pleat = sum(np.sin(col * f + g + row * 0.6) * a for f, g, a in ((11, 0.4, 1), (17, 2.1, 0.8), (26, 4.0, 0.5))) * 0.0022 * np.interp(row, [0, 0.35, 0.9, 1], [0.1, 0.55, 1, 0.3])
         wide = gaussian_filter(wide, (1.5, 2), mode='nearest') + pleat
         made['bandeau'] = c + (c - mid) * [1, 0, 1] * ((wide / rad - 1) * np.interp(row, [0, 0.15, 0.6, 0.97, 1], [0.7, 1, 1, 0.2, 0]))[..., None]
-    if old: made['cloth'] = wrap(b, body, trunk, top, knee - 0.1, 0.06, 1.1, 5, start=0.9, long=hem(top - knee + 0.12, top - knee + 0.04, top - knee - 0.02, 4))
+    if long: made['cloth'] = wrap(b, body, trunk, top, knee - 0.1, 0.06, 1.1, 5, start=0.9, long=hem(top - knee + 0.12, top - knee + 0.04, top - knee - 0.02, 4))
     elif man: made['cloth'] = wrap(b, body, trunk, top, knee, 0.035, 1.08, 3, rows=52, start=1.15, span=2 * np.pi + 0.5, long=hem(0.43, 0.37, 0.215, 3))
     else: made['cloth'] = wrap(b, body, trunk, top, knee, 0.035, 1.08, 6, rows=52, start=1.15, span=2 * np.pi + 0.5, long=hem(0.39, 0.35, 0.215, 6))
     waistline = made['cloth'][1]
@@ -978,21 +993,21 @@ def dress(name, v, heads, rig, body, skin):
     f = np.linspace(0, 2 * np.pi, 16, endpoint=False)[:, None]
     for k, tilt in ((0, 0.5), (1, -0.6)):
         cords.append(('sash', *cord(spot + out * (0.009 + 0.004 * k) + (np.cos(f) * along + np.sin(f) * unit(np.array([0, 1, 0]) + out * tilt)) * 0.0085, 0.0042, True)))
-    for k, (long, way) in enumerate(((0.15, 0.022), (0.115, -0.014))):
+    for k, (far_, way) in enumerate(((0.15, 0.022), (0.115, -0.014))):
         t = np.linspace(0, 1, 9)[:, None]
-        far = np.array([made['cloth'][int(np.clip(1 + long * h / 0.2 * (len(made['cloth']) - 2) * 0.9, 1, len(made['cloth']) - 1)), col] for h in t[:, 0]])
-        line = np.stack([far[:, 0], spot[1] - long * t[:, 0], far[:, 2]], 1) + out * (0.008 + 0.002 * k) + along * way * np.sqrt(t)
+        far = np.array([made['cloth'][int(np.clip(1 + far_ * h / 0.2 * (len(made['cloth']) - 2) * 0.9, 1, len(made['cloth']) - 1)), col] for h in t[:, 0]])
+        line = np.stack([far[:, 0], spot[1] - far_ * t[:, 0], far[:, 2]], 1) + out * (0.008 + 0.002 * k) + along * way * np.sqrt(t)
         cords.append(('hang', *cord(line, 0.0036)))
-    if old:
-        below = tuple(np.concatenate(x) for x in zip(points(made['bandeau']), points(made['cloth'][:30])))
-        made['shawl'] = wrap(b, body, b[:, 1] < heads[at['neck03'], 1] + 0.02, heads[at['neck01'], 1] + 0.028, waist, 0.02, 1.06, 9, cols=132, rows=44, span=2 * np.pi + 0.62, start=-0.2, long=0.4, gap=0.004, over_points=below)
+    if shawl:
+        below = tuple(np.concatenate(x) for x in zip(*(points(c) for c in ([made['bandeau']] if 'bandeau' in made else []) + [made['cloth'][:30]])))
+        made['shawl'] = wrap(b, body, b[:, 1] < heads[at['neck03'], 1] + 0.02, heads[at['neck01'], 1] + (0.028 if old else -0.012), waist, 0.02 if old else 0.07, 1.06, 9, cols=132, rows=44, span=2 * np.pi + 0.62, start=-0.2, long=0.4, gap=0.004, over_points=below)
     # --- Collier : un lien autour du cou, et sa goutte de pierre au creux de la gorge.
     neck = heads[at['neck01']]
     over = Skin(skin.base, skin.tris, b)
     flesh = full[:, [at['jaw'], at['head'], *arms]].sum(1) < 0.3
     over.v, over.n = b[flesh], over.n[flesh]
     over.tree = cKDTree(over.v)
-    if not old:
+    if not shawl:
         f = np.linspace(0, 2 * np.pi, 48, endpoint=False)
         dip = (0.5 + 0.5 * np.cos(f)) ** 1.6
         loop = np.stack([np.sin(f) * 0.085, neck[1] + 0.042 - dip * 0.115, neck[2] + 0.005 + np.cos(f) * 0.1], 1)
@@ -1036,7 +1051,7 @@ def lines(name, z, heads):
     for tag, a in zip('ABCDEF', np.pi * np.array([1, 3, 5, -5, -3, -1]) / 6):
         col = np.abs((ang - a + np.pi) % (2 * np.pi) - np.pi).argmin()
         out.append(('pagne' + tag, 'root', c[[int(rows * k) for k in (0.1, 0.42, 0.72)] + [-1], col], a))
-    if name == 'vanniere':
+    if STYLE[name]['hair'] == 'longs':
         h, n = z['hp'], heads[at['head']]
         for tag, a in (('F', 0.95), ('G', -0.95), ('B', np.pi)):
             turn = np.arctan2(h[:, 0], h[:, 2] - n[2] + 0.02)
@@ -1068,7 +1083,7 @@ def make(name):
     v, heads = person(name, base, rig)
     skin = Skin(base[:BODY], body, v[:BODY])
     made = dict(v=v, heads=heads, **dress(name, v, heads, rig, body, skin))
-    made.update(zip(('hp', 'hn', 'huv', 'ht', 'hs', 'hk'), hair(name, skin, base, heads, np.random.default_rng(11))))
+    made.update(zip(('hp', 'hn', 'huv', 'ht', 'hs', 'hk'), hair(name, skin, base, heads, np.random.default_rng(11 + max(0, list(PEOPLE).index(name) - 2)))))
     with tempfile.TemporaryDirectory() as tmp:
         pack(name, made, base, uvs, groups, rig, skin, body, tmp)
         run = lambda *a: subprocess.run(['npx', '-y', '@gltf-transform/cli@4.5.1', *a], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

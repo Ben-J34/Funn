@@ -50,9 +50,9 @@ export const WARES: Record<Who, { matter: Matter; rare: number }[]> = {
 export function worth(m: Matter): number {
   return 0.35 + 0.9 * Math.max(...Object.values(usesOf(m))) + 0.4 * (Math.min(6, pieceCount(m)) - 1) + (m.plan ? 0.3 : 0) + (isGift(m) ? 2 : 0);
 }
-const isGift = (m: Matter) => m.plan === 'parure';
+export const isGift = (m: Matter) => m.plan === 'parure';
 /** Ce qui bat, luit et tremble leur fait peur. */
-const isDread = (m: Matter) => m.props.instabilite > 0.5;
+export const isDread = (m: Matter) => m.props.instabilite > 0.5;
 
 export interface Reply {
   sign: Sign;

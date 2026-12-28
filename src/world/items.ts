@@ -538,6 +538,34 @@ export class Items {
         for (const x of [-0.06, 0.16]) wrap(long / 2 + x, 0.2);
         return true;
       }
+      case 'grenier':
+      case 'atelier':
+      case 'ponton':
+        // Les panneaux à plat l'un sur l'autre, ce qui les portera posé dessus.
+        for (let i = 0; i < (m.plan === 'atelier' ? 1 : 2); i++) {
+          const c = add(pick('bois', 'bambou', 'os'));
+          c.geometry = SMALL_LATTICE;
+          c.position.y = i * 0.07;
+          c.rotation.y = i * 0.12;
+        }
+        for (const z of [-0.14, 0.12]) shaft(1.15, 0, z).position.y = 0.12;
+        if (m.plan === 'grenier') for (let i = 0; i < 2; i++) {
+          const c = add(pick('fougere', 'peau', 'toile'));
+          c.position.set(i * 0.5 - 0.25, 0.14, 0);
+          c.rotation.y = i * 1.4;
+        }
+        if (m.plan === 'atelier') add(pick('pierre', 'silex', 'cuivre')).position.set(0.12, 0.14, 0.02);
+        return true;
+      case 'puits': {
+        for (let i = 0; i < 5; i++) {
+          const s = add(pick('pierre', 'silex', 'cuivre')), a = i * 1.257;
+          s.position.set(Math.cos(a) * 0.17, 0, Math.sin(a) * 0.17);
+          s.rotation.y = i * 2.1;
+        }
+        shaft(0.8).position.y = 0.11;
+        wrap(0, 0.17).position.y = 0.12;
+        return true;
+      }
       case 'ossature':
         for (let i = 0; i < 5; i++) shaft(1.5, 0, (i - 2) * 0.07).position.y = i % 2 ? 0.05 : 0;
         for (const x of [-0.45, 0.45]) wrap(x, 0.34);
@@ -682,9 +710,12 @@ export class Items {
     return { deep: r - hit.distance, n: p.clone().sub(hit.point).normalize() };
   }
 
-  /** Sol, dessus de rocher ou pont de l'épave ; `above` : hauteur d'où l'on sonde. */
+  /** Tablier d'un ponton, s'il y en a un là. */
+  planks: (x: number, z: number) => number | null = () => null;
+
+  /** Sol, dessus de rocher, ponton ou pont de l'épave ; `above` : hauteur d'où l'on sonde. */
   groundAt(x: number, z: number, above = 1.6): number {
-    const deck = deckAt(x, z);
+    const deck = deckAt(x, z) ?? this.planks(x, z);
     if (deck !== null) return deck;
     const ground = heightAt(x, z);
     const hit = this.rocks.raycastFirst(new THREE.Ray(new THREE.Vector3(x, ground + above, z), new THREE.Vector3(0, -1, 0)), THREE.DoubleSide);

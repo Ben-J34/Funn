@@ -19,7 +19,7 @@ import { LANDFALL } from './survival/voyage';
 import { HEARTH } from './world/grande';
 import { isle } from './world/isle';
 import { Folk } from './world/folk';
-import { loadPeople } from './world/people';
+import { Person, loadPeople } from './world/people';
 import { FOLK } from './survival/meeting';
 import { CLEARED, createTraces, hearthSolids } from './world/traces';
 import { Rain } from './world/rain';
@@ -28,6 +28,8 @@ import { heightAt, shoreZ } from './world/terrain';
 import { rockMaterial, soaked, terrainMaterial, windForce, woodMaterial } from './world/materials';
 import { Animals } from './world/animals';
 import { Camp } from './world/camp';
+import { Settlers } from './world/hamlet';
+import { jettyDeck } from './world/steading';
 import { Effects } from './world/effects';
 import { Items } from './world/items';
 import { loadModels } from './world/models';
@@ -140,6 +142,8 @@ async function boot(): Promise<void> {
   // Le foyer des autres a, lui aussi, son sol battu.
   const beaten = first ? [] : [{ ...HEARTH, radius: 3.4 }], camp = new Camp(items, (ground) => zones.setBare([...ground, ...beaten]));
   zones.setBare(beaten);
+  items.planks = player.planks = (x, z) => camp.deckAt(x, z);
+  camp.onJetty = (all) => player.setDecks(all.map(jettyDeck));
   if (!first) {
     const roof = assemble([BASES.fougere, BASES.bois, BASES.liane]).item, tent = assemble([roof, BASES.bois]).item;
     camp.aside = { x: HEARTH.x, z: HEARTH.z, solids: hearthSolids() };
@@ -154,13 +158,24 @@ async function boot(): Promise<void> {
     effects.ignite(embers, 1e7, 0.4);
   }
   // Ceux qui vivent ici. Si leurs fichiers manquent, l'île se joue sans eux.
-  const people = await folkFiles, folk = people && new Folk(people, items, (x, z, reach) => forest.near(x, z, reach) || camp.closed(x, z, reach), load()?.lands.grande?.folk);
+  const people = await folkFiles, solid = (x: number, z: number, reach: number) => forest.near(x, z, reach) || camp.closed(x, z, reach), folk = people && new Folk(people, items, solid, load()?.lands.grande?.folk);
   if (people) scene.add(...people.map((p) => p.group));
+  Person.floor = (x, z) => camp.deckAt(x, z) ?? heightAt(x, z);
+  // Ceux qui viendront peut-être : chargés seulement quand un grenier est debout.
+  let ready = false;
+  const settlers = first ? null : new Settlers(items, solid, camp, async (who) => {
+    const guests = await loadPeople(who, tex, q.folkRange);
+    for (const g of guests) {
+      scene.add(g.group);
+      if (ready) await renderer.compileAsync(g.group, camera, scene).catch(() => {});
+    }
+    return guests;
+  }, load()?.lands.grande?.village, load()?.days ?? climate.days);
   scene.add(raft.group, animals.group, swarms.group, camp.group, tackle.group);
   const thumbs = new Thumbs(renderer, items, view.backend === 'WebGL2');
   const hand = new Hand(tex, models, isTouch);
   hand.aspect = camera.aspect;
-  const game = new Game({ folk, thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
+  const game = new Game({ folk, settlers, thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
 
   bindFullscreen(isTouch, (text) => game.toast(text));
   onResize(() => {
@@ -180,6 +195,8 @@ async function boot(): Promise<void> {
     start.onclick = () => location.reload();
   };
 
+  await settlers?.prepare();
+  ready = true;
   const eye = new THREE.Vector3();
   const clock = new THREE.Timer();
   await forge.ready;
@@ -191,7 +208,7 @@ async function boot(): Promise<void> {
   await step('Tu ouvres les yeux', 0.9);
   scene.updateMatrixWorld(true);
   ocean.update(renderer, camera, camera.getWorldPosition(eye), 0);
-  warmUp(scene, items, effects.samples(), people?.map((p) => p.group) ?? [], () => view.render(scene, camera));
+  warmUp(scene, items, effects.samples(), [...(people ?? []), ...(settlers?.guests ?? [])].map((p) => p.group), () => view.render(scene, camera));
   let frame = 0;
   renderer.setAnimationLoop((t) => {
     clock.update(t);
@@ -219,7 +236,7 @@ async function boot(): Promise<void> {
     hud.tick();
   });
 
-  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, people, folk, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
+  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, people, folk, settlers, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
 
   start.disabled = false;
   start.style.removeProperty('--p');

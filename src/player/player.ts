@@ -23,6 +23,29 @@ export class Player {
   /** Debout sur l'épave : la mer est dessous, plus autour. */
   private perch: ((x: number, z: number) => number | null) | null = null;
 
+  /** Hauteur d'un ponton sous un point, ou null : on y marche au-dessus de l'eau. */
+  planks: (x: number, z: number) => number | null = () => null;
+  private readonly decks: ReturnType<playerController['addCollider']>[] = [];
+
+  /** Tabliers des pontons : ajoutés et retirés en cours de partie, au contraire du reste. */
+  setDecks(sources: THREE.Object3D[]): void {
+    for (const d of this.decks.splice(0)) this.body.removeCollider(d);
+    for (const source of sources) {
+      source.updateMatrixWorld(true);
+      this.decks.push(this.body.addCollider({ motion: 'static', shape: { kind: 'mesh', source }, useWorker: false }));
+    }
+  }
+
+  /** Eau où l'on trempe ; nulle sur l'épave et sur un ponton. */
+  get depth(): number {
+    const p = this.position;
+    return this.deck || this.perch || this.dry(p) ? 0 : Math.max(0, -heightAt(p.x, p.z));
+  }
+  private dry({ x, y, z }: THREE.Vector3): boolean {
+    const floor = this.planks(x, z);
+    return floor !== null && y > floor + this.body.getCapsuleGroundHeight() - 0.35;
+  }
+
   constructor(private readonly camera: THREE.PerspectiveCamera, private readonly touch: boolean) {}
 
   async init(scene: THREE.Scene, canvas: HTMLElement, colliders: THREE.Object3D[], spawn: THREE.Vector3, yaw: number) {
@@ -149,8 +172,7 @@ export class Player {
       this.position.set(d.x, d.y + 0.12 + this.body.getCapsuleGroundHeight(), d.z);
       return;
     }
-    const p = this.position;
-    const depth = this.perch ? 0 : Math.max(0, -heightAt(p.x, p.z));
+    const depth = this.depth;
     const drag = 1 - 0.6 * Math.min(1, depth / MAX_DEPTH);
     this.body.setPlayerSpeed((WALK * drag) / SCALE);
     this.body.setPlayerRunSpeed(((this.canRun ? RUN : WALK) * drag) / SCALE);
@@ -164,7 +186,7 @@ export class Player {
       else if (after.y < floor + this.body.getCapsuleGroundHeight() + 0.4) this.safe.copy(after).setY(after.y + 0.05);
       return;
     }
-    if (-heightAt(after.x, after.z) > MAX_DEPTH) this.body.reset(this.safe);
+    if (this.depth > MAX_DEPTH) this.body.reset(this.safe);
     else this.safe.copy(after);
   }
 }

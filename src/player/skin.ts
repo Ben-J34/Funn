@@ -43,7 +43,7 @@ export function skinMaterial(tex: Textures, maps: SkinMaps, wrist: THREE.Vector3
     return turn((positionGeometry as N).sub(pivot)).add(pivot);
   })() as N;
   // La crasse et le sel se logent dans les creux et par plaques.
-  let skin: N = photo.mul(fine.g.mul(0.2).add(0.76));
+  let skin: N = photo.mul(vec3(0.9, 0.98, 1.02)).mul(fine.g.mul(0.24).add(0.7));
   const dirt: N = smoothstep(0.55, 0.8, broad.r).mul(0.16).add(smoothstep(0.42, 0.1, relief.z).mul(0.2)).add(groove.mul(0.5)).clamp(0, 0.7);
   skin = mix(skin, vec3(0.13, 0.085, 0.055), dirt);
   skin = mix(skin, vec3(0.5, 0.41, 0.31), smoothstep(0.72, 0.82, fine.r).mul(smoothstep(0.5, 0.65, broad.g)).mul(0.22));
@@ -53,6 +53,6 @@ export function skinMaterial(tex: Textures, maps: SkinMaps, wrist: THREE.Vector3
   m.aoNode = shade.mul(smoothstep(0.1, 0.5, relief.z).mul(0.45).add(0.55));
   m.roughnessNode = mix(float(0.6).sub(grain.mul(0.12)).add(smoothstep(0.5, 0.3, relief.z).mul(0.15)), float(0.46), nail.mul(float(1).sub(free)));
   const flat: N = float(1).sub(nail.max(groove));
-  m.normalNode = (normalMap(vec3(relief.xy, 1), vec2(flat, flat)) as N).add(embossed(height)).sub(normalView).normalize();
+  m.normalNode = (normalMap(vec3(relief.xy, 1), vec2(flat.mul(1.5))) as N).add(embossed(height)).sub(normalView).normalize();
   return m;
 }

@@ -14,7 +14,7 @@ const GAP = 0.8;
 
 export type Obstacle = 'cap' | 'elan' | 'charge' | 'courant' | 'vivres' | 'temps';
 
-const edible = (m: Matter) => familyOf(m) === 'vivre' && m.props.instabilite < 0.5;
+export const edible = (m: Matter) => familyOf(m) === 'vivre' && m.props.instabilite < 0.5;
 
 /** Ce qui se mange dans le sac, en portions ; ce qui remue encore ne compte pas. */
 export function rations(stacks: readonly Stack[]): number {

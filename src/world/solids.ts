@@ -32,18 +32,19 @@ export function moved(s: Solid, x: number, y: number, z: number, yaw: number): S
 
 export interface Touch { /** Distance à la surface, négative dedans. */ gap: number; /** Vers le dehors. */ n: Vec }
 
-/** Le point de la surface le plus proche de `p`. */
-export function touch(p: Vec, s: Solid): Touch {
+/** Le point de la surface le plus proche de `p`. `aside` : de l'intérieur, sortir par le côté, ni par le haut ni par le bas. */
+export function touch(p: Vec, s: Solid, aside = false): Touch {
   if (s.kind === 'fuseau') {
     const ab = sub(s.b, s.a), t = Math.min(1, Math.max(0, dot(sub(p, s.a), ab) / (dot(ab, ab) || 1)));
-    const off = sub(p, [s.a[0] + ab[0] * t, s.a[1] + ab[1] * t, s.a[2] + ab[2] * t]), d = Math.hypot(...off);
+    const off = sub(p, [s.a[0] + ab[0] * t, s.a[1] + ab[1] * t, s.a[2] + ab[2] * t]), d = Math.hypot(...off), flat = Math.hypot(off[0], off[2]);
+    if (aside && d < s.r && flat < 0.4 * d) return { gap: flat - s.r, n: flat > 1e-3 ? unit([off[0], 0, off[2]]) : [1, 0, 0] };
     return { gap: d - s.r, n: d > 1e-6 ? unit(off) : [0, 1, 0] };
   }
   const rel = sub(p, s.at), at = s.axes.map((a) => dot(rel, a)), over = at.map((v, i) => Math.max(0, Math.abs(v) - s.half[i])), far = Math.hypot(...over);
   const mix = (k: number[]): Vec => unit([0, 1, 2].map((c) => s.axes[0][c] * k[0] + s.axes[1][c] * k[1] + s.axes[2][c] * k[2]) as Vec);
   if (far > 1e-9) return { gap: far, n: mix(over.map((o, i) => o * Math.sign(at[i]))) };
   // Dedans : on ressort par la face la plus proche.
-  const deep = at.map((v, i) => s.half[i] - Math.abs(v)), i = deep.indexOf(Math.min(...deep));
+  const deep = at.map((v, i) => (aside && Math.abs(s.axes[i][1]) > 0.95 ? Infinity : s.half[i] - Math.abs(v))), i = deep.indexOf(Math.min(...deep));
   return { gap: -deep[i], n: mix([0, 1, 2].map((k) => (k === i ? Math.sign(at[k]) || 1 : 0))) };
 }
 
@@ -55,7 +56,7 @@ export function shove(x: number, z: number, feet: number, solids: readonly Solid
   for (let round = 0; round < 3; round++) {
     let calm = true;
     for (const s of solids) for (let y = feet + radius; ; y += 0.22) {
-      const at = Math.min(y, feet + Math.max(radius, high - radius)), { gap, n } = touch([x + dx, at, z + dz], s), flat = Math.hypot(n[0], n[2]);
+      const at = Math.min(y, feet + Math.max(radius, high - radius)), { gap, n } = touch([x + dx, at, z + dz], s, true), flat = Math.hypot(n[0], n[2]);
       // Ce qui passe presque à plat au-dessus ou sous les pieds ne retient pas.
       if (gap < radius - 1e-4 && flat > 0.3) {
         const k = Math.min(0.5, (radius - gap) / flat) / flat;
