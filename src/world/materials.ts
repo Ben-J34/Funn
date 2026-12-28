@@ -101,6 +101,21 @@ export function throughLight(tone: N, tip: N): N {
   return tone.mul(sunColor).mul(toward.pow(3).mul(0.9).add(0.06)).mul(tip);
 }
 
+/**
+ * Relief d'une feuille photographiée (`tools/feuillage.py`), posé sur la normale `n` de sa lame. Le sens de la lame se lit dans l'image
+ * qu'elle porte : aucun attribut de plus. `under` : 1 si on la regarde par-dessous ; `facing` : 0 si on la voit de biais.
+ */
+export function carved(n: N, relief: N, at: N, strength: N): { normal: N; open: N; under: N; facing: N } {
+  const p: N = positionWorld, px: N = dFdx(p).toVar(), py: N = dFdy(p).toVar(), ax: N = dFdx(at).toVar(), ay: N = dFdy(at).toVar();
+  const turn: N = ax.x.mul(ay.y).sub(ay.x.mul(ax.y)).sign();
+  const across: N = px.mul(ay.y).sub(py.mul(ax.y)).mul(turn).add(vec3(1e-9, 0, 0)).normalize(), along: N = py.mul(ax.x).sub(px.mul(ay.x)).mul(turn).add(vec3(0, 1e-9, 0)).normalize();
+  const slope: N = relief.xy.mul(2).sub(1).mul(strength), face: N = across.cross(along).toVar();
+  // La face du dessus est celle que montre la normale de la lame.
+  const up: N = face.mul(face.dot(n).sign()), look: N = (cameraPosition as N).sub(p).normalize();
+  const normal: N = n.add(across.mul(slope.x)).add(along.mul(slope.y)).normalize().toVar();
+  return { normal, open: relief.z, facing: smoothstep(0.2, 0.7, look.dot(normal)).mul(smoothstep(0.1, 0.45, look.dot(up).abs())), under: smoothstep(0.12, -0.12, look.dot(up)) };
+}
+
 /** Réseau de lumière dansant au fond de l'eau : deux dentelles qui se croisent, effacées avec la profondeur. */
 function caustics(p: N, tex: Textures): N {
   const y: N = p.y.add(ebb), drift: N = time.mul(0.018), lace = (at: N): N => texture(tex.noise, at).g;

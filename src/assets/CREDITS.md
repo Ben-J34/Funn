@@ -19,7 +19,7 @@ Les fichiers sont préparés par `tools/matieres.py`, `tools/feuillage.py`, `too
 | `litiere` | [forest_leaves_02](https://polyhaven.com/a/forest_leaves_02) |
 | `cailloutis` | [river_small_rocks](https://polyhaven.com/a/river_small_rocks) |
 | `herbes` | [grass_medium_01](https://polyhaven.com/a/grass_medium_01), [grass_medium_02](https://polyhaven.com/a/grass_medium_02), [periwinkle_plant](https://polyhaven.com/a/periwinkle_plant), [celandine_01](https://polyhaven.com/a/celandine_01), [weed_plant_02](https://polyhaven.com/a/weed_plant_02), recomposées en planche |
-| `feuillage` | feuilles de [island_tree_02](https://polyhaven.com/a/island_tree_02) (bouquet, palme), [jacaranda_tree](https://polyhaven.com/a/jacaranda_tree) (fronde) et [calathea_orbifolia_01](https://polyhaven.com/a/calathea_orbifolia_01) (grande feuille), recomposées |
+| `feuillage` | feuilles de [island_tree_02](https://polyhaven.com/a/island_tree_02) (bouquet, palme, fronde) et [calathea_orbifolia_01](https://polyhaven.com/a/calathea_orbifolia_01) (grande feuille), recomposées ; leur relief (`feuillage.d`, `herbes.d`) est calculé par les mêmes outils |
 | `pin` | rameau de [pine_sapling_medium](https://polyhaven.com/a/pine_sapling_medium), recomposé en branche |
 | `pierre` | [rock_07](https://polyhaven.com/a/rock_07) |
 | `silex` | [rock_09](https://polyhaven.com/a/rock_09) |

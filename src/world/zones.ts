@@ -220,14 +220,14 @@ function undergrowth(q: Quality, ground: Ground, tex: Textures, plant: Under): C
     const a = i * 2.39996, inner = i / many, out = (up: number) => new THREE.Vector3(Math.cos(a), up, Math.sin(a));
     if (young) {
       const t = 0.24 + 0.76 * ((i + 0.5) / many), long = (0.52 - 0.27 * t) * (0.85 + rand() * 0.35);
-      s.frond({ at: stem(t), dir: out(0.18 + 0.75 * t * t + rand() * 0.2), long, wide: long * 0.92, cell: 'bouquet', steps: 2, droop: 0.55, fold: rich ? 0.12 : 0, shade: [0.5 + 0.2 * t, 0.8 + 0.2 * t], flex: [t * t * 0.35, 0.3 + t * 0.5], roll: (rand() - 0.5) * 0.5 });
+      s.frond({ at: stem(t), dir: out(0.18 + 0.75 * t * t + rand() * 0.2), long, wide: long * 0.92, cell: 'bouquet', steps: 2, droop: 0.55, fold: 0.22, shade: [0.5 + 0.2 * t, 0.8 + 0.2 * t], flex: [t * t * 0.35, 0.3 + t * 0.5], roll: (rand() - 0.5) * 0.5 });
     } else if (broad) {
       // Le limbe pend au bout d'une longue tige.
       const tall = 0.3 + 0.42 * inner + rand() * 0.14, tip = out(0).multiplyScalar(0.3 - 0.12 * inner).setY(tall);
       s.tube([new THREE.Vector3(), tip.clone().multiply(new THREE.Vector3(0.45, 0.6, 0.45)), tip], () => 0.009, 3, 0.35, (t) => t * 0.2, 0.55);
-      s.frond({ at: tip, dir: out(0.55), long: 0.5 + rand() * 0.16, wide: 0.36 + rand() * 0.08, cell: 'feuille', steps: rich ? 4 : 2, droop: 1.35, fold: rich ? 0.22 : 0, shade: [0.6, 1], flex: [0.2, 0.7] });
+      s.frond({ at: tip, dir: out(0.55), long: 0.5 + rand() * 0.16, wide: 0.36 + rand() * 0.08, cell: 'feuille', steps: rich ? 5 : 3, droop: 1.35, fold: 0.34, arch: rich, shade: [0.6, 1], flex: [0.2, 0.7] });
     } else {
-      s.frond({ at: out(0).multiplyScalar(0.03), dir: out(0.65 + 1.1 * inner), long: 0.95 + rand() * 0.25, wide: 0.52, cell: 'fronde', steps: rich ? 4 : 2, droop: 1.5, fold: rich ? 0.3 : 0, shade: [0.32, 1], flex: [0, 0.6], dry: i === 0 ? 0.8 : 0 });
+      s.frond({ at: out(0).multiplyScalar(0.03), dir: out(0.65 + 1.1 * inner), long: 0.95 + rand() * 0.25, wide: 0.5, cell: 'fronde', steps: rich ? 5 : 3, droop: 1.5, fold: 0.38, arch: rich, roll: (rand() - 0.5) * 0.5, shade: [0.32, 1], flex: [0, 0.6], dry: i === 0 ? 0.8 : 0 });
     }
   }
   const range = q.detailRange * 1.1, spot: N = attribute('spot', 'vec4'), turnOf: N = fract(spot.x.mul(12.9).add(spot.z.mul(78.2))).mul(6.283);

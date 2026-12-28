@@ -73,6 +73,11 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
   - `deadwood.ts` (testé) : troncs couchés, bûches et souches scannés (leur photo est floue de près : `fibrous()` y pose les fibres d'une vraie écorce), placés sous les grands arbres, loin des troncs et des ouvrages. Leur forme allégée est fondue dans celle des rochers (`harden()`) : joueur, objets lancés et construction les connaissent d'office ; `near()` les fait contourner.
   - `filtered` (`materials.ts`) : lumière verte sous les feuilles, sans quoi l'ombre y est noire.
   - Feuilles et herbes en `MeshPhysicalNodeMaterial` à `specularIntensity` très basse : l'éclat rasant du modèle standard les blanchit à contre-jour.
+- **Volume des plantes** : une photo découpée est plate. Trois choses lui rendent de la profondeur, à garder ensemble :
+  - un relief par planche (`tex.leafRelief`, `tex.herbRelief`), composé feuille par feuille en même temps que l'image par `tools/feuillage.py` : pente (R, V) et jour qui passe entre les feuilles du dessus (B). Changer l'image sans relancer l'outil les décale ;
+  - `carved()` (`materials.ts`) le pose sur la lame ; le sens de la lame se lit par dérivées, sans attribut de plus. Près de l'œil, un peu de vernis ; il s'efface de loin, sinon tout pointille ;
+  - des lames pliées ou bombées (`fold`, `arch` de `frond()`), des touffes dont les cartes se penchent vers le dehors, un pied sombre qui s'éclaircit avec la distance.
+  - Dans la planche, boucher les trous de quelques points entre folioles (`fern()`) : le sol clair y ferait des points.
 - **Herbes et débris** (`herbs.ts`, `crop.ts`) : cartes croisées tirées de vraies plantes (`herbes.*.webp`, huit cases, `tools/herbes.py`) : gazon, folle, épis, jonc, fleurs, feuilles larges, débris au sol. `herbCrop()` mêle les espèces selon le lieu ; plus de brins modelés : ils se lisaient comme des traits.
   - La photo ne donne que la forme et le détail ; la couleur vient de `prairie()` (`materials.ts`), la même que celle du sol à cet endroit. Changer l'une sans l'autre fait ressortir chaque touffe. `MEAN` suit la clarté de la planche.
   - `carpet()` (`tools/herbes.py`) fait un pan de gazon sans dôme ni bord net, et `soften()` rapproche les brins de leurs voisins : trop contrastés, ils font des traits ; trop lissés, des boules.
@@ -105,7 +110,7 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
   - Herbe et mousse sont projetées sur trois axes, sinon elles s'étirent sur les pentes. Une projection sur deux axes avec dérivées explicites a été essayée : plus lente.
   - `drape()` donne des coordonnées en mètres dans le sens de la pente : chaume, torchis, toile.
   - Un fichier qui manque n'empêche pas de jouer (gris neutre, forme calculée). Garder ce repli.
-  - Poids au démarrage : environ 10,4 Mo sur PC, 4,1 Mo sur mobile. À surveiller.
+  - Poids au démarrage : environ 10,8 Mo sur PC, 4,3 Mo sur mobile. À surveiller.
 - **Le reste est calculé** au démarrage, avec des graines fixes : mer, ciel, relief, rochers, épave, herbe, animaux.
 - **Assemblage** : moyennes pondérées (la première pièce, le cœur, pèse plus), puis grandeurs émergentes par paire (cohésion, choc, contraste, levier), puis usages et effets.
 - **Arbre des créations** (`src/craft/plans.ts`) : un plan est une liste de rôles, un rôle un test sur les propriétés. Un plan reconnu fixe nom et silhouette, et annule l'effet imprévu sauf si une pièce est instable. Ajouter une création : le plan, son nœud dans `BRANCHES`, sa silhouette dans `Items.shape()`. `or` donne une seconde recette. Une pièce d'ouvrage (`PIECES`) ne tient plus aucun rôle générique : un toit ne redevient pas une nappe.

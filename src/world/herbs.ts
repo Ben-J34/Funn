@@ -4,7 +4,7 @@ import type { Quality } from '../core/quality';
 import { leafShade } from '../core/renderer';
 import { fbm, rng } from '../core/noise';
 import { KIND, unpackSpot, walker, type Crop } from './crop';
-import { filtered, prairie, throughLight, toView, windSway } from './materials';
+import { carved, filtered, prairie, throughLight, toView, windSway } from './materials';
 import { WORLD_SIZE, beachMask, jungle, meadow } from './terrain';
 import type { Textures } from './textures';
 import type { N } from './tsl';
@@ -27,14 +27,19 @@ const cellOf = (kind: N, at: N): N => vec2(mod(kind, COLUMNS).add(at.x).div(COLU
  * et le détail ; leur couleur est celle du sol en ce point (`prairie()`), si bien qu'elles s'y fondent au lieu de s'y découper.
  */
 export function herbCrop(q: Quality, ground: Ground, tex: Textures): Crop {
-  const pos: number[] = [], index: number[] = [], rich = q.smallShadows, STEPS = 1;
-  for (let k = 0; k < (rich ? 3 : 2); k++) {
-    const a = (k * Math.PI) / (rich ? 3 : 2) + 0.3, base = pos.length / 3;
-    for (let s = 0; s <= STEPS; s++) for (const side of [-0.5, 0.5]) pos.push(Math.cos(a) * side, s / STEPS, Math.sin(a) * side);
+  const pos: number[] = [], index: number[] = [], rich = q.smallShadows, STEPS = 2, cards = rich ? 3 : 2;
+  for (let k = 0; k < cards; k++) {
+    // Les cartes ne se croisent plus au milieu : chacune part d'un côté de la touffe et se penche vers le dehors.
+    const a = (k * Math.PI * (rich ? 2 : 1)) / cards + 0.3, base = pos.length / 3, high = [1, 0.86, 0.93][k];
+    for (let s = 0; s <= STEPS; s++) for (const side of [-0.5, 0.5]) {
+      // Un peu resserrés au pied, les brins partent en éventail. Plus serrés, ils se casseraient au milieu de la carte.
+      const t = s / STEPS, out = (rich ? 0.1 : 0.04) + 0.26 * t * t, w = side * (0.76 + 0.24 * t);
+      pos.push(Math.cos(a) * w - Math.sin(a) * out, t * high, Math.sin(a) * w + Math.cos(a) * out);
+    }
     for (let s = 0; s < STEPS; s++) index.push(base + s * 2, base + s * 2 + 1, base + s * 2 + 2, base + s * 2 + 1, base + s * 2 + 3, base + s * 2 + 2);
   }
   const geometry = new THREE.BufferGeometry(), across: number[] = [];
-  for (let i = 0; i < pos.length / 3; i++) across.push(i % 2, pos[i * 3 + 1]);
+  for (let i = 0; i < pos.length / 3; i++) across.push(i % 2, Math.floor((i % (STEPS * 2 + 2)) / 2) / STEPS);
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(across, 2));
   geometry.setIndex(index);
@@ -47,10 +52,13 @@ export function herbCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   const kind: N = select(sown.lessThan(0.5).and(own.lessThan(pluies.mul(0.16))), float(HERB.jaune), sown);
   // Une finesse de moins que la normale : de loin, les brins restent des brins.
   const shot: N = (texture(tex.herbs, cellOf(kind, at)) as N).bias(-0.12).toVar();
+  const relief: N = (texture(tex.herbRelief, cellOf(kind, at)) as N).toVar();
   // Teinte par plaques et par touffe ; le pied, serré contre les autres, est dans l'ombre.
-  const patch: N = (texture(tex.noise, foot.xz.mul(0.023)) as N).level(0).r.toVertexStage(), deep: N = smoothstep(-0.1, 0.5, at.y).mul(0.4).add(0.6);
+  const patch: N = (texture(tex.noise, foot.xz.mul(0.023)) as N).level(0).r.toVertexStage(), away: N = foot.xz.distance(walker.xz).div(range).toVertexStage();
+  // De loin, une touffe trop sombre au pied ferait des taches : le contraste se retire.
+  const deep: N = mix(smoothstep(-0.05, 0.62, at.y).mul(0.72).add(0.34), smoothstep(-0.1, 0.5, at.y).mul(0.4).add(0.6), smoothstep(0.15, 0.7, away));
   // Clarté de la photo rapportée à la moyenne de sa case : elle ne sert qu'à détailler la teinte de la prairie. De loin, elle s'efface.
-  const field: N = (prairie(tex, foot.xz, 0) as N).mul(own.mul(0.36).add(0.84)).toVertexStage(), away: N = foot.xz.distance(walker.xz).div(range).toVertexStage();
+  const field: N = (prairie(tex, foot.xz, 0) as N).mul(own.mul(0.36).add(0.84)).toVertexStage();
   const detail: N = mix(clarity(shot.rgb).div(select(kind.lessThan(0.5), float(MEAN[0]), select(kind.lessThan(1.5), float(MEAN[1]), select(kind.lessThan(2.5), float(MEAN[2]), float(MEAN[3]))))), float(1), smoothstep(0.25, 0.9, away).mul(0.55)), turf: N = kind.lessThan(3.5);
   // Les blonds et les fleurs varient d'une touffe à l'autre : paille, roux, fané.
   const faded: N = select(kind.greaterThan(3.5), own.mul(0.35).add(0.36), float(0.62));
@@ -58,11 +66,13 @@ export function herbCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   const photo: N = saturation(shot.rgb, faded).mul(mix(vec3(0.6, 0.72, 0.4), vec3(0.92, 0.85, 0.62), smoothstep(0.35, 0.65, patch).mul(0.6).add(own.mul(0.4))));
   // Un reste de la couleur photographiée : les épis restent blonds, les brins secs aussi.
   const plain: N = select(turf, mix(photo.mul(0.62), field.mul(detail).mul(1.2), select(kind.greaterThan(1.5).and(kind.lessThan(2.5)), float(0.35), float(0.9))), photo).mul(deep).toVar();
-  // Une fleur garde sa couleur ; c'est sa taille qui suit la saison.
-  const tone: N = select(flower, plain, grassy(plain, own, at.y)).toVar();
-  material.colorNode = vec4(tone, shot.a);
   // La lumière du sol, à peine tournée par carte : les deux faces sont éclairées pareil, et aucune touffe ne s'arrondit en boule.
-  material.normalNode = toView((spun(vec3((positionGeometry as N).x.mul(0.35), 1, (positionGeometry as N).z.mul(0.35)), turn) as N).toVertexStage().normalize());
+  // Chaque brin de la photo a ses deux versants, et ceux du fond restent dans l'ombre de ceux de devant.
+  const { normal: blade, open } = carved((spun(vec3((positionGeometry as N).x.mul(0.35), 1, (positionGeometry as N).z.mul(0.35)), turn) as N).toVertexStage().normalize().toVar(), relief, at, mix(float(0.95), float(0.4), away));
+  // Une fleur garde sa couleur ; c'est sa taille qui suit la saison.
+  const tone: N = select(flower, plain, grassy(plain, own, at.y)).mul(mix(smoothstep(0.5, 1, open).mul(0.72).add(0.42), float(1), away.mul(0.6))).toVar();
+  material.colorNode = vec4(tone, shot.a);
+  material.normalNode = toView(blade);
   // Entre les tiges, la lumière rebondit : l'ombre d'une prairie reste verte.
   material.emissiveNode = throughLight(tone, at.y.mul(0.9)).add(tone.mul(filtered).mul(0.8));
   material.positionNode = Fn(() => {
@@ -78,7 +88,7 @@ export function herbCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   })() as N;
 
   return {
-    geometry, material, tries: Math.round(q.herbs * 100), range, shadow: rich, sink: 0.07,
+    geometry, material, tries: Math.round(q.herbs * 100), range, shadow: rich, sink: 0.1,
     sow(x, z, r) {
       const h = ground.at(x, z), dense = meadow(x, z, h), slope = ground.slope(x, z);
       if (slope > 0.85) return 0;

@@ -10,7 +10,7 @@ Huit cases, le pied en bas au milieu (voir `HERB` dans src/world/herbs.ts) :
 import os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
-from feuillage import S, bleed, cut, put
+from feuillage import S, blank, bleed, carry, cut, put, save_relief
 from matieres import OUT, fetch, files
 
 K = 1024 / 400  # les repères ci-dessous ont été relevés sur des vignettes de 400
@@ -64,7 +64,7 @@ def ear(rand, long, tone):
 
 def clump(rand, blades, many, spread, tall, lean, wide=1.0, dark=0.5):
     """Une touffe : les brins du fond d'abord, plus sombres et plus droits."""
-    out = Image.new('RGBA', (S, S))
+    out = blank()
     for i in range(many):
         t = i / many
         x = rand.normal() * spread * 0.4
@@ -75,12 +75,12 @@ def clump(rand, blades, many, spread, tall, lean, wide=1.0, dark=0.5):
     a = np.asarray(out).copy()
     x = np.abs(np.arange(S) - S / 2)
     a[..., 3] = a[..., 3] * np.clip((S / 2 - 6 - x) / 10, 0, 1)[None]
-    return Image.fromarray(a, 'RGBA')
+    return carry(Image.fromarray(a, 'RGBA'), out)
 
 
 def carpet(rand, blades, many, tall):
     """Un pan de gazon : des brins fins sur toute la largeur, de hauteurs mêlées, de plus en plus rares vers les bords. Ni dôme ni bord net : une touffe ne se devine plus parmi les autres."""
-    out = Image.new('RGBA', (S, S))
+    out = blank()
     # Le sommet ondule, sans jamais dessiner une boule.
     wave = [rand.uniform(0, 6.28) for _ in range(3)]
     for i in range(many):
@@ -92,7 +92,7 @@ def carpet(rand, blades, many, tall):
     a = np.asarray(out).copy()
     x = np.abs(np.arange(S) - S / 2)
     a[..., 3] = a[..., 3] * np.clip((S / 2 - 6 - x) / 10, 0, 1)[None]
-    return Image.fromarray(a, 'RGBA')
+    return carry(Image.fromarray(a, 'RGBA'), out)
 
 
 def soften(cell, keep):
@@ -104,11 +104,11 @@ def soften(cell, keep):
     a[..., :3] = near + (a[..., :3] - near) * keep
     # Un bord moins sec : la touffe se découpe en douceur.
     a[..., 3] = np.asarray(cell.getchannel('A').filter(ImageFilter.GaussianBlur(1.1)), np.float32) / 255
-    return Image.fromarray(np.clip(a * 255 + 0.5, 0, 255).astype(np.uint8), 'RGBA')
+    return carry(Image.fromarray(np.clip(a * 255 + 0.5, 0, 255).astype(np.uint8), 'RGBA'), cell)
 
 
 def lay(pieces):
-    out = Image.new('RGBA', (S, S))
+    out = blank()
     for i, (leaf, angle) in enumerate(pieces):
         leaf = leaf.rotate(angle, Image.BICUBIC, expand=True)
         leaf = leaf.crop(leaf.getchannel('A').getbbox())
@@ -131,11 +131,11 @@ if __name__ == '__main__':
     wild = clump(rand, fresh * 2 + blond, 150, 300, (0.4, 0.95), 14, 0.55, 0.5)
     for i in range(9):
         x = rand.normal() * 90
-        put(wild, bend(ears[i % 4], rand.normal() * 0.12), S / 2 + x, S, -x * 0.13 + rand.normal() * 6, rand.uniform(0.75, 0.97) * S, 0.7)
+        put(wild, bend(ears[i % 4], rand.normal() * 0.12), S / 2 + x, S, -x * 0.13 + rand.normal() * 6, rand.uniform(0.75, 0.97) * S, 0.7, form='grain')
     stalks = clump(rand, blond, 30, 170, (0.3, 0.6), 18, 0.5, 0.5)
     for i in range(15):
         x = rand.normal() * 110
-        put(stalks, bend(ears[rand.integers(4)], rand.normal() * 0.14), S / 2 + x, S, -x * 0.07 + rand.normal() * 4, rand.uniform(0.6, 0.98) * S, 0.8, rand.uniform(0.7, 1.1))
+        put(stalks, bend(ears[rand.integers(4)], rand.normal() * 0.14), S / 2 + x, S, -x * 0.07 + rand.normal() * 4, rand.uniform(0.6, 0.98) * S, 0.8, rand.uniform(0.7, 1.1), form='grain')
     rush = clump(rand, fresh * 4 + [tint(b, 1.05, 1.08, 0.5) for b in green] + blond[:1], 150, 200, (0.45, 1.0), 21, 0.46, 0.5)
 
     leaves = [piece(vine, 60, 92, 102, 165), piece(vine, 128, 316, 246, 390), piece(vine, 242, 316, 352, 390), piece(vine, 220, 262, 300, 305)]
@@ -177,6 +177,7 @@ if __name__ == '__main__':
     for i, c in enumerate(cells):
         page.paste(bleed(c), (i % 4 * S, i // 4 * S))
     page.resize((1600, 800)).save(os.path.join(os.environ.get('FUNN_CACHE', '/tmp'), 'herbes.png'))
+    save_relief(cells, 4, 'herbes', (512, 256))
     page = page.transpose(Image.FLIP_TOP_BOTTOM)
     for s in (1024, 512):
         path = os.path.join(OUT, f'herbes.{s}.webp')

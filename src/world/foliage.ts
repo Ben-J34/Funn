@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, fract, int, mix, positionWorld, saturation, select, smoothstep, step, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
-import { filtered, gain, soaked, throughLight, toView } from './materials';
+import { attribute, cameraPosition, float, fract, int, mix, positionWorld, saturation, select, smoothstep, step, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { carved, filtered, gain, soaked, throughLight, toView } from './materials';
 import { BARKS, type Textures } from './textures';
 import type { N } from './tsl';
 import { leafing, leafy } from './year';
@@ -18,6 +18,8 @@ interface Frond {
   droop?: number;
   /** Pli en gouttière le long de la nervure, part de la demi-largeur. */
   fold?: number;
+  /** Bombée au lieu d'être pliée : deux bandes de plus, pour ce qu'on voit de tout près. */
+  arch?: boolean;
   /** Ombre propre au pied et à la pointe, 0 à 1. */
   shade?: [number, number];
   flex?: [number, number];
@@ -91,18 +93,18 @@ export class Sculpt {
   }
 
   /** Feuille, fronde ou bouquet : une lame qui se courbe sous son poids. */
-  frond({ at, dir, long, wide, cell, steps, droop = 0, fold = 0, shade = [0.5, 1], flex = [0, 1], dry = 0, roll = 0, rank = 2, grow = 0, heart = this.heart }: Frond): this {
+  frond({ at, dir, long, wide, cell, steps, droop = 0, fold = 0, arch = false, shade = [0.5, 1], flex = [0, 1], dry = 0, roll = 0, rank = 2, grow = 0, heart = this.heart }: Frond): this {
     const root = grow ? at.clone().addScaledVector(dir.clone().normalize(), long * 0.45) : at, fine = Math.ceil(12 / steps), p = at.clone(), d = dir.clone().normalize(), first = this.pos.length / 3, [cx, cy] = LEAF[cell];
     const flat = v(d.z, 0, -d.x);
     if (flat.lengthSq() < 1e-4) flat.set(1, 0, 0);
-    const across = flat.normalize().applyAxisAngle(d, roll), rows = fold ? 3 : 2;
+    const across = flat.normalize().applyAxisAngle(d, roll), rows = fold ? (arch ? 5 : 3) : 2;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps, face = v().crossVectors(d, across).normalize();
       if (face.y < 0) face.negate();
       for (let k = 0; k < rows; k++) {
-        const s = rows === 2 ? k * 2 - 1 : k - 1, q = p.clone().addScaledVector(across, (s * wide) / 2);
-        if (fold) q.addScaledVector(face, -Math.abs(s) * fold * wide * 0.5);
-        const n = q.clone().sub(heart).normalize().multiplyScalar(0.8).addScaledVector(face, 0.7).add(v(0, 0.25, 0)).addScaledVector(across, s * fold * 0.6).normalize();
+        const s = (k * 2) / (rows - 1) - 1, bow = arch ? s * s : Math.abs(s), q = p.clone().addScaledVector(across, (s * wide) / 2);
+        if (fold) q.addScaledVector(face, -bow * fold * wide * 0.5);
+        const n = q.clone().sub(heart).normalize().multiplyScalar(0.8).addScaledVector(face, 0.7).add(v(0, 0.25, 0)).addScaledVector(across, s * fold * (arch ? 1.3 : 0.6)).normalize();
         this.put(q, n, (cx + 0.5 + s * 0.492) / 2, (cy + 0.006 + t * 0.988) / 3, [flex[0] + (flex[1] - flex[0]) * t * t, shade[0] + (shade[1] - shade[0]) * t, 1, dry], root, rank + grow);
       }
       if (i === steps) break;
@@ -143,7 +145,7 @@ export function shaped(tone: N, alpha: N, cut: N): N {
 /** Matière commune aux plantes de la jungle. `tint` : 0 à 1, propre à chaque pied ; `normal` : normale en espace monde. */
 export function foliageMaterial(tex: Textures, tint: N, normal: N): THREE.MeshPhysicalNodeMaterial {
   // Presque sans reflet : à contre-jour, un éclat rasant blanchirait des houppiers entiers.
-  const m = new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide, alphaTest: 0.36, alphaToCoverage: true, specularIntensity: 0.12 });
+  const m = new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide, alphaTest: 0.36, alphaToCoverage: true });
   const limb: N = attribute('limb', 'vec4'), leaf: N = limb.z;
   // Une finesse de moins que la normale : de loin, les découpes restent nettes.
   const blade: N = (texture(tex.leaves, uv()) as N).bias(-0.12).toVar();
@@ -152,10 +154,17 @@ export function foliageMaterial(tex: Textures, tint: N, normal: N): THREE.MeshPh
   // Palmes, frondes et larges feuilles restent vertes ; bouquets et cimes tournent, puis s'éclaircissent.
   const cell: N = uv(), falls: N = select(cell.y.lessThan(1 / 3).or(cell.y.greaterThan(2 / 3).and(cell.x.lessThan(0.5))), float(1), float(0)), { turned, bare } = leafing(tint, falls);
   const rust: N = vec3(blade.g).mul(vec3(0.95, 0.62, 0.34));
-  const tone: N = mix(mix(mix(vec3(0.17, 0.142, 0.108), vec3(0.27, 0.25, 0.215), limb.w), vec3(0.2, 0.23, 0.07), step(1.5, limb.w)), mix(leafy(green, tint, turned), rust, limb.w), leaf).mul(limb.y).toVar();
+  const plain: N = mix(mix(mix(vec3(0.17, 0.142, 0.108), vec3(0.27, 0.25, 0.215), limb.w), vec3(0.2, 0.23, 0.07), step(1.5, limb.w)), mix(leafy(green, tint, turned), rust, limb.w), leaf).mul(limb.y);
+  // Chaque feuille de la photo a son creux, son bombé, et passe dans l'ombre de celles qui la couvrent ; par-dessous, le jour la traverse.
+  const relief: N = (texture(tex.leafRelief, uv()) as N).toVar(), near: N = smoothstep(14, 3, positionWorld.distance(cameraPosition)).toVar();
+  const { normal: turnedLeaf, open, under, facing } = carved((normal as N).toVertexStage().normalize().toVar(), relief, uv(), leaf.mul(near.mul(0.35).add(0.75)));
+  const depth: N = mix(float(1), smoothstep(0.12, 1, open).mul(0.86).add(0.32), leaf).toVar();
+  const tone: N = plain.mul(depth).mul(mix(vec3(1), vec3(0.92, 0.88, 0.55), under.mul(leaf))).toVar();
   m.colorNode = shaped(tone, mix(float(1), blade.a.mul(float(1).sub(bare)), leaf), mix(float(1), (texture(tex.leaves, uv()) as N).a.mul(float(1).sub(bare.toVertexStage())), leaf));
-  m.normalNode = toView((normal as N).toVertexStage().normalize());
-  m.roughness = 0.9;
+  m.normalNode = toView(turnedLeaf);
+  // De près, le vernis des feuilles accroche le jour et montre leur galbe ; de loin, il ne ferait que pointiller, et de biais il les blanchirait.
+  m.roughnessNode = float(0.9).sub(near.mul(leaf).mul(facing).mul(0.34));
+  m.specularIntensityNode = near.mul(leaf).mul(open).mul(facing).mul(0.2).add(0.1);
   m.emissiveNode = tone.mul(filtered).mul(leaf.mul(0.45).add(0.55)).add(throughLight(tone.mul(mix(vec3(0.8, 1, 0.28), vec3(1, 0.8, 0.3), turned)), limb.y.mul(leaf).mul(0.26)));
   return m;
 }
