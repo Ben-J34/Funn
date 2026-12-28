@@ -106,10 +106,24 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
         const shade: N = ao(pre.getTextureNode('depth'), pre.getTextureNode(), camera);
         shade.radius.value = 0.7;
         shade.scale.value = 1.25;
+        shade.resolutionScale = 0.5;
+        // Son grain se répète tous les cinq points : la moyenne d'un carré de cinq l'efface. Seuls comptent les voisins de même profondeur.
+        const raw: N = shade.getTextureNode(), deep: N = pre.getTextureNode('depth'), { near, far } = camera;
+        const away = (uv: N): N => float(near * far).div(float(far).sub(deep.sample(uv).r.mul(far - near)));
+        const smooth: N = rtt(Fn(() => {
+          const here: N = away(screenUV).toVar(), sum: N = float(0).toVar(), all: N = float(0).toVar();
+          for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) {
+            const uv: N = screenUV.add(vec2(x, y).div(screenSize)), w: N = exp(away(uv).sub(here).abs().div(here).mul(-14));
+            sum.addAssign(raw.sample(uv).r.mul(w));
+            all.addAssign(w);
+          }
+          return vec4(vec3(sum.div(all)), 1);
+        })());
+        smooth.setResolutionScale(0.5);
 
         const main = pass(scene, camera);
         // Elle n'assombrit que la lumière indirecte : le soleil direct a déjà ses ombres.
-        main.contextNode = builtinAOContext(shade.getTextureNode().sample(screenUV).r);
+        main.contextNode = builtinAOContext(smooth.sample(screenUV).r);
         const color: N = main.getTextureNode('output'), halo: N = (bloom(color, 0.2, 0.6, 0.95) as N).rgb;
         finish = (rays) => {
           // Netteté : chaque point s'écarte un peu de la moyenne de ses voisins, sans jamais les dépasser de beaucoup.
