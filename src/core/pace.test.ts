@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { COARSEST, Pace } from './pace';
+import { COARSEST, Pace, SHARE } from './pace';
 
 const run = (p: Pace, fps: number, n: number) => { for (let i = 0; i < n; i++) p.measure(fps); return p.ratio; };
 
@@ -28,7 +28,24 @@ it('vise plus haut sur un écran rapide, et ne réagit pas à un à-coup', () =>
 });
 
 it('laisse un téléphone à la densité de son écran tant qu’il suit', () => {
-  const p = new Pace(3, 1.5, 1.5);
+  const p = new Pace(2.6, 1.5, 2);
   expect(run(p, 50, 100)).toBe(1.5);
-  expect(run(p, 30, 4)).toBeCloseTo(1.275);
+  expect(run(p, 30, 4)).toBeCloseTo(1.305);
+  expect(run(p, 20, 100)).toBeCloseTo(2.6 * SHARE);
+});
+
+it('rend sa netteté au téléphone après un ralentissement passager', () => {
+  const p = new Pace(2.6, 1.5, 2);
+  run(p, 25, 12);
+  expect(p.ratio).toBeLessThan(1.2);
+  expect(run(p, 59, 120)).toBe(2);
+});
+
+it('ne fait pas clignoter la netteté quand un palier est trop haut', () => {
+  const p = new Pace(2.6, 1.5, 2);
+  let changes = 0;
+  // 60 images par seconde jusqu'à 1,5, 48 au-dessus : dix minutes de jeu.
+  for (let i = 0; i < 1200; i++) if (p.measure(p.ratio > 1.55 ? 48 : 60)) changes++;
+  expect(changes).toBeLessThan(14);
+  expect(p.ratio).toBeLessThanOrEqual(1.75);
 });

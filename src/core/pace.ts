@@ -1,35 +1,65 @@
 /** Mesures (deux par seconde) avant de baisser la finesse, et avant d'oser la remonter. */
 const DROP = 4, CLIMB = 16;
-/** Jamais en dessous : l'image serait floue. */
-export const COARSEST = 0.7;
+/** Jamais en dessous, en part de la densité de l'écran quand il est très fin : l'image serait floue. */
+export const COARSEST = 0.7, SHARE = 0.42;
 
 /**
  * Finesse de l'image, réglée d'après le débit mesuré. Dessiner plus fin que l'écran est un luxe : on ne se l'offre que si l'image reste
- * fluide, et on le rend au premier ralentissement, pour ne plus le redemander. En dessous de l'écran, on ne descend que si le jeu peine.
+ * fluide, et on le rend au premier ralentissement, pour ne plus le redemander. En dessous de l'écran (un téléphone), chaque point compte :
+ * on ne descend que si le jeu peine, et l'on remonte par paliers dès qu'il respire. Un palier qui a échoué attend de plus en plus longtemps.
  */
 export class Pace {
   private slow = 0;
   private fine = 0;
   private best = 60;
   private tried = false;
+  private readonly least: number;
+  private readonly start: number;
+  /** Mesures fluides à réunir avant le prochain palier. */
+  private patience = CLIMB;
+  private climbed = false;
 
   /** `screen` : densité de l'écran ; `ratio` : finesse au départ ; `most` : la plus haute permise. */
-  constructor(private readonly screen: number, public ratio: number, private readonly most: number) {}
+  constructor(private readonly screen: number, public ratio: number, private readonly most: number) {
+    this.least = Math.min(ratio, Math.max(COARSEST, screen * SHARE));
+    this.start = ratio;
+  }
 
   /** Débit d'une demi-seconde ; rend la nouvelle finesse, ou rien si elle ne change pas. */
   measure(fps: number): number | null {
     // Un écran à 120 images par seconde mérite mieux que 60 : on vise les trois quarts de ce qu'il sait montrer.
     this.best = Math.min(144, Math.max(this.best * 0.999, fps));
+    return this.most > this.screen ? this.luxury(fps) : this.thrift(fps);
+  }
+
+  /** Écran ordinaire : tout ce qui dépasse sa densité est un surplus. */
+  private luxury(fps: number): number | null {
     const extra = this.ratio > this.screen, goal = extra ? Math.max(56, this.best * 0.75) : 45;
     this.slow = fps < goal ? this.slow + 1 : 0;
     this.fine = fps >= Math.max(58, this.best * 0.93) ? this.fine + 1 : 0;
-    if (this.slow >= DROP && this.ratio > COARSEST) {
+    if (this.slow >= DROP && this.ratio > this.least) {
       this.tried = true;
-      return this.set(Math.max(extra ? this.screen : COARSEST, this.ratio * 0.85));
+      return this.set(Math.max(extra ? this.screen : this.least, this.ratio * 0.85));
     }
     if (this.fine >= CLIMB && !this.tried && this.ratio < this.most) {
       this.tried = true;
       return this.set(this.most);
+    }
+    return null;
+  }
+
+  /** Écran très fin : un ralentissement passager (chargement, orage) ne doit pas laisser l'image floue pour toujours. */
+  private thrift(fps: number): number | null {
+    this.slow = fps < (this.ratio > this.start + 0.01 ? 54 : 45) ? this.slow + 1 : 0;
+    this.fine = fps >= 56 ? this.fine + 1 : Math.max(0, this.fine - 2);
+    if (this.slow >= DROP && this.ratio > this.least) {
+      if (this.climbed) this.patience = Math.min(480, this.patience * 3);
+      this.climbed = false;
+      return this.set(Math.max(this.least, this.ratio * 0.87));
+    }
+    if (this.fine >= this.patience && this.ratio < this.most) {
+      this.climbed = true;
+      return this.set(Math.min(this.most, this.ratio / 0.87));
     }
     return null;
   }

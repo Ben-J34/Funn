@@ -112,9 +112,9 @@ const QUALITIES: Record<QualityName, Quality> = {
   },
   mobile: {
     name: 'mobile',
-    maxPixelRatio: 1.5,
+    maxPixelRatio: 2,
     minPixelRatio: 1,
-    startPixelRatio: 1,
+    startPixelRatio: 1.5,
     msaa: true,
     post: false,
     shadowSize: 1536,

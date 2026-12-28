@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  context, Fn, If, Loop, builtinAOContext, exp, float, getViewPosition, interleavedGradientNoise, lightShadowMatrix, mix, mrt, normalView, pass, renderOutput, rtt, saturation, screenCoordinate, screenSize, screenUV, smoothstep, texture, uniform, vec2, vec3, vec4,
+  context, Fn, If, Loop, builtinAOContext, exp, float, getViewPosition, interleavedGradientNoise, lightShadowMatrix, mix, mrt, normalView, pass, renderOutput, rtt, saturation, screenCoordinate, screenSize, screenUV, smoothstep, texture, textureSize, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -93,6 +93,25 @@ export const CAST = 2;
 export const leafShade = (q: Quality): N => context({ shadowFilter: smoothShadow(q.shadowSize, false) } as object) as N;
 
 /** Crée le moteur de rendu. Three bascule seul en WebGL2 sans WebGPU ; ?gl=1 force ce repli. */
+/**
+ * Agrandit une image avec netteté : courbe de Catmull-Rom en cinq lectures, puis chaque point s'écarte un peu de ses voisins,
+ * sans les dépasser de beaucoup, sinon un liseré clair borderait les troncs.
+ */
+function enlarged(image: N): N {
+  return Fn(() => {
+    const size: N = vec2(textureSize(image) as N).toVar(), p: N = screenUV.mul(size).toVar(), c: N = p.sub(0.5).floor().add(0.5).toVar(), f: N = p.sub(c).toVar();
+    const w0: N = f.mul(f.mul(f.mul(-0.5).add(1)).sub(0.5)), w1: N = f.mul(f).mul(f.mul(1.5).sub(2.5)).add(1).toVar(), w2: N = f.mul(f.mul(f.mul(-1.5).add(2)).add(0.5)).toVar(), w3: N = f.mul(f).mul(f.mul(0.5).sub(0.5));
+    const wm: N = w1.add(w2).toVar(), a: N = c.sub(1).div(size).toVar(), m: N = c.add(w2.div(wm)).div(size).toVar(), z: N = c.add(2).div(size).toVar(), lo: N = w0.toVar(), hi: N = w3.toVar();
+    const read = (x: N, y: N): N => (image.sample(vec2(x, y)) as N).rgb.toVar();
+    const here = read(m.x, m.y), up = read(m.x, a.y), down = read(m.x, z.y), left = read(a.x, m.y), right = read(z.x, m.y);
+    const k0: N = wm.x.mul(wm.y).toVar(), k1: N = wm.x.mul(lo.y).toVar(), k2: N = wm.x.mul(hi.y).toVar(), k3: N = lo.x.mul(wm.y).toVar(), k4: N = hi.x.mul(wm.y).toVar();
+    const curve: N = here.mul(k0).add(up.mul(k1)).add(down.mul(k2)).add(left.mul(k3)).add(right.mul(k4)).div(k0.add(k1).add(k2).add(k3).add(k4));
+    const crisp: N = curve.add(here.sub(up.add(down).add(left).add(right).mul(0.25)).mul(0.3));
+    const least: N = here.min(up).min(down).min(left).min(right), most: N = here.max(up).max(down).max(left).max(right);
+    return vec4(crisp.clamp(least.sub(0.03), most.add(0.03)).clamp(0, 1), 1);
+  })() as N;
+}
+
 export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise<View> {
   const forceWebGL = new URLSearchParams(location.search).has('gl');
   const renderer = new THREE.WebGPURenderer({
@@ -109,8 +128,13 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
   renderer.toneMappingExposure = 0.9;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  const most = Math.min(Math.max(devicePixelRatio, q.minPixelRatio), q.maxPixelRatio), pace = new Pace(devicePixelRatio, Math.min(most, Math.max(devicePixelRatio, q.startPixelRatio)), most);
-  renderer.setPixelRatio(pace.ratio);
+  const most = Math.min(Math.max(devicePixelRatio, q.minPixelRatio), q.maxPixelRatio), pace = new Pace(devicePixelRatio, Math.min(most, q.post ? Math.max(devicePixelRatio, q.startPixelRatio) : q.startPixelRatio), most);
+  // Sur un téléphone, le canevas a la finesse de l'écran et la scène est dessinée plus petite, puis agrandie avec soin (`enlarged`) :
+  // laissé au navigateur, l'agrandissement floute tout.
+  const glass = q.post ? 0 : Math.max(most, Math.min(devicePixelRatio, 3));
+  const scaled: { setResolutionScale(v: number): unknown }[] = [];
+  const refine = (ratio: number) => (glass ? scaled.forEach((s) => s.setResolutionScale(ratio / glass)) : renderer.setPixelRatio(ratio));
+  renderer.setPixelRatio(glass || pace.ratio);
   renderer.setSize(innerWidth, innerHeight, false);
   await renderer.init();
 
@@ -126,7 +150,7 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
     backend: isWebGPU ? 'WebGPU' : 'WebGL2',
     adapt(fps) {
       const ratio = pace.measure(fps);
-      if (ratio) renderer.setPixelRatio(ratio);
+      if (ratio) refine(ratio);
     },
     render(scene, camera) {
       if (!q.post) {
@@ -134,7 +158,10 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
         if (!pipeline) {
           pipeline = new THREE.RenderPipeline(renderer);
           pipeline.outputColorTransform = false;
-          pipeline.outputNode = vec4((fxaa(renderOutput(pass(scene, camera).getTextureNode('output'))) as N).rgb, 1) as N;
+          const whole = pass(scene, camera), seen: N = rtt(renderOutput(whole.getTextureNode('output')), null, null, { type: THREE.UnsignedByteType }), clean: N = rtt(fxaa(seen), null, null, { type: THREE.UnsignedByteType });
+          scaled.push(whole, seen, clean);
+          refine(pace.ratio);
+          pipeline.outputNode = enlarged(clean);
         }
         pipeline.render();
         return;

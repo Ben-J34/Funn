@@ -78,10 +78,13 @@ export class Thumbs {
     const ball = new THREE.Box3().setFromObject(object).getBoundingSphere(new THREE.Sphere());
     camera.position.copy(ball.center).add(new THREE.Vector3(0, 0.5, 1).normalize().multiplyScalar(ball.radius / Math.sin((12 * Math.PI) / 180) * near));
     camera.lookAt(ball.center);
-    const before = renderer.getRenderTarget();
+    // Le canevas du jeu est opaque : sans cela, chaque vignette aurait un fond noir.
+    const before = renderer.getRenderTarget(), solid = renderer.getClearAlpha();
+    renderer.setClearAlpha(0);
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
     renderer.setRenderTarget(before);
+    renderer.setClearAlpha(solid);
     scene.remove(object);
 
     const raw = (await renderer.readRenderTargetPixelsAsync(target, 0, 0, SIZE, SIZE)) as unknown as Uint16Array;
