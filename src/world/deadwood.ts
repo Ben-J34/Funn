@@ -68,7 +68,9 @@ export async function createDeadwood(tex: Textures, models: Models, spots: reado
     const tool = (await import('meshoptimizer/simplifier')).MeshoptSimplifier;
     await tool.ready;
     for (const kind of kinds) {
-      const model = models[kind]!, m = scanMaterial(model, TINT[kind], 0.85, 0.95, 1.3), p: N = positionWorld, bare: N = m.colorNode as N;
+      const model = models[kind]!, m = scanMaterial(model, TINT[kind], 0.85, 0.95, 1.3), p: N = positionWorld, close: N = (texture(tex.noise, p.xz.mul(3.1).add(p.y.mul(2.3))) as N).a.mul((texture(tex.noise, p.zx.mul(7.3).add(p.y.mul(5.1))) as N).g);
+      // De près, un grain par-dessus la photo : elle s'étale sur quatre mètres.
+      const bare: N = (m.colorNode as N).mul(close.mul(1.5).add(0.62));
       const patch: N = (texture(tex.noise, p.xz.mul(0.23).add(p.y.mul(0.19))) as N).g, blade: N = (texture(tex.noise, p.xz.mul(1.9).add(p.y)) as N).g;
       const moss: N = smoothstep(0.62, 0.95, (normalWorldGeometry as N).y.mul(0.5).add(patch.mul(0.85)).add(blade.sub(0.5).mul(0.4))).mul(0.85);
       const tone: N = mix(bare, mix(vec3(0.05, 0.068, 0.018), vec3(0.135, 0.16, 0.042), blade), moss).toVar();

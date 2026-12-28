@@ -94,7 +94,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     detailRange: 58,
     herbs: 11,
     herbRange: 70,
-    litter: 3.4,
+    litter: 2.6,
     cloudSize: 1536,
     cloudSteps: 26,
     cloudBands: 24,

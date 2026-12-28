@@ -121,7 +121,7 @@ export function litterCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(cell, 2));
   geometry.setIndex(index);
 
-  const range = q.detailRange * 0.6, material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.75, alphaTest: 0.5 });
+  const range = q.detailRange * 0.46, material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.75, alphaTest: 0.5 });
   const { at: foot, size, turn } = unpackSpot(range), shot: N = texture(tex.herbs, cellOf(float(HERB.debris), attribute('uv', 'vec2'))) as N;
   const own: N = fract(foot.x.mul(7.7).add(foot.z.mul(2.9)).add((attribute('heart', 'vec2') as N).x.mul(31))).toVertexStage();
   const brown: N = saturation(shot.rgb, float(0.42)).mul(mix(vec3(0.5, 0.36, 0.26), vec3(1.15, 0.82, 0.58), own));

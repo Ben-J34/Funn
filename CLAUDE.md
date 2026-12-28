@@ -98,7 +98,7 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
   - Herbe et mousse sont projetées sur trois axes, sinon elles s'étirent sur les pentes. Une projection sur deux axes avec dérivées explicites a été essayée : plus lente.
   - `drape()` donne des coordonnées en mètres dans le sens de la pente : chaume, torchis, toile.
   - Un fichier qui manque n'empêche pas de jouer (gris neutre, forme calculée). Garder ce repli.
-  - Poids au démarrage : environ 9 Mo sur PC, 3,2 Mo sur mobile. À surveiller.
+  - Poids au démarrage : environ 10,4 Mo sur PC, 4 Mo sur mobile. À surveiller.
 - **Le reste est calculé** au démarrage, avec des graines fixes : mer, ciel, relief, rochers, épave, herbe, animaux.
 - **Assemblage** : moyennes pondérées (la première pièce, le cœur, pèse plus), puis grandeurs émergentes par paire (cohésion, choc, contraste, levier), puis usages et effets.
 - **Arbre des créations** (`src/craft/plans.ts`) : un plan est une liste de rôles, un rôle un test sur les propriétés. Un plan reconnu fixe nom et silhouette, et annule l'effet imprévu sauf si une pièce est instable. Ajouter une création : le plan, son nœud dans `BRANCHES`, sa silhouette dans `Items.shape()`. `or` donne une seconde recette. Une pièce d'ouvrage (`PIECES`) ne tient plus aucun rôle générique : un toit ne redevient pas une nappe.

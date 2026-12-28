@@ -255,7 +255,7 @@ function pebbleCrop(q: Quality, ground: Ground, geometry: THREE.BufferGeometry, 
     sow(x, z, r) {
       const h = ground.at(x, z);
       // Dans les terres, des cailloux affleurent par plaques là où l'herbe manque.
-      if (beachMask(x, z) < 0.35) return h < 0.8 || ground.slope(x, z) > 0.9 || fbm(x * 0.12, z * 0.12, 96, 3) < 0.1 + r() * 0.3 ? 0 : 0.02 + r() ** 4 * 0.12;
+      if (beachMask(x, z) < 0.35) return h < 0.8 || jungle(x, z, h) > 0.3 || ground.slope(x, z) > 0.9 || fbm(x * 0.12, z * 0.12, 96, 3) < 0.1 + r() * 0.3 ? 0 : 0.02 + r() ** 4 * 0.12;
       if (h < -0.6 || h > 2.6 || r() > 0.25 + 0.75 * ease(-0.2, 1.7, h)) return 0;
       return fbm(x * 0.16, z * 0.16, 21, 3) < r() * 0.5 - 0.05 ? 0 : 0.018 + r() ** 5 * 0.13;
     },
