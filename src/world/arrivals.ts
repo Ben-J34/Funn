@@ -134,7 +134,7 @@ export class Arrivals {
       m.layers.set(DETAIL);
       m.renderOrder = 2;
     }
-    for (const l of this.leapers) l.object.scale.setScalar(1.5);
+    for (const l of this.leapers) l.object.scale.setScalar(2.1);
     this.shy = [this.sparks, this.comet, this.beam, this.crater, ...this.mounds, ...Object.values(this.bodies), ...this.leapers.map((l) => l.object)];
     for (const o of this.shy) o.visible = false;
     this.group.add(...this.shy);
@@ -339,7 +339,7 @@ export class Arrivals {
       l.t += dt / 0.75;
       if (l.t > 1) {
         const a = Math.random() * 6.28, r = Math.random() * 2.8;
-        Object.assign(l, { t: -Math.random() * (2.6 - 1.7 * s.strong), x: s.x + Math.cos(a) * r, z: s.z + Math.sin(a) * r, yaw: Math.random() * 6.28, high: 0.35 + Math.random() * 0.45 });
+        Object.assign(l, { t: -Math.random() * (2.4 - 1.8 * s.strong), x: s.x + Math.cos(a) * r, z: s.z + Math.sin(a) * r, yaw: Math.random() * 6.28, high: 0.5 + Math.random() * 0.7 });
         this.splash(l.x, l.z, 9);
       }
       l.object.visible = l.t > 0;
