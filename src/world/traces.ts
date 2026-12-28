@@ -1,8 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cameraPosition, cos, float, mix, positionGeometry, positionWorld, sin, smoothstep, texture, time, uv, vec2, vec3 } from 'three/tsl';
+import { Fn, attribute, cameraPosition, cos, float, int, mix, positionGeometry, positionWorld, sin, smoothstep, texture, time, uv, varying, vec2, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng } from '../core/noise';
 import { DETAIL } from '../core/renderer';
+import { FALLEN, STONES } from '../survival/stones';
+import { hue, seatState } from './awake';
 import { HEARTH, RUINS } from './grande';
 import type { Items } from './items';
 import { rockMaterial, windForce } from './materials';
@@ -20,19 +22,27 @@ import type { N } from './tsl';
 /** Là où rien ne pousse : le foyer, le cercle, et la plage d'arrivée, d'où l'on doit voir la fumée. */
 export const CLEARED = [{ x: 5, z: 58, radius: 11 }, { ...HEARTH, radius: 8 }, { x: RUINS.x, z: RUINS.z, radius: RUINS.radius }];
 
+/** Où se dresse chaque pierre du cercle. */
+export const SEATS = Array.from({ length: STONES }, (_, i) => {
+  const a = (i / STONES) * Math.PI * 2 + 0.3;
+  return { a, x: RUINS.x + Math.sin(a) * 7.4 + (i === FALLEN ? 0.6 : 0), z: RUINS.z + Math.cos(a) * 7.4 };
+});
+
 /** Cercle de pierres levées, gravées du côté du centre ; l'une est tombée. */
 function stones(): THREE.BufferGeometry {
-  const rand = rng(515), parts: THREE.BufferGeometry[] = [], many = 9;
+  const rand = rng(515), parts: THREE.BufferGeometry[] = [];
   const raise = (x: number, z: number, wide: number, tall: number, seed: number, tilt: THREE.Euler, inward: number, sink: number) => {
     const g = rockGeometry(seed, 14).scale(wide, tall, wide * 0.52), p = g.attributes.position, n = g.attributes.normal, rune = new Float32Array(p.count * 3);
     // La gravure se lit dans le repère de la pierre : en travers, en hauteur, et de face seulement.
     for (let i = 0; i < p.count; i++) rune.set([p.getX(i) / wide, (p.getY(i) - tall * 0.3) / wide, smoothwise(n.getZ(i))], i * 3);
     g.setAttribute('rune', new THREE.BufferAttribute(rune, 3));
+    // Son rang dans le cercle ; la dalle vient en dernier.
+    g.setAttribute('seat', new THREE.BufferAttribute(new Float32Array(p.count).fill(parts.length), 1));
     parts.push(g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(tilt)).rotateY(inward).translate(x, heightAt(x, z) + tall * (1 - sink), z));
   };
-  for (let i = 0; i < many; i++) {
-    const a = (i / many) * Math.PI * 2 + 0.3, r = 7.4, x = RUINS.x + Math.sin(a) * r, z = RUINS.z + Math.cos(a) * r, tall = 1.45 + rand() * 0.7, wide = 0.62 + rand() * 0.22;
-    if (i === 3) raise(x + 0.6, z, wide, tall, 200 + i, new THREE.Euler(-1.42, 0, 0.1), a + 0.5, 0.86);
+  for (const [i, { a, x, z }] of SEATS.entries()) {
+    const tall = 1.45 + rand() * 0.7, wide = 0.62 + rand() * 0.22;
+    if (i === FALLEN) raise(x, z, wide, tall, 200 + i, new THREE.Euler(-1.42, 0, 0.1), a + 0.5, 0.86);
     else raise(x, z, wide, tall, 200 + i, new THREE.Euler((rand() - 0.5) * 0.16, 0, (rand() - 0.5) * 0.14), a + Math.PI, 0.28);
   }
   // La dalle du milieu, gravée sur le dessus.
@@ -49,29 +59,33 @@ function runeMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   const ring: N = smoothstep(0.62, 0.92, cos(r.mul(33))).mul(smoothstep(0.62, 0.56, r)).mul(smoothstep(0.06, 0.1, r));
   const line: N = smoothstep(0.045, 0.02, rune.x.abs()).mul(smoothstep(-0.5, -0.58, rune.y));
   const carved: N = ring.max(line).mul(rune.z).mul(smoothstep(0.3, 0.5, worn)).toVar();
-  const beat: N = sin(time.mul(1.9).sub(r.mul(3))).mul(0.5).add(0.5).pow(3);
+  // Éclat, accord et constance de cette pierre-ci : elle bat quand elle appelle, brûle droit quand elle est comblée.
+  const own: N = (varying(seatState.element(int((attribute('seat', 'float') as N).add(0.5)))) as N).toVar();
+  const beat: N = mix(sin(time.mul(1.9).sub(r.mul(3))).mul(0.5).add(0.5).pow(3), float(0.85), own.z.max(own.y.mul(0.8)));
   m.colorNode = (m.colorNode as N).mul(carved.mul(-0.75).add(1));
   // De jour, on la devine ; de nuit, on ne voit qu'elle.
-  m.emissiveNode = vec3(0.08, 0.75, 0.6).mul(carved).mul(beat.mul(0.9).add(0.1)).mul(mix(float(1.5), float(0.22), daylight.clamp(0, 1)));
+  const lit: N = mix(hue, vec3(1, 0.52, 0.14), own.y.mul(0.9)).mul(own.y.mul(0.45).add(own.x));
+  m.emissiveNode = lit.mul(carved).mul(beat.mul(0.9).add(0.1)).mul(mix(float(1.5), own.y.mul(0.5).add(0.3), daylight.clamp(0, 1)));
   return m;
 }
 
-/** Une colonne de fumée qui se voit de toute l'île : un ruban tourné vers l'œil, que le vent couche peu à peu. */
-function plume(tex: Textures): THREE.Mesh {
-  const TALL = 46, g = new THREE.PlaneGeometry(1, 1, 1, 26).translate(0, 0.5, 0);
+/** Une colonne de fumée qui se voit de toute l'île : un ruban tourné vers l'œil, que le vent couche peu à peu. `much` : une montagne qui fume, large et rougie par-dessous. */
+export function plume(tex: Textures, foot: THREE.Vector3, TALL: number, much: N | null = null): THREE.Mesh {
+  const g = new THREE.PlaneGeometry(1, 1, 1, 26).translate(0, 0.5, 0);
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
-  const t: N = (positionGeometry as N).y, foot = new THREE.Vector3(HEARTH.x, heightAt(HEARTH.x, HEARTH.z) + 0.5, HEARTH.z);
+  const t: N = (positionGeometry as N).y, broad = much ? 3.2 : 1;
   m.positionNode = Fn(() => {
     const drift: N = t.pow(1.7).mul(windForce).mul(9), sway: N = sin(t.mul(7).sub(time.mul(0.35))).mul(t).mul(1.1);
     const at: N = vec3(drift.mul(0.6).add(sway), t.mul(TALL), drift.mul(-0.8).add(sway.mul(0.5))).add(vec3(foot.x, foot.y, foot.z)).toVar();
     const to: N = (cameraPosition as N).sub(at), side: N = vec3(to.z, 0, to.x.negate()).normalize();
-    return at.add(side.mul((positionGeometry as N).x.mul(t.pow(0.75).mul(7.5).add(0.45))));
+    return at.add(side.mul((positionGeometry as N).x.mul(t.pow(0.75).mul(7.5).add(0.45).mul(broad))));
   })() as N;
   const p: N = uv(), rise: N = time.mul(0.045), wide: N = p.y.mul(1.5).add(0.25);
   const puff: N = (texture(tex.noise, vec2(p.x.mul(wide).mul(0.32), p.y.mul(1.6).sub(rise))) as N).r.mul(0.6).add((texture(tex.noise, vec2(p.x.mul(wide).mul(0.8).add(0.3), p.y.mul(3.7).sub(rise.mul(1.7)))) as N).g.mul(0.4));
   const edge: N = smoothstep(1, 0.15, p.x.sub(0.5).abs().mul(2));
-  m.colorNode = mix(vec3(0.34, 0.35, 0.37), vec3(0.5, 0.52, 0.55), p.y).mul(daylight.mul(0.75).add(0.05));
-  m.opacityNode = smoothstep(0.34, 0.66, puff.add(edge.mul(0.24)).sub(p.y.mul(0.12))).mul(edge).mul(smoothstep(0, 0.03, p.y)).mul(smoothstep(1, 0.45, p.y)).mul(0.62) as N;
+  const grey: N = mix(vec3(0.34, 0.35, 0.37), vec3(0.5, 0.52, 0.55), p.y).mul(daylight.mul(much ? 0.5 : 0.75).add(0.05));
+  m.colorNode = much ? grey.add(vec3(0.9, 0.24, 0.05).mul(smoothstep(0.35, 0, p.y)).mul(much).mul(float(1.1).sub(daylight.min(1).mul(0.85)))) : grey;
+  m.opacityNode = smoothstep(0.34, 0.66, puff.add(edge.mul(0.24)).sub(p.y.mul(0.12))).mul(edge).mul(smoothstep(0, 0.03, p.y)).mul(smoothstep(1, 0.45, p.y)).mul(much ? much.mul(0.8) : 0.62) as N;
   const mesh = new THREE.Mesh(g, m);
   mesh.frustumCulled = false;
   mesh.renderOrder = 2;
@@ -135,7 +149,7 @@ export function createTraces(items: Items, tex: Textures): { group: THREE.Group;
   const circle = new THREE.Mesh(stones(), runeMaterial(tex));
   circle.castShadow = circle.receiveShadow = true;
   collider.push(circle);
-  group.add(circle, plume(tex));
+  group.add(circle, plume(tex, new THREE.Vector3(HEARTH.x, heightAt(HEARTH.x, HEARTH.z) + 0.5, HEARTH.z), 46));
   hearth(items, group, collider);
   return { group, collider };
 }

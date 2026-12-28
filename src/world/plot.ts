@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng } from '../core/noise';
 import type { BaseId, Matter } from '../craft/matter';
 import { Sculpt } from './foliage';
-import type { Items } from './items';
+import { kinOf, type Items } from './items';
 import { heightAt } from './terrain';
 
 /** Une parcelle : sillons ouverts à la houe, et ce qui y pousse. */
@@ -65,8 +65,10 @@ function furrows(x: number, z: number, yaw: number): THREE.BufferGeometry {
 /** Dessine une parcelle. `g` : croissance, de 0 à 1 ; `wet` : la terre a bu. Chaque géométrie est à nous, à effacer ensuite. */
 export function plotGroup(items: Items, at: { x: number; z: number; yaw: number }, crop: Matter | null, g: number, wet: boolean): THREE.Group {
   const group = new THREE.Group(), c = Math.cos(at.yaw), n = Math.sin(at.yaw), base = heightAt(at.x, at.z);
+  const kin = crop && kinOf(crop);
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
     const m = new THREE.Mesh(geo, mat);
+    if (kin) m.userData.kin = kin;
     m.userData.own = true;
     group.add(m);
   };

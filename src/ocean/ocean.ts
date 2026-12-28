@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, attribute, cameraPosition, clamp, exp, float, fract, log2, max, mix, normalize, positionWorld, pow, reflect, sin, smoothstep,
+  Fn, If, attribute, cameraPosition, clamp, exp, float, fract, log2, max, mix, normalize, positionWorld, pow, reflect, sin, smoothstep,
   texture, time, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import type { Textures } from '../world/textures';
-import { daylight, hazeColor, sunColor, sunDir, zenith } from '../world/sky';
+import { force, hue } from '../world/awake';
+import { dark, daylight, hazeColor, sunColor, sunDir, zenith } from '../world/sky';
 import { LAGOON } from '../world/grande';
 import { isle } from '../world/isle';
 import { WORLD_SIZE, calm, heightAt } from '../world/terrain';
@@ -203,6 +204,14 @@ export class Ocean {
       const body: Node = water.mul(1.25).add(vec3(0.05, 0.13, 0.1).mul(lift.mul(against.mul(1.2).add(0.25)))).mul(daylight);
 
       const surface: Node = body.mul(float(1).sub(fresnel)).add(sky.mul(fresnel)).add(spec).toVar();
+      if (SHELTERED) {
+        // L'eau d'une île éveillée luit là où quelque chose la trouble : crêtes, rouleaux, et tout le lagon par plaques.
+        If(dark.mul(force.souplesse).greaterThan(0.005), () => {
+          const drifts: Node = (texture(tex.noise, xz.mul(0.035).add(vec2(time.mul(0.0025), time.mul(-0.0015)))) as Node).r, grain: Node = (texture(tex.noise, xz.mul(0.9).add(vec2(time.mul(0.011), 0))) as Node).g.mul((texture(tex.noise, xz.yx.mul(0.63).add(vec2(0, time.mul(0.009)))) as Node).g);
+          const veil: Node = smoothstep(0.4, 0.72, drifts).mul(smoothstep(0.2, 0.55, grain).mul(0.8).add(0.07)).mul(lee.oneMinus().mul(0.55).add(shallow.mul(0.3)));
+          surface.addAssign(hue.mul(foam.mul(0.5).add(veil)).mul(force.souplesse).mul(dark).mul(0.85));
+        });
+      }
       const light: Node = max(normal.dot(sunDir), 0).mul(0.75).add(0.55);
       const foamLit: Node = mix(vec3(0.62, 0.66, 0.7).mul(daylight.min(1.25)), sunColor.mul(1.1), 0.25).mul(light);
       surface.assign(mix(surface, foamLit, foam.mul(0.9)));

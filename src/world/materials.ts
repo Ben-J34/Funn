@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
 import {
-  attribute, cameraPosition, cameraViewMatrix, float, max, mix, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4, normalGeometry, select,
+  Fn, If, attribute, cameraPosition, cameraViewMatrix, float, max, mix, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4, normalGeometry, select,
 } from 'three/tsl';
-import { daylight, sunColor, sunDir } from './sky';
-import { ASH, LAGOON, MANGROVE, VOLCANO } from './grande';
+import { force, hue } from './awake';
+import { dark, daylight, sunColor, sunDir } from './sky';
+import { ASH, LAGOON, MANGROVE, RUINS, VOLCANO } from './grande';
 import { isle } from './isle';
 import { WORLD_SIZE } from './terrain';
 import type { Textures } from './textures';
@@ -84,6 +85,28 @@ function caustics(p: N, tex: Textures): N {
 /** Noircit et lustre ce que la mer mouille ; renvoie 1 au ras de l'eau, 0 au sec. */
 const wetness = (p: N, tex: Textures, top: number): N =>
   float(1).sub(smoothstep(top * 0.35, top, p.y.sub(texture(tex.noise, p.xz.mul(0.06)).r.sub(0.5).mul(0.7))));
+
+/** Ce qui luit dans le sol d'une île éveillée : veines dans la roche, braise sous la cendre, mousse autour du cercle. */
+const stirred = (p: N, tex: Textures, bare: N, volcanic: N): N => Fn(() => {
+  const out: N = vec3(0).toVar(), most: N = force.durete.max(force.inflammabilite).max(force.vivant);
+  // De jour, ou sur une île endormie, rien n'est calculé.
+  If(dark.mul(most).greaterThan(0.005), () => void out.assign(embers(p, tex, bare, volcanic)));
+  return out;
+})() as N;
+function embers(p: N, tex: Textures, bare: N, volcanic: N): N {
+  const at = (k: number, shift = 0): N => (texture(tex.noise, p.xz.mul(k).add(p.y.mul(k * 0.8)).add(shift)) as N).r;
+  const thin = (v: N, wide: number): N => smoothstep(wide, 0, v.sub(0.5).abs());
+  // Un filon de quartz : pâle, haché, qui ne se devine que la nuit et de près.
+  const near: N = smoothstep(60, 12, p.distance(cameraPosition)), broken: N = smoothstep(0.5, 0.62, (texture(tex.noise, p.xz.mul(0.7).add(p.y.mul(0.9))) as N).g);
+  const net: N = thin(at(0.31), 0.016).mul(smoothstep(0.5, 0.62, at(0.09, 0.4))).mul(broken).mul(bare).mul(near).mul(volcanic.oneMinus()).mul(force.durete);
+  const quartz: N = mix(vec3(0.5, 0.55, 0.6), hue, 0.45).mul(net).mul(dark.mul(0.6));
+  const high: N = smoothstep(44, 10, p.xz.distance(vec2(VOLCANO.x, VOLCANO.z)).add(at(0.05, 0.2).sub(0.5).mul(40)));
+  // Un cœur vif dans une bordure sombre : des braises sous une croûte, pas un trait.
+  const v: N = at(0.13, 0.7).sub(0.5).abs(), crack: N = smoothstep(0.03, 0, v).mul(0.25).add(smoothstep(0.011, 0, v)).mul(smoothstep(0.35, 0.75, (texture(tex.noise, p.xz.mul(0.9).add(p.y)) as N).g)).mul(high);
+  const lava: N = vec3(1.3, 0.24, 0.03).mul(crack).mul(sin(time.mul(0.6).add(p.x.mul(0.2))).mul(0.2).add(0.8)).mul(force.inflammabilite).mul(dark);
+  const reach: N = force.vivant.mul(190).add(1), patch: N = smoothstep(0.5, 0.8, at(0.16, 0.1)).mul(smoothstep(0.45, 0.8, (texture(tex.noise, p.xz.mul(2.1)) as N).g));
+  return quartz.add(lava).add(hue.mul(patch).mul(bare.oneMinus()).mul(smoothstep(reach, reach.mul(0.4), p.xz.distance(vec2(RUINS.x, RUINS.z)))).mul(smoothstep(1.2, 2.2, p.y)).mul(dark).mul(force.vivant).mul(0.12));
+}
 
 /** Autour du volcan, tout vire au noir et à la rouille ; null là où il n'y en a pas. */
 function ashen(p: N, tex: Textures): { much: N; tone: N } | null {
@@ -170,7 +193,8 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
   m.colorNode = dry.mul(mix(float(1), float(0.4), wet)).mul(caustics(p, tex).mul(mud ? float(1.15).sub(mud) : 1.15).add(1));
   // Le jour filtré par les feuilles : l'ombre de la jungle est verte, pas noire.
-  m.emissiveNode = floor.mul(deep).mul(filtered).mul(steep.mul(0.5).add(0.5));
+  const shade: N = floor.mul(deep).mul(filtered).mul(steep.mul(0.5).add(0.5));
+  m.emissiveNode = ash ? shade.add(stirred(p, tex, steep.oneMinus(), ash.much)) : shade;
   m.aoNode = mix(cavity, float(1), steep).mul(float(1).sub(plan.b.mul(0.6)));
   // Les creux restent mats, les grains lavés accrochent un peu la lumière.
   m.roughnessNode = mix(float(0.99).sub(grain.b.mul(0.13)), float(0.17), wet.max(runs.mul(float(1).sub(steep)).mul(0.6)).mul(mix(float(0.8), float(1), steep)).mul(float(1).sub(deep.mul(0.45))));

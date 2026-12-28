@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { assemble, cook } from '../craft/assemble';
 import { BASES, type Matter } from '../craft/matter';
 import { stormAt } from './climate';
-import { damp, growth, readCrop, sprouts, yieldOf } from './garden';
+import { damp, growth, mingle, readCrop, reap, soil, sprouts, yieldOf, type Crop } from './garden';
 
 /** Un matin sans pluie devant soi, ni derrière. */
 const dry = Array.from({ length: 4000 }, (_, i) => 1 + i * 0.05).find((d) => Array.from({ length: 60 }, (_, k) => stormAt(d - 0.4 + k * 0.05)).every((s) => s < 0.5))!;
@@ -37,4 +37,26 @@ it('relit une culture, ou l’oublie si elle est illisible', () => {
   expect(readCrop(JSON.parse(JSON.stringify(c)))).toEqual(c);
   expect(readCrop({ ...c, water: 'non' })!.water).toEqual([]);
   for (const bad of [undefined, null, {}, { matter: {}, since: 1 }, { ...c, since: 'x' }]) expect(readCrop(bad)).toBeUndefined();
+});
+
+it('mêle deux semis voisins : la moitié de la cueillette est une variété nouvelle', () => {
+  const a: Crop = { matter: BASES.igname, since: 5, water: [] }, b: Crop = { matter: BASES.liane, since: 5.5, water: [] };
+  expect(reap(a)).toEqual([[BASES.igname, yieldOf(BASES.igname)]]);
+  mingle(a, b);
+  const [[same, n], [child, k]] = reap(a);
+  expect(same).toBe(BASES.igname);
+  expect(n + k).toBe(yieldOf(BASES.igname));
+  expect(sprouts(child)).toBe(true);
+  expect(reap(b)[1][0].key).not.toBe(child.key);
+  expect(readCrop(JSON.parse(JSON.stringify(a)))).toEqual(a);
+  const twin: Crop = { ...a, beside: undefined };
+  mingle(twin, { ...a });
+  expect(twin.beside).toBeUndefined();
+});
+
+it('pousse plus vite quand l’île s’éveille au vivant', () => {
+  const c: Crop = { matter: BASES.igname, since: 0, water: [] }, slow = growth(c, 0.3);
+  soil.rich = 0.6;
+  expect(growth(c, 0.3)).toBeGreaterThan(slow);
+  soil.rich = 0;
 });

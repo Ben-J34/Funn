@@ -87,7 +87,7 @@ export type PlanId =
   | 'pot' | 'eau' | 'moule' | 'fonte' | 'parcelle';
 
 /** Découvertes qui ne sont pas des objets, mais des gestes. */
-export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte' | 'voisin' | 'village';
+export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte' | 'voisin' | 'village' | 'eveil' | 'age' | 'variete' | 'sauvage';
 
 export interface Plan {
   id: PlanId;
@@ -324,6 +324,15 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'atelier', name: 'Établi', after: ['grenier'], hint: 'On taille mieux debout qu’à genoux. Un panneau à bonne hauteur, et quelque chose de lourd pour cogner dessus.', note: 'Une claie sur deux perches, une pierre à frapper. Qui sait tailler le voit de loin.' },
       { id: 'voisin', name: 'Quelqu’un', after: ['grenier'], hint: 'Un grenier plein pour une seule bouche. Quelqu’un, quelque part, doit bien avoir faim.', aid: 'Il faut quatre vivres par personne au grenier, un toit de plus que le tien à moins de cinquante pas, et de quoi s’occuper : un établi, un ponton ou un semis. Ceux qui connaissent le foyer attendent d’être tes amis.', note: 'Personne ne l’a appelé. Il a regardé le toit, le grenier, puis toi, et il a posé ses affaires.' },
       { id: 'village', name: 'Le village', after: ['voisin'], hint: 'Un feu, et plusieurs ombres autour. Il reste des places.', aid: 'Trois personnes peuvent venir, chacune pour une raison : l’eau sous un ponton, la terre ouverte, le bois sur un établi. Une cabane fermée loge deux dormeurs.', note: 'Le matin, des outils que tu ne tiens pas font du bruit. Quand tu pars, cela continue sans toi, un peu plus lentement.' },
+    ],
+  },
+  {
+    name: 'L’île qui change',
+    items: [
+      { id: 'eveil', name: 'Une pierre s’éveille', after: ['pierres'], hint: 'Au cercle, trois gravures battent plus fort que les autres. On dirait qu’elles attendent.', aid: 'Mains vides, pose la paume sur une pierre qui luit : elle dit ce qu’elle attend. Reviens-y avec quelque chose en main ; plus cela lui convient, plus sa gravure rougeoie.', note: 'Elle a pris ce que tu tendais, et l’île a bougé. Ce qu’on lui donne, elle le devient : la pierre, le feu, l’eau, le vivant ou le ciel.' },
+      { id: 'age', name: 'Un autre âge', after: ['eveil'], hint: 'Une pierre brûle droit. Deux autres appellent encore.', aid: 'Comble les trois appels. Celui qui reste deux jours sans réponse change de lui-même : rien ne presse. Un assemblage convient aussi bien qu’une matière.', note: 'Le cercle s’est tu, et tout a changé de couleur. Demain, d’autres pierres appelleront, un peu plus difficiles. Il n’y a pas de dernière fois.' },
+      { id: 'variete', name: 'Variété', after: ['recolte'], hint: 'Deux plantes voisines échangent quelque chose, les jours de vent.', aid: 'Ouvre deux parcelles à moins de cinq pas l’une de l’autre, et sème dans chacune une plante différente. À la récolte, regarde bien ce que tu tiens.', note: 'Elle tient des deux, et ne ressemble à aucune. Sème-la à côté d’une autre : ses enfants seront encore différents.' },
+      { id: 'sauvage', name: 'Méconnaissable', after: ['age'], hint: 'Depuis que l’île a changé d’âge, certaines choses ne se ressemblent plus tout à fait.', aid: 'Parcours l’île et ramasse ce dont la teinte t’étonne.', note: 'La même forme, d’autres qualités. À chaque âge, l’île en invente de nouvelles.' },
     ],
   },
   {

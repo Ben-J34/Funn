@@ -15,6 +15,10 @@ function* mixes(max: number): Generator<Matter[]> {
 }
 
 describe('assemblage', () => {
+  /** Usage et effet de chaque mélange : calculés une fois, lus par deux tests. */
+  let seen: { use: string | null; effect: string | null }[] | null = null;
+  const results = () => (seen ??= [...mixes(4)].map((p) => assemble(p)).map((r) => ({ use: r.use, effect: r.effect?.kind ?? null })));
+
   it('reste borné et déterministe pour tous les mélanges de 2 à 4 matières', () => {
     // Des dizaines de milliers de mélanges : on compare d'abord, `expect` ne sert qu'à signaler l'écart.
     for (const parts of mixes(4)) {
@@ -35,21 +39,20 @@ describe('assemblage', () => {
   it('rend atteignables tous les usages et tous les effets', () => {
     const uses = new Set<string>();
     const effects = new Set<string>();
-    for (const parts of mixes(4)) {
-      const r = assemble(parts);
+    for (const r of results()) {
       if (r.use) uses.add(r.use);
-      if (r.effect) effects.add(r.effect.kind);
+      if (r.effect) effects.add(r.effect);
     }
     expect([...uses].sort()).toEqual([...USES].sort());
     expect([...effects].sort()).toEqual([...EFFECTS].sort());
   }, 40000);
 
   it('surprend parfois, pas toujours', () => {
-    const list = [...mixes(4)].map((p) => assemble(p));
+    const list = results();
     const share = list.filter((r) => r.effect).length / list.length;
     expect(share).toBeGreaterThan(0.2);
     expect(share).toBeLessThan(0.7);
-  });
+  }, 40000);
 
   it('donne des résultats intuitifs', () => {
     expect(assemble([pierre, bois, liane]).use).toBe('frapper');
