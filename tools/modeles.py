@@ -15,6 +15,11 @@ MODELS = {
     'silex': ('rock_09', 0.03, 0.02, 256),
     'coquillage': ('lambis_shell', 0.035, 0.04, 256),
     'tronc': ('dead_tree_trunk', 0.025, 0.02, 512),
+    # Blocs de la côte : la forme seule, leur matière est celle des falaises.
+    'rocher1': ('namaqualand_boulder_03', 0.07, 0.01, 0),
+    'rocher2': ('namaqualand_boulder_04', 0.075, 0.01, 0),
+    'rocher3': ('namaqualand_boulder_06', 0.042, 0.01, 0),
+    'rocher4': ('namaqualand_boulder_02', 0.045, 0.01, 0),
 }
 
 
@@ -27,10 +32,16 @@ def model(name):
     for path, part in pack['include'].items():
         if '..' in path or path.startswith('/'):
             raise ValueError(path)
-        if '_arm_' not in path:
+        if '_arm_' not in path and (side or path.endswith('.bin')):
             fetch(part['url'], f'{folder}/{path}')
+    if not side:
+        for k in ('materials', 'textures', 'images', 'samplers'):
+            doc.pop(k, None)
+        for part in (p for m in doc['meshes'] for p in m['primitives']):
+            part.pop('material', None)
+            part['attributes'] = {k: v for k, v in part['attributes'].items() if k in ('POSITION', 'NORMAL')}
     # Seulement la couleur et la normale : le reste se règle dans la matière.
-    for m in doc['materials']:
+    for m in doc.get('materials', []):
         m['pbrMetallicRoughness'].pop('metallicRoughnessTexture', None)
         m.pop('occlusionTexture', None)
         kept = [m['pbrMetallicRoughness']['baseColorTexture'], m['normalTexture']]
@@ -41,8 +52,8 @@ def model(name):
     light = os.path.join(CACHE, folder, 'leger.gltf')
     json.dump(doc, open(light, 'w'))
     out = os.path.join(OUT, f'{name}.glb')
-    subprocess.run(['npx', '-y', '@gltf-transform/cli@4.5.1', 'optimize', light, out, '--compress', 'meshopt', '--texture-compress', 'webp',
-                    '--texture-size', str(side), '--simplify-ratio', str(ratio), '--simplify-error', str(error)], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(['npx', '-y', '@gltf-transform/cli@4.5.1', 'optimize', light, out, '--compress', 'meshopt', *(['--texture-compress', 'webp', '--texture-size', str(side)] if side else []),
+                    '--simplify-ratio', str(ratio), '--simplify-error', str(error)], check=True, stdout=subprocess.DEVNULL)
     return f'{name:14} {os.path.getsize(out) // 1024:5} Ko'
 
 

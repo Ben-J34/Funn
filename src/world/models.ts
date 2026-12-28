@@ -7,7 +7,7 @@ import type { N } from './tsl';
 export interface Model { geo: THREE.BufferGeometry; map: THREE.Texture; relief: THREE.Texture }
 type Scan = 'pierre' | 'silex' | 'coquillage' | 'tronc';
 /** `main` (le bras du joueur) garde ses os : `HandRig` les plie ; `peau` va avec. */
-export type Models = Partial<Record<Scan, Model>> & { main?: THREE.SkinnedMesh; peau?: SkinMaps };
+export type Models = Partial<Record<Scan, Model>> & { main?: THREE.SkinnedMesh; peau?: SkinMaps; /** Blocs scannés, forme seule. */ rochers?: THREE.BufferGeometry[] };
 
 const FILES = import.meta.glob('../assets/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 const ARM = import.meta.glob('../assets/bras/*', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
@@ -26,7 +26,9 @@ async function skinMap(tag: 'c' | 'd', size: number): Promise<THREE.Texture> {
 function plainGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
   const from = mesh.geometry, geo = new THREE.BufferGeometry();
   for (const name of ['position', 'normal', 'uv']) {
-    const a = from.getAttribute(name), out = new Float32Array(a.count * a.itemSize);
+    const a = from.getAttribute(name);
+    if (!a) continue;
+    const out = new Float32Array(a.count * a.itemSize);
     for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) out[i * a.itemSize + k] = a.getComponent(i, k);
     geo.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize));
   }
@@ -54,6 +56,10 @@ export async function loadModels(photoSize: number): Promise<Models> {
           models.main = mesh as THREE.SkinnedMesh;
           return;
         }
+        if (name.startsWith('rocher')) {
+          (models.rochers ??= [])[Number(name.slice(6)) - 1] = plainGeometry(mesh!);
+          return;
+        }
         const m = mesh!.material as THREE.MeshStandardMaterial;
         models[name] = { geo: plainGeometry(mesh!), map: m.map!, relief: m.normalMap! };
       } catch (e) {
@@ -64,6 +70,7 @@ export async function loadModels(photoSize: number): Promise<Models> {
   } catch (e) {
     console.warn('Modèles absents', e);
   }
+  models.rochers = models.rochers?.filter(Boolean);
   return models;
 }
 

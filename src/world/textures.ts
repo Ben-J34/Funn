@@ -14,13 +14,9 @@ export const PHOTOS = ['roche', 'ecorce', 'lin', 'chaume', 'torchis', 'falaise']
 export const SOILS = ['sable', 'herbe', 'humus', 'litiere', 'cailloutis'] as const;
 /** Ceux dont le relief est lu ; le mobile n'a que le premier. */
 export const REEFS = ['sable', 'litiere', 'cailloutis'] as const;
-/** Matières dont le relief n'est lu qu'en qualité PC : le mobile ne les télécharge pas. */
-type Fine = 'roche' | 'falaise';
-const FINE: readonly string[] = ['roche', 'falaise'] satisfies Fine[];
 
 export interface Textures {
-  /** Le relief des matières de `FINE` manque sur mobile. */
-  photo: Record<Exclude<(typeof PHOTOS)[number], Fine>, Photo> & Record<Fine, { c: THREE.Texture; d: THREE.Texture | null }>;
+  photo: Record<(typeof PHOTOS)[number], Photo>;
   /** Couleur des sols, une couche par nom de `SOILS`, et leur relief, une par nom de `REEFS`. */
   soil: THREE.DataArrayTexture;
   reef: THREE.DataArrayTexture;
@@ -34,8 +30,6 @@ export interface Textures {
   rich: boolean;
   /** R : fBm large, G : fBm fin, B : mousse alvéolée, A : traînées. Raccordable. */
   noise: THREE.DataTexture;
-  /** RGB : normale de roche, A : relief. Raccordable. */
-  rock: THREE.DataTexture;
   /** RGB : normale de sable (rides et grains), A : relief. Raccordable. */
   sand: THREE.DataTexture;
   /** R : altitude du terrain, pour la profondeur d'eau. V : herbe. B : pied des rochers et des troncs, dans l'ombre. A : jungle. */
@@ -116,26 +110,26 @@ function layers(names: readonly string[], size: number, waiting: Promise<void>[]
 /** Lance le calcul des textures et du relevé du sol dans des fils séparés. */
 export function forgeTextures(detail: number, segments: number, photoSize: number, rich: boolean): Forge {
   const loads: Promise<void>[] = [];
-  const photo = Object.fromEntries(PHOTOS.map((n) => [n, { c: picture(`${n}.c`, photoSize, loads), d: rich || !FINE.includes(n) ? picture(`${n}.d`, photoSize, loads) : null }])) as Textures['photo'];
+  const photo = Object.fromEntries(PHOTOS.map((n) => [n, { c: picture(`${n}.c`, photoSize, loads), d: picture(`${n}.d`, photoSize, loads) }])) as Textures['photo'];
   const soil = layers(SOILS.map((n) => `${n}.c`), photoSize, loads), reef = layers((rich ? REEFS : REEFS.slice(0, 1)).map((n) => `${n}.d`), photoSize, loads), pine = picture('pin', photoSize, loads), leaves = picture('feuillage', photoSize, loads), herbs = picture('herbes', photoSize, loads);
   for (const t of [pine, leaves, herbs]) {
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   }
   const jobs = forge([
-    { kind: 'ground', size: segments }, { kind: 'noise', size: NOISE }, { kind: 'rock', size: detail }, { kind: 'depth', size: DEPTH }, { kind: 'sand', size: detail },
+    { kind: 'ground', size: segments }, { kind: 'noise', size: NOISE }, { kind: 'depth', size: DEPTH }, { kind: 'sand', size: detail },
   ]);
   // Demi-flottants : filtrables partout, y compris en WebGL2 sur mobile.
   const height = new THREE.DataTexture(new Uint16Array(DEPTH * DEPTH * 4), DEPTH, DEPTH, THREE.RGBAFormat, THREE.HalfFloatType);
   height.magFilter = height.minFilter = THREE.LinearFilter;
-  const tex: Textures = { noise: tiling(NOISE), rock: tiling(detail), sand: tiling(detail), height, photo, soil, reef, pine, leaves, herbs, rich };
+  const tex: Textures = { noise: tiling(NOISE), sand: tiling(detail), height, photo, soil, reef, pine, leaves, herbs, rich };
 
   const pour = async (t: THREE.DataTexture, data: Promise<Uint8Array | Float32Array>) => {
     (t.image.data as Uint8Array).set(await data);
     t.needsUpdate = true;
   };
   const sound = async () => {
-    const h = await jobs[3], half = height.image.data as unknown as Uint16Array;
+    const h = await jobs[2], half = height.image.data as unknown as Uint16Array;
     for (let i = 0; i < h.length / 3; i++) {
       half[i * 4] = THREE.DataUtils.toHalfFloat(h[i * 3]);
       half[i * 4 + 1] = THREE.DataUtils.toHalfFloat(h[i * 3 + 1]);
@@ -143,7 +137,7 @@ export function forgeTextures(detail: number, segments: number, photoSize: numbe
     }
     height.needsUpdate = true;
   };
-  const ready = Promise.all([pour(tex.noise, jobs[1]), pour(tex.rock, jobs[2]), pour(tex.sand, jobs[4]), sound(), ...loads]).then(() => {});
+  const ready = Promise.all([pour(tex.noise, jobs[1]), pour(tex.sand, jobs[3]), sound(), ...loads]).then(() => {});
   return { tex, ground: jobs[0] as Promise<Float32Array>, ready };
 }
 

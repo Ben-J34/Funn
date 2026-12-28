@@ -13,7 +13,7 @@ import type { N } from './tsl';
 
 /** Projection sur trois axes : ni UV ni étirement sur les parois. À créer une fois par matériau, puis à appeler par texture. */
 function facing(p: N, n: N): (tex: THREE.Texture, scale: number, layer?: number) => { value: N; normal: N } {
-  const w: N = n.abs().pow(4).toVar();
+  const w: N = n.abs().pow(6).toVar();
   const k: N = w.div(w.x.add(w.y).add(w.z)).toVar();
   return (tex, scale, layer) => {
     const read = (at: N): N => (layer === undefined ? texture(tex, at) : (texture(tex, at) as N).depth(layer));
@@ -37,30 +37,27 @@ export const gain = (c: N): N => c.mul(2).pow(1.7);
 
 export const toView = (worldNormal: N): N => (cameraViewMatrix as N).mul(vec4(worldNormal, 0)).xyz.normalize();
 
-/** `cliff` : la roche du sol, vue en grand : une vraie falaise s'ajoute au grain. */
+/**
+ * Roche : une vraie paroi fracturée, lue à deux échelles (les blocs, puis les fissures), et le grain d'une vraie roche à lichens.
+ * Les photos portent la forme ; le bruit ne fait que varier la teinte d'un pan à l'autre.
+ * `cliff` : la roche du sol, vue en plus grand que celle des blocs.
+ */
 function rockLayers(tex: Textures, cliff = false) {
   const p: N = positionWorld, n: N = normalWorldGeometry, shoot = facing(p, n);
-  const big = shoot(tex.rock, 0.13);
-  // Grain de vraie roche. Sur mobile, sa seule couleur ; le relief vient alors du motif calculé.
-  const wall: N = cliff ? shoot(tex.photo.falaise.c, 0.19).value.rgb.toVar() : null;
-  const shot: N = cliff && !tex.rich ? wall : shoot(tex.photo.roche.c, 0.46).value.rgb.toVar();
-  const face = cliff && tex.photo.falaise.d ? shoot(tex.photo.falaise.d, 0.19) : null;
-  const fine = tex.photo.roche.d ? shoot(tex.photo.roche.d, 0.46) : null;
-  const grit: N = fine ? fine.value.b : shot.g;
-  const relief: N = (cliff ? big.value.a.mul(0.3).add((face ? face.value.b : wall.g).mul(0.42)).add(grit.mul(0.28)) : big.value.a.mul(0.6).add(grit.mul(0.4))).toVar();
+  const { falaise, roche } = tex.photo, wide = cliff ? 0.15 : 0.23;
+  const wall = shoot(falaise.d, wide), tone: N = shoot(falaise.c, wide).value.rgb.toVar();
+  const far = tex.rich ? shoot(falaise.d, cliff ? 0.037 : 0.07) : null;
+  const shot: N = shoot(roche.c, cliff ? 0.47 : 0.62).value.rgb.toVar(), fine = shoot(roche.d, cliff ? 0.47 : 0.62), grit: N = fine.value.b;
+  const relief: N = wall.value.b.mul(far ? 0.5 : 0.66).add(grit.mul(far ? 0.24 : 0.34)).add(far ? far.value.b.mul(0.26) : 0).toVar();
   const stain: N = texture(tex.noise, p.xz.mul(0.021).add(p.y.mul(0.03))).r;
   // Lits de couleur dans la falaise, ondulés comme les strates du relief.
   const bed: N = texture(tex.noise, vec2(p.x.add(p.z).mul(0.006), p.y.mul(0.11).add(stain.mul(0.25)))).r;
-  const albedo: N = mix(vec3(0.078, 0.075, 0.073), vec3(0.34, 0.315, 0.28), smoothstep(0.24, 0.68, relief))
-    .mul(mix(vec3(0.72, 0.78, 0.88), vec3(1.18, 1.0, 0.8), smoothstep(0.35, 0.65, bed)))
-    .mul(stain.mul(0.5).add(0.75)).mul(cliff && tex.rich ? gain(wall).mul(gain(shot).mul(0.55).add(0.45)) : gain(shot));
-  // Lichen clair, par plaques.
-  const lichen: N = smoothstep(0.6, 0.72, texture(tex.noise, p.xz.add(p.y).mul(0.23)).g).mul(smoothstep(0.45, 0.6, relief));
-  const cavity: N = smoothstep(0.14, 0.56, relief).mul(0.82).add(0.18).toVar();
-  return {
-    albedo: mix(albedo, vec3(0.27, 0.27, 0.215), lichen.mul(0.4)), relief, cavity,
-    bump: fine ? big.normal.mul(face ? 0.8 : 1.5).add(fine.normal.mul(face ? 1.1 : 1.7)).add(face ? face.normal.mul(2.4) : 0) : big.normal.mul(2.1), n, p, shoot,
-  };
+  const albedo: N = mix(vec3(0.15, 0.147, 0.142), vec3(0.245, 0.225, 0.195), smoothstep(0.35, 0.65, bed))
+    .mul(stain.mul(0.6).add(0.7)).mul(gain(tone)).mul(gain(shot).mul(0.7).add(0.3));
+  // Le fond des fissures ne voit presque plus le ciel.
+  const cavity: N = smoothstep(0.2, 0.56, relief).mul(0.78).add(0.22).toVar();
+  const bump: N = wall.normal.mul(2.7).add(fine.normal.mul(2.3)).add(far ? far.normal.mul(1.1) : 0);
+  return { albedo, relief, cavity, bump, n, p, shoot };
 }
 
 /** Sol trempé par la pluie, 0 à 1. */
@@ -123,7 +120,7 @@ export function rockMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   // Mousse sur les faces tournées vers le ciel, hors de portée des embruns.
   const moss = smoothstep(0.55, 0.9, n.y.add(texture(tex.noise, p.xz.mul(0.17)).g.sub(0.5))).mul(smoothstep(2.2, 4.5, p.y)).mul(ash ? float(1).sub(ash.much.mul(0.85)) : 1);
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
-  m.colorNode = mix(mix(albedo, vec3(0.075, 0.095, 0.035), moss.mul(0.8)), albedo.mul(0.42), wet).mul(cavity).mul(caustics(p, tex).add(1));
+  m.colorNode = mix(mix(albedo, vec3(0.075, 0.095, 0.035), moss.mul(0.6)), albedo.mul(0.42), wet).mul(cavity.mul(0.6).add(0.4)).mul(caustics(p, tex).add(1));
   m.aoNode = cavity;
   m.roughnessNode = mix(float(0.95), float(0.34), wet);
   m.normalNode = toView(n.add(bump).normalize());
@@ -185,7 +182,9 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   // La mousse gagne les replats et les creux de la falaise ; l'eau y laisse des coulures sombres.
   const moss: N = smoothstep(0.42, 0.74, n.y.add(texture(tex.noise, p.xz.mul(0.17).add(p.y.mul(0.11))).g.sub(0.5).mul(0.9)).sub(relief.sub(0.4).mul(0.5))).mul(smoothstep(2.4, 5, p.y)).mul(ash ? float(1).sub(ash.much.mul(0.8)) : 1).toVar();
   const runs: N = smoothstep(0.5, 0.66, texture(tex.noise, vec2(p.x.add(p.z).mul(0.11), p.y.mul(0.012))).r).mul(smoothstep(0.75, 0.45, n.y)).mul(smoothstep(2, 4, p.y)).toVar();
-  const cliff: N = mix(albedo.mul(runs.mul(-0.5).add(1)), velvet.mul(0.95), moss.mul(0.85)).mul(cavity);
+  // Par petits coussins : elle laisse voir le grain et les fissures.
+  const cushion: N = moss.mul(smoothstep(0.3, 0.62, speck.mul(0.5).add(blade.mul(0.5)))).mul(0.8);
+  const cliff: N = mix(albedo.mul(runs.mul(-0.5).add(1)), velvet.mul(0.95), cushion).mul(cavity.mul(0.6).add(0.4));
 
   // Près du volcan, le sol nu est une cendre noire où l'herbe reprend par touffes.
   const cinder: N = ash ? mix(vec3(0.05, 0.047, 0.048), vec3(0.115, 0.1, 0.095), blade).mul(shot.r).mul(ash.tone.mul(2.4)) : null;

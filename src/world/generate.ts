@@ -1,4 +1,4 @@
-import { fbm, noise, ridged, smoothstep } from '../core/noise';
+import { fbm, noise, smoothstep } from '../core/noise';
 import { isle, setIsle, type IsleId } from './isle';
 import { WORLD_SIZE, calm, heightAt, jungle, meadow } from './terrain';
 
@@ -10,7 +10,7 @@ export type Job =
   /** RGBA. R : fBm large, G : fBm fin, B : mousse alvéolée, A : traînées. */
   | { kind: 'noise'; size: number }
   /** RGBA. Normale puis relief. */
-  | { kind: 'rock' | 'sand'; size: number }
+  | { kind: 'sand'; size: number }
   /** Altitude, densité d'herbe (sous l'eau : calme, en négatif) et de jungle au centre des texels, trois nombres par texel. */
   | { kind: 'depth'; size: number }
   /** Altitudes aux sommets d'une grille de `size` mailles de côté. */
@@ -35,14 +35,6 @@ function reliefMap(size: number, strength: number, heightOf: (u: number, v: numb
     }
   }
   return out;
-}
-
-/** Roche : masses cassées, fissures fines, grain. */
-function rockHeight(u: number, v: number): number {
-  const wx = fbm(u * 4, v * 4, 9, 3, 4) * 0.35, wy = fbm(u * 4, v * 4, 14, 3, 4) * 0.35;
-  const mass = ridged(u * 5 + wx, v * 5 + wy, 0, 5, 5);
-  const crack = smoothstep(0, 0.085, Math.abs(fbm(u * 6 + wx * 3, v * 6 + wy * 3, 23, 3, 6)));
-  return (0.56 * mass + 0.36 * (0.5 + fbm(u * 20, v * 20, 3, 4, 20)) + 0.08) * (0.5 + 0.5 * crack);
 }
 
 /** Sable : rides du vent qui serpentent et se rejoignent, puis le grain. */
@@ -105,7 +97,6 @@ export function generate(job: Job): Uint8Array | Float32Array {
   const { size } = job;
   switch (job.kind) {
     case 'noise': return noiseMap(size);
-    case 'rock': return reliefMap(size, 9, rockHeight);
     case 'sand': return reliefMap(size, 7, sandHeight);
     case 'depth': return relief(size);
     case 'ground': return survey(size + 1, (i) => (i / size - 0.5) * WORLD_SIZE);

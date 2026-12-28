@@ -44,7 +44,7 @@ function airlight({ light, dir, tint, haze }: Shafts, depth: N, camera: THREE.Pe
     const toward: N = ray.dot(dir).max(0);
     // Peu de chose dos au soleil, un voile franc vers lui : c'est là que les troncs découpent des rayons.
     const glow: N = toward.pow(3).mul(0.34).add(toward.pow(14).mul(0.5)).add(0.03);
-    return vec4(tint.mul(glow).mul(exp(long.mul(haze).mul(-2.4)).oneMinus()).mul(lit.div(STEPS)), 1);
+    return vec4(tint.mul(glow).mul(exp(long.mul(haze).mul(-2.4)).oneMinus()).mul(mix(float(0.75), lit.div(STEPS), smoothstep(0.15, 0.7, toward))), 1);
   })() as N;
 }
 
@@ -129,8 +129,10 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
         dressed = true;
         const air: N = rtt(airlight(self.shafts, depth!, camera));
         air.setResolutionScale(0.5);
-        const tap = (x: number, y: number): N => air.sample(screenUV.add(vec2(x, y).mul(2.6).div(screenSize))).rgb;
-        pipeline.outputNode = finish!(tap(1, 0.4).add(tap(-0.4, 1)).add(tap(-1, -0.4)).add(tap(0.4, -1)).mul(0.25));
+        // Le grain du parcours s'annule sur un carré de trois points : d'où neuf lectures, à un point de l'image réduite d'écart.
+        let sum: N = vec3(0);
+        for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) sum = sum.add(air.sample(screenUV.add(vec2(x, y).mul(2).div(screenSize))).rgb);
+        pipeline.outputNode = finish!(sum.div(9));
         pipeline.needsUpdate = true;
       }
       pipeline.render();

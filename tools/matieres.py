@@ -18,13 +18,13 @@ SIZES = (1024, 512)
 # nom dans le jeu : (texture Poly Haven, saturation gardée)
 MATTERS = {
     'sable': ('coast_sand_01', 0.8),
-    'roche': ('rock_boulder_dry', 0.7),
+    'roche': ('mossy_rock', 0.6),
     'herbe': ('sparse_grass', 0.8),
     'ecorce': ('pine_bark', 0.6),
     'lin': ('rough_linen', 0.0),
     'chaume': ('thatch_roof_angled', 0.6),
     'torchis': ('brown_mud_dry', 0.6),
-    'falaise': ('rock_face_03', 0.55),
+    'falaise': ('marble_cliff_03', 0.4),
     'humus': ('forest_leaves_03', 0.85),
     'litiere': ('forest_leaves_02', 1.0),
     'cailloutis': ('river_small_rocks', 0.6),

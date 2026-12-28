@@ -26,6 +26,8 @@ export interface Quality {
   oceanMinSpacing: number;
   terrainSegments: number;
   boulderDetail: number;
+  /** Part des triangles d'un bloc scanné, vu de près. */
+  boulderShare: number;
   treeDetail: number;
   /** Galets, touffes d'herbe et buissons par mètre carré où ils poussent, et distance où ils disparaissent. */
   pebbles: number;
@@ -80,6 +82,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     oceanMinSpacing: 0.25,
     terrainSegments: 256,
     boulderDetail: 14,
+    boulderShare: 1,
     treeDetail: 1,
     pebbles: 2.6,
     grass: 5,
@@ -119,6 +122,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     oceanMinSpacing: 0.5,
     terrainSegments: 160,
     boulderDetail: 9,
+    boulderShare: 0.45,
     treeDetail: 0.45,
     pebbles: 1.3,
     grass: 3,

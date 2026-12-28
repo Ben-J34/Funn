@@ -106,10 +106,9 @@ async function boot(): Promise<void> {
   scene.add(rain.mesh);
 
   await step('La mer se retire', 0.2);
-  const rocks = createRocks(q, rockMaterial(tex));
   await step('Les vagues rejettent des débris', 0.35);
   const debris = first ? createDebris(woodMaterial(tex, 0x5b4c3e, 0.4)) : null;
-  const models = await scans, strand = createStrand(q, models);
+  const models = await scans, rocks = await createRocks(q, rockMaterial(tex), models.rochers), strand = createStrand(q, models);
   const wreck = first ? createWreck(woodMaterial(tex, 0x2c2622, 0.6)) : null;
   scene.add(strand.group, ...(debris && wreck ? [debris, wreck.group] : []));
   await step('Le sol se dessine', 0.45);

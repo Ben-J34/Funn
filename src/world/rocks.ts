@@ -33,6 +33,31 @@ export function rockGeometry(seed: number, detail: number): THREE.BufferGeometry
   return geo;
 }
 
+type Simplifier = typeof import('meshoptimizer/simplifier').MeshoptSimplifier;
+/** Bloc scanné, ramené à la taille des rochers calculés, à trois finesses. `first` : la plus fine que l'appareil affiche. */
+function scanned(from: THREE.BufferGeometry, tool: Simplifier, first: number): THREE.BufferGeometry[] {
+  const base = from.clone(), box = (base.computeBoundingBox(), base.boundingBox!), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+  const wide = 2.1 / Math.sqrt(size.x * size.z);
+  // Aplatis, ils flotteraient au-dessus du sol : tous ont à peu près la même hauteur.
+  base.translate(-mid.x, -mid.y, -mid.z).scale(wide, 1.9 / size.y, wide);
+  base.computeBoundingSphere();
+  const p = base.attributes.position, all = Uint32Array.from(base.index!.array);
+  return [first, first * 0.34, 0.07].map((share) => {
+    if (share >= 1) return base;
+    const [index] = tool.simplify(all, p.array as Float32Array, 3, Math.floor((all.length * share) / 3) * 3, 0.08);
+    // Chaque finesse n'emporte que ses points : la plus grossière sert aussi aux collisions.
+    const used = new Map<number, number>(), order: number[] = [];
+    const out = Array.from(index, (i) => used.get(i) ?? (used.set(i, order.length), order.push(i) - 1));
+    const g = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal']) {
+      const a = base.attributes[name];
+      g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(order.flatMap((i) => [a.getX(i), a.getY(i), a.getZ(i)])), 3));
+    }
+    g.setIndex(out);
+    return g;
+  });
+}
+
 export interface Boulder { mesh: THREE.Mesh; levels: THREE.BufferGeometry[]; size: number }
 
 export interface Rocks {
@@ -41,9 +66,11 @@ export interface Rocks {
   collider: THREE.Mesh;
 }
 
-export function createRocks(q: Quality, material: THREE.Material): Rocks {
+/** `scans` : blocs scannés ; sans eux, des formes calculées. */
+export async function createRocks(q: Quality, material: THREE.Material, scans: THREE.BufferGeometry[] = []): Promise<Rocks> {
   const rand = rng(77);
-  const SHAPES = 4;
+  const SHAPES = 4, tool = scans.length ? (await import('meshoptimizer/simplifier')).MeshoptSimplifier : null;
+  await tool?.ready;
   const spots: THREE.Matrix4[][] = Array.from({ length: SHAPES }, () => []);
   const place = (x: number, z: number, size: number, sink: number) => {
     const squash = 0.6 + rand() * 0.45;
@@ -81,10 +108,26 @@ export function createRocks(q: Quality, material: THREE.Material): Rocks {
     for (const [x, dz, s] of [[-7, -19, 1.2], [-10, -21, 2.1], [9, -20, 1.7], [4, -25, 1.0], [16, -17, 0.8]]) place(x, shoreZ(x) + dz, s, 0.45);
   }
 
+  // Affleurements : la roche perce les pentes trop raides pour qu'on y marche, couchée dans le sens du terrain.
+  const up = new THREE.Vector3(0, 1, 0), lean = new THREE.Vector3(), out: [number, number, number][] = [];
+  for (let tries = 0; tries < 9000 && out.length < (wide ? 130 : 46); tries++) {
+    const a = rand() * Math.PI * 2, r = 8 + rand() * (wide ? isle.reach + 6 : 54), x = Math.sin(a) * r, z = Math.cos(a) * r, h = heightAt(x, z);
+    if (h < 2 || slopeAt(x, z) < 0.72 || out.some(([u, v, s]) => Math.hypot(u - x, v - z) < s * 1.1)) continue;
+    const size = 0.9 + rand() ** 1.6 * 2.3;
+    out.push([x, z, size]);
+    lean.set(heightAt(x - 1, z) - heightAt(x + 1, z), 2, heightAt(x, z - 1) - heightAt(x, z + 1)).normalize();
+    spots[Math.floor(rand() * SHAPES)].push(new THREE.Matrix4().compose(
+      new THREE.Vector3(x, h, z).addScaledVector(lean, size * -0.14),
+      new THREE.Quaternion().setFromUnitVectors(up, lean).multiply(new THREE.Quaternion().setFromAxisAngle(up, rand() * 6.3)),
+      new THREE.Vector3(size * (1 + rand() * 0.5), size * (0.55 + rand() * 0.25), size * (1 + rand() * 0.5)),
+    ));
+  }
+
   const solid: THREE.BufferGeometry[] = [], boulders: Boulder[] = [];
   spots.forEach((list, shape) => {
-    const seed = shape * 11 + 3, light = rockGeometry(seed, 3);
-    const levels = [rockGeometry(seed, q.boulderDetail), rockGeometry(seed, Math.round(q.boulderDetail / 2)), light];
+    const seed = shape * 11 + 3;
+    const levels = tool ? scanned(scans[shape % scans.length], tool, q.boulderShare) : [q.boulderDetail, Math.round(q.boulderDetail / 2), 3].map((d) => rockGeometry(seed, d));
+    const light = levels[2];
     for (const m of list) {
       const mesh = new THREE.Mesh(levels[0], material);
       mesh.applyMatrix4(m);
