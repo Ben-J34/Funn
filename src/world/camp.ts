@@ -9,6 +9,8 @@ import { PLOT, damp, growth, readCrop, type Crop } from '../survival/garden';
 import { daub, lattice, type Items } from './items';
 import { plotGroup } from './plot';
 import { kilnGeometry } from './pottery';
+import { JETTY, SHOWN, STEADS, plankAt, pole as perch, steading, steadingSolids } from './steading';
+import { board, moved, rod, shove, type Solid } from './solids';
 import { heightAt } from './terrain';
 import type { Bare } from './zones';
 
@@ -21,7 +23,7 @@ export interface Structure {
   parts?: Part[];
   /** Porte ouverte. */
   ajar?: boolean;
-  /** Contenu d'un coffre. */
+  /** Contenu d'un coffre, d'un grenier ou d'un établi. */
   stash?: Bag;
   /** Jour où une nasse a été mise à l'eau ou relevée. */
   since?: number;
@@ -33,6 +35,9 @@ export interface Structure {
   high?: number;
 }
 
+/** Ouvrages où l'on range. */
+const STASHES: Matter['plan'][] = ['coffre', 'grenier', 'atelier'];
+
 /** Demi-largeur et demi-profondeur au sol, et hauteur des murs. */
 const SIZE: Record<ShelterKind, [number, number, number]> = { roche: [1.35, 1, 1.75], tente: [1.35, 0.9, 1.55], cabane: [1.45, 1.35, 2.05] };
 const RIDGE = 2.75;
@@ -43,8 +48,6 @@ const FOOT = 0.55;
 
 /** Demi-largeur du passage, dans la façade d'une cabane. */
 const GAP = 0.52;
-/** Place que prend un coffre. */
-const CHEST = 0.42;
 /** Four : son encombrement, et le fond de sa gueule, où l'on pose les pièces. */
 const KILN = 0.62, HOB = 0.3;
 const KILN_SHAPE = kilnGeometry();
@@ -80,7 +83,7 @@ export class Camp {
     // Anciennes sauvegardes : les pièces étaient des matières nues, les murs dans l'ordre des côtés.
     let wall = 0;
     s.parts = (s.parts as (Part | Matter)[] | undefined)?.map((p) => ('matter' in p ? p : { matter: p, ...(slotOf(p) === 'mur' && { side: wall++ }) }));
-    if (s.matter.plan === 'coffre') s.stash = Bag.of((s.stash as unknown as Stack[] | undefined) ?? []);
+    if (STASHES.includes(s.matter.plan)) s.stash = Bag.of((s.stash as unknown as Stack[] | undefined) ?? []);
     if (s.matter.plan === 'parcelle') {
       s.matter = PLOT;
       s.crop = readCrop(s.crop);
@@ -97,14 +100,45 @@ export class Camp {
     this.raise(s);
   }
 
+  private jetties: Structure[] = [];
+  /** Prévenu quand un ponton naît ou disparaît : le contrôleur du joueur a ses propres maillages. */
+  onJetty: (all: readonly Structure[]) => void = () => {};
+
+  /** Hauteur du tablier d'un ponton, ou null à côté. */
+  deckAt(x: number, z: number, margin = 0): number | null {
+    for (const s of this.jetties) {
+      const dx = x - s.x, dz = z - s.z;
+      if (Math.abs(dx) > 8 || Math.abs(dz) > 8) continue;
+      const [a, b] = this.local(s, dx, dz);
+      if (Math.abs(a) < JETTY.half - margin && b > -JETTY.ramp && b < JETTY.long - margin) return plankAt(s, b);
+    }
+    return null;
+  }
+
+  /** Juste devant la rampe d'un ponton. */
+  landing(x: number, z: number): boolean {
+    return this.jetties.some((s) => {
+      const [a, b] = this.local(s, x - s.x, z - s.z);
+      return Math.abs(a) < 0.6 && b <= -JETTY.ramp && b > -JETTY.ramp - 1.4;
+    });
+  }
+
+  /** Point du monde, d'après sa place dans le repère d'un ouvrage. */
+  from(s: Structure, x: number, z: number): [number, number] {
+    const c = Math.cos(s.yaw), n = Math.sin(s.yaw);
+    return [s.x + x * c + z * n, s.z - x * n + z * c];
+  }
+
   private settle(): void {
-    this.clear(this.built.map((s) => ({ x: s.x, z: s.z, radius: kindOf(s.matter) ? 1.75 : s.matter.plan === 'parcelle' ? 1.15 : s.matter.plan === 'four' ? 0.95 : 0.7 })));
+    this.clear(this.built.map((s) => ({ x: s.x, z: s.z, radius: kindOf(s.matter) ? 1.75 : s.matter.plan === 'parcelle' ? 1.15 : s.matter.plan === 'four' ? 0.95 : (s.matter.plan && STEADS[s.matter.plan]) ?? 0.7 })));
+    this.jetties = this.built.filter((s) => s.matter.plan === 'ponton');
+    this.onJetty(this.jetties);
   }
 
   /** (Re)construit l'image d'un ouvrage. */
   private raise(s: Structure): void {
     this.fell(s);
-    const o = kindOf(s.matter) ? this.shelter(s) : s.stash ? this.chest(s) : s.matter.plan === 'nasse' ? this.items.mesh(s.matter) : s.matter.plan === 'parcelle' ? this.plot(s) : s.matter.plan === 'four' ? this.kiln(s) : this.hearth(s.matter);
+    const o = kindOf(s.matter) ? this.shelter(s) : s.matter.plan && STEADS[s.matter.plan] ? this.stead(s) : s.stash ? this.chest(s) : s.matter.plan === 'nasse' ? this.items.mesh(s.matter) : s.matter.plan === 'parcelle' ? this.plot(s) : s.matter.plan === 'four' ? this.kiln(s) : this.hearth(s.matter);
     o.position.set(s.x, heightAt(s.x, s.z), s.z);
     o.rotation.y = s.yaw;
     o.traverse((c) => (c.castShadow = c.receiveShadow = true));
@@ -120,6 +154,7 @@ export class Camp {
     o.traverse((c) => c.userData.own && (c as THREE.Mesh).geometry.dispose());
     this.bodies.delete(s);
     this.hinges.delete(s);
+    this.hard.delete(s);
     this.shown.delete(s);
   }
 
@@ -205,6 +240,16 @@ export class Camp {
     this.glance = 0;
   }
 
+  /** Ouvrages du village ; ce qu'on y range se voit. */
+  private stead(s: Structure): THREE.Group {
+    const goods = this.goods(s);
+    if (s.stash) this.shown.set(s, goods.map((m) => m.key).join());
+    return steading({ items: this.items, own: (g, k) => this.own(g, k), pick: (m, ids) => this.pick(m, ids), cover: (...a) => this.cover(...a) }, s.matter, s, goods);
+  }
+  private goods(s: Structure): Matter[] {
+    return s.stash?.list().slice(0, SHOWN).map((x) => x.matter) ?? [];
+  }
+
   private kiln(s: Structure): THREE.Group {
     const g = new THREE.Group(), stone = this.items.looks[this.pick(s.matter, ['pierre', 'silex', 'argile'])];
     const dome = new THREE.Mesh(KILN_SHAPE, this.items.works.suie);
@@ -274,6 +319,7 @@ export class Camp {
   /** Ouvre ou ferme une porte. */
   swing(s: Structure): void {
     s.ajar = !s.ajar;
+    this.hard.delete(s);
   }
 
   /** `open` : coffre dont on regarde le contenu. */
@@ -281,8 +327,8 @@ export class Camp {
     this.days = days;
     if ((this.glance -= dt) <= 0) {
       this.glance = 1.5;
-      // Une seule parcelle redessinée à la fois.
-      const due = this.built.find((s) => s.matter.plan === 'parcelle' && this.shown.get(s) !== `${Math.floor(this.ripe(s, days) * STAGES)}${this.moist(s, days)}`);
+      // Un seul ouvrage redessiné à la fois.
+      const due = this.built.find((s) => (s.matter.plan === 'grenier' || s.matter.plan === 'atelier') && this.shown.get(s) !== this.goods(s).map((m) => m.key).join()) ?? this.built.find((s) => s.matter.plan === 'parcelle' && this.shown.get(s) !== `${Math.floor(this.ripe(s, days) * STAGES)}${this.moist(s, days)}`);
       if (due) this.raise(due);
     }
     for (const [s, { leaf, wide, axis }] of this.hinges) {
@@ -325,33 +371,69 @@ export class Camp {
     return s.matter;
   }
 
-  /** Repousse un corps hors des murs. Modifie `p`. */
-  block(p: THREE.Vector3): void {
-    for (const s of [...this.built, ...this.fixtures]) {
-      const kind = kindOf(s.matter), dx = p.x - s.x, dz = p.z - s.z;
-      if (s.stash || s.matter.plan === 'four') {
-        const away = Math.hypot(dx, dz), room = (s.stash ? CHEST : KILN) + SHOULDER * 0.6;
-        if (away < room && away > 1e-4) [p.x, p.z] = [s.x + (dx / away) * room, s.z + (dz / away) * room];
-      }
-      if (!kind || Math.abs(dx) > 3 || Math.abs(dz) > 3) continue;
-      const c = Math.cos(s.yaw), n = Math.sin(s.yaw), places = sides(kind), [w, d] = SIZE[kind];
-      const at = new THREE.Vector2(...this.local(s, dx, dz)), fences: [THREE.Vector2, THREE.Vector2][] = [];
-      for (const p of s.parts ?? []) {
-        if (p.side !== undefined) fences.push(places[p.side]);
-        else if (p.matter.plan === 'porte') {
-          // Porte fermée, la façade est d'un seul tenant.
-          const row = s.ajar ? [[-w, -GAP], [GAP, w]] : [[-w, w]];
-          for (const [a, b] of row) fences.push([new THREE.Vector2(a, d), new THREE.Vector2(b, d)]);
+  private readonly hard = new Map<Structure, Solid[]>();
+  /** Ce qui arrête un corps dans un ouvrage : perches, pans, murs, porte, coffre. */
+  private solids(s: Structure): Solid[] {
+    const known = this.hard.get(s);
+    if (known) return known;
+    const kind = kindOf(s.matter), parts = s.parts ?? [], out: Solid[] = [];
+    if (s.matter.plan && STEADS[s.matter.plan]) out.push(...steadingSolids(s.matter.plan));
+    else if (s.stash) out.push(board([0, 0, 0], [0, 0.44, 0], [1, 0, 0], 0.88, 0.58));
+    else if (s.matter.plan === 'four') out.push(rod([0, 0, 0], [0, 0.35, 0], KILN));
+    else if (s.matter.plan === 'foyer') out.push(rod([0, 0, 0], [0, 0.1, 0], 0.3));
+    else if (s.matter.plan === 'nasse') out.push(rod([0, 0.1, 0], [0, 0.2, 0], 0.22));
+    if (kind) {
+      const [w, d, h] = SIZE[kind], high = s.high ?? 2.05, roof = kind !== 'cabane' || parts.some((p) => slotOf(p.matter) === 'toit');
+      if (kind === 'roche') {
+        for (const x of [-1, 1]) out.push(rod([x * (w - 0.1), -0.5, d], [x * (w - 0.13), 1.62, d - 0.04], 0.042));
+        out.push(board([0, high, -d - 0.15], [0, 1.5, d + 0.25], [1, 0, 0], w * 2 + 0.15, 0.08));
+      } else if (kind === 'tente') {
+        for (const x of [-1, 1]) for (const [z, r] of [[0.75, 0.045], [-1.5, 0.04]]) out.push(rod([x * 1.25, -0.2, z], [x * 1.2, 1.85, 0], r));
+        out.push(rod([-1.45, 1.78, 0], [1.45, 1.78, 0], 0.045), board([0, 1.82, 0], [0, -0.05, -1.5], [1, 0, 0], 2.7, 0.1));
+      } else {
+        for (const x of [-1, 1]) {
+          for (const z of [-1, 1]) out.push(rod([x * w, -0.6, z * d], [x * w, h, z * d], 0.06));
+          out.push(rod([x * w, h, -d], [x * w, h, d], 0.05));
+          if (roof) out.push(board([0, RIDGE + 0.05, 0], [x * (w + 0.35), h - 0.12, 0], [0, 0, 1], d * 2 + 0.55, 0.1));
         }
       }
-      for (const [a, b] of fences) {
-        const ab = b.clone().sub(a), t = Math.min(1, Math.max(0, at.clone().sub(a).dot(ab) / ab.lengthSq()));
-        const off = at.clone().sub(a.clone().addScaledVector(ab, t)), gap = off.length();
-        if (gap < SHOULDER && gap > 1e-4) at.addScaledVector(off, (SHOULDER - gap) / gap);
+      const upright = (ax: number, az: number, bx: number, bz: number) => out.push(board([(ax + bx) / 2, -FOOT, (az + bz) / 2], [(ax + bx) / 2, h, (az + bz) / 2], [bx - ax, 0, bz - az], Math.hypot(bx - ax, bz - az), 0.09));
+      for (const p of parts) {
+        if (p.side !== undefined) {
+          const [a, b] = sides(kind)[p.side];
+          upright(a.x, a.y, b.x, b.y);
+        } else if (p.matter.plan === 'porte') {
+          upright(-w, d, -GAP, d);
+          upright(GAP, d, w, d);
+          if (s.ajar) upright(-GAP + 0.02, d, -GAP + 0.02 - 0.32, d + 0.94);
+          else upright(-GAP, d, GAP, d);
+        }
       }
-      p.x = s.x + at.x * c + at.y * n;
-      p.z = s.z - at.x * n + at.y * c;
     }
+    const placed = out.map((o) => moved(o, s.x, heightAt(s.x, s.z), s.z, s.yaw));
+    this.hard.set(s, placed);
+    return placed;
+  }
+
+  /** Meubles du décor, autour d'un point : seul ce que l'on lance les y heurte, le joueur a déjà leur maillage. */
+  aside: { x: number; z: number; solids: Solid[] } = { x: 1e9, z: 0, solids: [] };
+
+  /** Corps durs à portée d'un point. */
+  around(x: number, z: number, reach = 0): Solid[] {
+    const near = Math.hypot(this.aside.x - x, this.aside.z - z) < 6 ? this.aside.solids : [];
+    return [...near, ...[...this.built, ...this.fixtures].flatMap((s) => (Math.hypot(s.x - x, s.z - z) < (kindOf(s.matter) ? 2.6 : s.matter.plan && STEADS[s.matter.plan] ? 1.5 : 0.8) + reach ? this.solids(s) : []))];
+  }
+
+  /** Repousse un corps debout hors des ouvrages. Modifie `p`. */
+  block(p: THREE.Vector3): void {
+    const by = this.around(p.x, p.z, SHOULDER), off = by.length ? shove(p.x, p.z, heightAt(p.x, p.z), by, SHOULDER) : null;
+    if (off) [p.x, p.z] = [p.x + off[0], p.z + off[1]];
+  }
+
+  /** Un corps de rayon `radius` ne peut pas se tenir là. */
+  closed(x: number, z: number, radius: number, high?: number): boolean {
+    const by = this.around(x, z, radius);
+    return by.length > 0 && shove(x, z, heightAt(x, z), by, radius, high) !== null;
   }
 
   /** Matière du contenu qui tient un rôle, à défaut la première de la liste. */
@@ -420,11 +502,7 @@ export class Camp {
     const [w, d, h] = SIZE[kind], high = s.high ?? 2.05;
     const roof = parts.find((p) => slotOf(p.matter) === 'toit')?.matter ?? (kind === 'cabane' ? null : s.matter);
     const poles: THREE.BufferGeometry[] = [];
-    const pole = (a: THREE.Vector3, b: THREE.Vector3, r: number) => {
-      const along = b.clone().sub(a);
-      const turn = new THREE.Quaternion().setFromUnitVectors(v(0, 1, 0), along.clone().normalize());
-      poles.push(new THREE.CylinderGeometry(r * 0.8, r, along.length(), 7).applyQuaternion(turn).translate(...a.clone().addScaledVector(along, 0.5).toArray()));
-    };
+    const pole = (a: THREE.Vector3, b: THREE.Vector3, r: number) => void poles.push(perch(a, b, r));
     if (kind === 'roche') {
       for (const x of [-1, 1]) pole(v(x * (w - 0.1), -0.5, d), v(x * (w - 0.13), 1.62, d - 0.04), 0.042);
       pole(v(-w - 0.1, 1.6, d - 0.04), v(w + 0.1, 1.58, d - 0.04), 0.04);

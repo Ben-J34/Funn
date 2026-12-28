@@ -5,6 +5,8 @@ import { BASES, type Matter } from './matter';
 import { BRANCHES, PLANS, begins, formula, insight, ponder, rolesOf, type DiscoveryId } from './plans';
 import { bake, filled } from './kiln';
 import { fitsRaft, raftState } from './raft';
+import { shelterBeds } from './shelter';
+import { REACH, WELCOME } from '../survival/village';
 
 const { pierre, silex, bois, os, liane, fougere, peau, toile, resine, argile, algue, chair, cuivre, baies, fer, poisson, lanterne, bambou, sel, nacre, obsidienne, igname, minerai } = BASES;
 const make = (...p: Matter[]) => assemble(p);
@@ -28,7 +30,7 @@ it('mène des matières brutes à la lance et au radeau, étape par étape', () 
     ['balancier', [bambou, bambou, bambou, corde]], ['nasse', [claie, bambou, claie]], ['salaison', [igname, poisson, sel]], ['salaison', [cook(chair)!, baies, sel]],
     ['parure', [nacre, nacre, liane]], ['coupecoupe', [obsidienne, bois, corde, obsidienne]], ['eclat', [obsidienne, pierre]], ['rame', [claie, bambou, liane]],
     ['houe', [eclat, eclat, bois, liane]], ['houe', [fonte, eclat, os, corde]], ['four', [pierre, bake(argile)!, argile, argile]], ['potcru', [argile, argile]], ['moulecru', [argile, eclat]],
-    ['coulee', [moule, cuivre, fer]], ['cognee', [fonte, bois, liane]], ['potage', [eau, chair, baies]],
+    ['coulee', [moule, cuivre, fer]], ['cognee', [fonte, bois, liane]], ['grenier', [claie, bois, toit, claie]], ['atelier', [claie, pierre, bois, bambou]], ['puits', [pierre, silex, bois, corde]], ['ponton', [claie, bois, claie, bambou]], ['potage', [eau, chair, baies]],
   ];
   for (const [id, parts] of cases) {
     const r = make(...parts);
@@ -114,6 +116,15 @@ it('reconnaît le début d’une idée pressentie, et seulement celle-là', () =
   expect(begins([eclat, bois, liane], felt, usesOf)).toBe(false);
   expect(begins([bois, bois], felt, usesOf)).toBe(false);
   expect(begins([bois, bois], new Set(['claie']), usesOf)).toBe(true);
+});
+
+it('dit vrai sur ce qui fait venir quelqu’un', () => {
+  const aid = (id: DiscoveryId) => ponder(id, 9, [], usesOf).aid!;
+  expect(WELCOME).toBe(4);
+  expect(aid('voisin')).toContain('quatre vivres par personne');
+  // Un pas du jeu fait 70 cm.
+  expect(REACH / 0.7).toBeGreaterThan(50);
+  expect([shelterBeds(make(bois, toit).item, []), shelterBeds(make(claie, claie, corde).item, [{ matter: toit }, ...[0, 1, 2].map((side) => ({ matter: claie, side }))])]).toEqual([1, 2]);
 });
 
 it('ne nomme aucune matière dans les règles', () => {

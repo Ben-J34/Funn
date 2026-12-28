@@ -4,9 +4,10 @@ import { FOLK, Meeting, type Bond, type Reply, type Who } from '../survival/meet
 import type { Items, Pickup } from './items';
 import { HEARTH } from './grande';
 import type { Person } from './people';
-import { findWay, wrap } from './steer';
-import { heightAt, slopeAt } from './terrain';
-import { FURNITURE, SLAB } from './traces';
+import { Company, type Mind, type Solid, type Visitor } from './company';
+import { wrap } from './steer';
+import { heightAt } from './terrain';
+import { SLAB } from './traces';
 
 /**
  * Les trois habitants ensemble : où ils se tiennent, quand ils s'approchent, comment ils répondent.
@@ -21,36 +22,31 @@ const PLACES: Record<Who, Spot[]> = {
 };
 /** Au-delà, personne n'est dessiné ni animé. */
 const FAR = 62;
-/** Portée d'une main tendue, et distance à laquelle on se laisse approcher tant qu'on se méfie. */
-const REACH = 2.6, WARY = 8.5;
+/** Distance à laquelle on se laisse approcher tant qu'on se méfie. */
+const WARY = 8.5;
 /** Un présent rend plus hardi. */
 const BOLD = 4.5;
 /** Il faut s'être éloigné de la pierre plate pour que l'on vienne y voir. */
 const LEAVE = 6.5;
 
-export interface Visitor { eye: THREE.Vector3; forward: THREE.Vector3; running: boolean; night: boolean }
 /** Ce que le jeu doit savoir : une découverte à noter, un son à jouer. */
 export type News = 'muet' | 'rencontre' | 'amitie' | 'prendre';
 
-interface Mind { person: Person; next: number; spot: number; shown: string | null; hailed: boolean; later: { at: number; run: () => void }[] }
-
-export class Folk {
+export class Folk extends Company<Who> {
   readonly meeting: Meeting;
-  private readonly minds: Mind[];
   /** D'où l'on observe : un cercle à la lisière, là où l'on peut se tenir. */
   private readonly posts: [number, number][] = [];
-  private time = 0;
   /** Le veilleur est en vue. */
   private watching = false;
   /** Trop bousculé pour venir à la pierre avant cet instant. */
   private shy = 0;
   private errand: 'aller' | 'prendre' | null = null;
-  private readonly eye = new THREE.Vector3();
   onNews: (n: News) => void = () => {};
 
-  constructor(people: Person[], private readonly items: Items, private readonly solid: (x: number, z: number, reach: number) => boolean, bond?: Bond) {
+  constructor(people: Person<Who>[], items: Items, solid: Solid, bond?: Bond) {
+    super(items, solid);
     this.meeting = new Meeting(bond);
-    this.minds = people.map((person) => ({ person, next: 0, spot: 0, shown: null, hailed: false, later: [] }));
+    for (const p of people) this.join(p);
     for (const r of [17, 21]) for (let a = 0; a < 6.28; a += 0.3) {
       const x = HEARTH.x + Math.sin(a) * r, z = HEARTH.z + Math.cos(a) * r;
       if (!this.closed(x, z) && !this.closed(x, z + 0.5)) this.posts.push([x, z]);
@@ -65,44 +61,6 @@ export class Folk {
   /** Accueilli : ils restent près du feu, et on peut leur parler avec les mains. */
   get welcome(): boolean {
     return this.meeting.stage !== 'guet';
-  }
-
-  private hide(m: Mind): void {
-    m.person.group.visible = false;
-    m.person.route.stop();
-  }
-
-  /** Eau, pente ou rocher : ne change pas, donc calculé une fois par case de 25 cm. */
-  private readonly known = new Map<number, boolean>();
-  private rough(x: number, z: number): boolean {
-    const i = Math.round(x * 4), j = Math.round(z * 4), key = i * 10007 + j;
-    let r = this.known.get(key);
-    if (r === undefined) {
-      [x, z] = [i / 4, j / 4];
-      const h = heightAt(x, z);
-      this.known.set(key, (r = h < 0.35 || slopeAt(x, z) > 0.8 || this.items.groundAt(x, z) > h + 0.3));
-    }
-    return r;
-  }
-
-  /** Sol où l'on ne marche pas : eau, pente, arbre, rocher, ouvrage, meuble. */
-  private closed(x: number, z: number, pad = 0): boolean {
-    if (this.rough(x, z) || this.solid(x, z, 0.3 + pad)) return true;
-    return FURNITURE.some(({ ax, az, bx, bz, thick }) => {
-      const dx = bx - ax, dz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-      return Math.hypot(ax + dx * t - x, az + dz * t - z) < thick + pad;
-    });
-  }
-
-  /** Se met en route, en contournant ce qui ne bouge pas. */
-  private go(p: Person, x: number, z: number): void {
-    // Avec un peu de marge d'abord : un chemin qui frôle une bûche s'y accroche.
-    const plan = (pad: number) => findWay(p.at.x, p.at.z, x, z, (a, b) => this.closed(a, b, pad));
-    p.route.to(x, z, plan(0.2) ?? plan(0) ?? []);
-  }
-
-  private blocked(self: Person): (x: number, z: number) => boolean {
-    return (x, z) => Math.hypot(x - this.eye.x, z - this.eye.z) < 0.75 || this.minds.some(({ person: p }) => p !== self && p.group.visible && Math.hypot(p.at.x - x, p.at.z - z) < 0.6) || this.closed(x, z);
   }
 
   /** Ce que le joueur a laissé sur la pierre plate. */
@@ -133,18 +91,9 @@ export class Folk {
 
   /** L'habitant à qui l'on fait face, à portée de main. */
   facing(eye: THREE.Vector3, forward: THREE.Vector3): Who | null {
-    if (!this.welcome) return null;
-    let best: Who | null = null, score = 0.82;
-    for (const { person: p } of this.minds) {
-      const x = p.at.x - eye.x, z = p.at.z - eye.z, d = Math.hypot(x, z);
-      if (!p.group.visible || d > REACH) continue;
-      const aim = (x * forward.x + z * forward.z) / (d * (Math.hypot(forward.x, forward.z) || 1));
-      if (aim > score) [score, best] = [aim, p.who];
-    }
-    return best;
+    return this.welcome ? super.facing(eye, forward) : null;
   }
-
-  private mind(who: Who): Mind {
+  private mind(who: Who): Mind<Who> {
     return this.minds.find((m) => m.person.who === who)!;
   }
 
@@ -169,20 +118,16 @@ export class Folk {
     return r;
   }
 
-  private attend(m: Mind): void {
+  private attend(m: Mind<Who>): void {
     m.person.route.stop();
     m.next = this.time + 14;
     m.later.length = 0;
   }
-  private after(m: Mind, seconds: number, run: () => void): void {
-    m.later.push({ at: this.time + seconds, run });
-  }
-
   /** Un projectile passe-t-il à travers quelqu'un ? */
   hitBy(p: THREE.Vector3): boolean {
-    const hit = this.minds.some(({ person: { group, at } }) => group.visible && Math.hypot(at.x - p.x, at.z - p.z) < 0.32 && p.y > group.position.y && p.y < group.position.y + 1.8);
+    const hit = this.struck(p);
     if (hit) this.scatter();
-    return hit;
+    return !!hit;
   }
 
   /** Ils ne rendent pas les coups : ils s'en vont. */
@@ -197,7 +142,7 @@ export class Folk {
     }
   }
 
-  private flee(m: Mind): void {
+  private flee(m: Mind<Who>): void {
     const { at } = m.person, gap = Math.hypot(at.x - this.eye.x, at.z - this.eye.z);
     const away = ([x, z]: [number, number]) => {
       const dx = x - at.x, dz = z - at.z, d = Math.hypot(dx, dz) || 1;
@@ -209,14 +154,6 @@ export class Folk {
     if (!post) return;
     m.person.pace = 2;
     this.go(m.person, ...post);
-  }
-
-  /** Repousse le joueur : on ne traverse personne. */
-  block(p: THREE.Vector3): void {
-    for (const { person: { group, at } } of this.minds) {
-      const dx = p.x - at.x, dz = p.z - at.z, d = Math.hypot(dx, dz);
-      if (group.visible && d < 0.55 && d > 1e-4) [p.x, p.z] = [at.x + (dx / d) * 0.55, at.z + (dz / d) * 0.55];
-    }
   }
 
   update(dt: number, v: Visitor): void {
@@ -239,15 +176,7 @@ export class Folk {
     if (gift) this.raise(gift);
     if (this.welcome) this.dwell(v, near);
     else this.watch(v, gift);
-    for (const m of this.minds) {
-      for (let i = m.later.length - 1; i >= 0; i--) if (m.later[i].at <= this.time) m.later.splice(i, 1)[0].run();
-      if (m.person.group.visible) m.person.update(dt, v.eye, this.blocked(m.person));
-    }
-  }
-
-  private seen(v: Visitor, x: number, z: number): boolean {
-    const dx = x - v.eye.x, dz = z - v.eye.z, d = Math.hypot(dx, dz);
-    return d < 34 && (dx * v.forward.x + dz * v.forward.z) / (d * (Math.hypot(v.forward.x, v.forward.z) || 1)) > 0.35;
+    this.animate(dt);
   }
 
   /** La méfiance : un seul se montre, de loin, et ne vient à la pierre que si l'on s'en écarte. */
@@ -370,7 +299,7 @@ export class Folk {
   }
 
   /** Ce qu'il propose, tenu bien en vue. */
-  private show(m: Mind): void {
+  private show(m: Mind<Who>): void {
     const { matter } = this.meeting.ware(m.person.who);
     if (m.shown === matter.key || m.person.busy) return;
     m.shown = matter.key;

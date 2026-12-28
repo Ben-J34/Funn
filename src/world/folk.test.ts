@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { BASES, type Matter } from '../craft/matter';
 import { assemble } from '../craft/assemble';
-import { FOLK, type Bond } from '../survival/meeting';
+import { FOLK, type Bond, type Who } from '../survival/meeting';
 import { Folk, type News } from './folk';
 import { HEARTH } from './grande';
 import { isle, setIsle } from './isle';
@@ -38,7 +38,7 @@ function scene(bond?: Bond, solid: (x: number, z: number, r: number) => boolean 
     };
     return p;
   });
-  const folk = new Folk(people as unknown as Person[], items, solid, bond), news: News[] = [];
+  const folk = new Folk(people as unknown as Person<Who>[], items, solid, bond), news: News[] = [];
   folk.onNews = (n) => news.includes(n) || news.push(n);
   const eye = new THREE.Vector3(SLAB.x, 0, SLAB.z + 2), forward = new THREE.Vector3(0, 0, -1);
   const live = (seconds: number, running = false) => {

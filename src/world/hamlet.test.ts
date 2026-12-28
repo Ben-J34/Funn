@@ -1,0 +1,169 @@
+import * as THREE from 'three/webgpu';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { assemble } from '../craft/assemble';
+import { BASES, type Matter } from '../craft/matter';
+import { PLOT } from '../survival/garden';
+import { GUESTS, type Guest, type Village } from '../survival/village';
+import { Camp, type Structure } from './camp';
+import { Settlers, type Word } from './hamlet';
+import { setIsle } from './isle';
+import type { Items } from './items';
+import type { Person } from './people';
+import { JETTY, jettyLevel } from './steading';
+import { Route, type Walker } from './steer';
+import { heightAt, shoreZ } from './terrain';
+
+beforeAll(() => setIsle('grande'));
+afterAll(() => setIsle('epave'));
+
+const { bois, liane, pierre, fougere, poisson, igname, bambou, argile, nacre } = BASES;
+const make = (...p: Matter[]) => assemble(p).item;
+const claie = make(bois, bois, liane), toit = make(fougere, bois, liane);
+const grenier = make(claie, claie, toit, bois), etabli = make(claie, pierre, bois, bois), ponton = make(claie, claie, bois, bambou), puits = make(pierre, pierre, bois, liane), tente = make(toit, bois), foyer = make(pierre, pierre, argile), ossature = make(claie, claie, liane);
+
+/** Tout au bord du lagon : le village le plus serré possible, sans image. */
+const X = -20, SEA = 63.8;
+function scene(o: { food?: number; village?: Village; days?: number; without?: string[] } = {}) {
+  const { looks, works } = fake();
+  const items = { pickups: [], groundAt: heightAt, looks, works, mesh: () => new THREE.Group() } as unknown as Items;
+  const camp = new Camp(items, () => {});
+  const put = (matter: Matter, x: number, z: number, yaw = 0, more: Partial<Structure> = {}) => !o.without?.includes(matter.plan!) && camp.place({ matter, x: X + x, z: SEA + z, yaw, ...more });
+  put(grenier, 0, -6);
+  put(etabli, -4, -7);
+  put(puits, 4.5, -8);
+  put(ponton, 5, -4.2);
+  put(foyer, 0, -11);
+  put(PLOT, -5, -11);
+  for (const x of [-9, -13, 9, 13]) put(tente, x, -9);
+  if (o.food) camp.built.find((s) => s.stash)?.stash!.add(poisson, o.food);
+  const people = GUESTS.map((who) => {
+    const at: Walker = { x: 0, z: 0, yaw: 0, speed: 0 }, route = new Route(), signs: string[] = [];
+    const p = {
+      who, at, route, signs, group: new THREE.Group(), pace: 1, face: null as number | null, busy: false, rod: false,
+      stand: (x: number, z: number, yaw: number) => void Object.assign(at, { x, z, yaw }), hold: (r: unknown) => void (p.rod = !!r), carry: () => {},
+      play: (s: string) => (signs.push(s), 1.5),
+      update: (dt: number, _: unknown, blocked: (x: number, z: number) => boolean) => void route.update(at, dt, p.pace, blocked, p.face),
+    };
+    return p;
+  });
+  const town = new Settlers(items, (x, z, r) => camp.closed(x, z, r), camp, async () => people as unknown as Person<Guest>[], o.village, o.days ?? 10), words: Word[] = [];
+  town.onWord = (w) => void words.push(w);
+  const eye = new THREE.Vector3(X, 0, SEA - 9), forward = new THREE.Vector3(0, 0, 1), clock = { days: o.days ?? 10, night: false, friend: true };
+  const live = (seconds: number, day = 0) => {
+    for (let t = 0; t < seconds; t += 0.05) {
+      clock.days += (day * 0.05) / seconds;
+      town.update(0.05, { eye, forward, running: false, night: clock.night }, clock.days, clock.friend);
+    }
+  };
+  return { town, camp, people, words, eye, forward, live, clock, of: (who: Guest) => people.find((p) => p.who === who)! };
+}
+/** Des matières sans texture, pour que les ouvrages se bâtissent hors de la page. */
+function fake() {
+  const look = () => ({ geo: new THREE.BoxGeometry(0.1, 0.1, 0.1), mat: new THREE.MeshBasicMaterial() }), any = <T>(make: () => T) => new Proxy({} as Record<string, T>, { get: (o, k: string) => (o[k] ??= make()) });
+  return { looks: any(look), works: any(() => new THREE.MeshBasicMaterial()) };
+}
+const settled = (...who: Guest[]): Village => ({ folk: who.map((w) => ({ who: w, since: 5 })), seen: 10, done: {}, owed: 0, turn: 0 });
+
+it('pose un ponton au-dessus de l’eau, où l’on marche à pied sec', () => {
+  expect(Math.abs(shoreZ(X) - SEA)).toBeLessThan(0.6);
+  const { camp } = scene(), s = camp.built.find((o) => o.matter.plan === 'ponton')!, [x, z] = camp.from(s, 0, JETTY.long - 0.5);
+  expect(heightAt(x, z)).toBeLessThan(-0.6);
+  expect(camp.deckAt(x, z)).toBe(jettyLevel(s.x, s.z));
+  expect(camp.deckAt(...camp.from(s, 1, 3))).toBeNull();
+  expect(camp.deckAt(...camp.from(s, 0, JETTY.long + 0.3))).toBeNull();
+  let told = -1;
+  camp.onJetty = (all) => (told = all.length);
+  camp.undo(s, -1);
+  expect([told, camp.deckAt(x, z)]).toEqual([0, null]);
+});
+
+it('tient les ouvrages du village debout, et l’on s’y cogne', () => {
+  const { camp } = scene();
+  for (const plan of ['grenier', 'atelier', 'puits'] as const) {
+    const s = camp.built.find((o) => o.matter.plan === plan)!, p = new THREE.Vector3(s.x + 0.1, 0, s.z + 0.1);
+    expect([plan, camp.closed(s.x, s.z, 0.3)]).toEqual([plan, true]);
+    for (let i = 0; i < 40; i++) camp.block(p);
+    expect(camp.closed(p.x, p.z, 0.25), plan).toBe(false);
+  }
+});
+
+it('laisse venir quelqu’un à pied, hors de vue, quand tout est réuni', async () => {
+  const s = scene({ food: 12 });
+  s.live(1.2);
+  await Promise.resolve();
+  s.live(2.2);
+  expect(s.words).toContain('vient');
+  const [first] = s.town.rules.folk, p = s.of(first.who);
+  expect(first.who).toBe('passeur');
+  expect(Math.hypot(p.at.x - s.eye.x, p.at.z - s.eye.z)).toBeGreaterThan(10);
+  s.live(60);
+  const heart = s.camp.built[0];
+  expect(Math.hypot(p.at.x - heart.x, p.at.z - heart.z)).toBeLessThan(14);
+  expect(s.words).toContain('voisin');
+  expect(s.town.rules.folk).toHaveLength(1);
+});
+
+it('n’attire personne sans vivres ni grenier', async () => {
+  for (const o of [{ food: 2 }, { food: 12, without: ['grenier'] }, { food: 12, without: ['abri'] }]) {
+    const s = scene(o);
+    s.live(1.2);
+    await Promise.resolve();
+    s.live(5, 1);
+    expect(s.town.rules.folk).toHaveLength(0);
+  }
+});
+
+it('tient chacun à son métier le jour, et tous au feu la nuit', async () => {
+  const s = scene({ food: 20, village: settled(...GUESTS) });
+  s.eye.set(X - 1, 0, SEA - 30);
+  s.forward.z = -1;
+  s.live(1.2);
+  await Promise.resolve();
+  s.live(2);
+  const jetty = s.camp.built.find((o) => o.matter.plan === 'ponton')!, end = s.camp.from(jetty, 0, JETTY.long - 0.5), p = s.of('passeur');
+  expect(Math.hypot(p.at.x - end[0], p.at.z - end[1])).toBeLessThan(0.6);
+  expect(p.rod).toBe(true);
+  // Une bonne journée : chacun va et vient sans jamais se retrouver dans l'eau ni dans un mur.
+  for (let i = 0; i < 240; i++) {
+    s.live(1);
+    for (const q of s.people) {
+      const dry = s.camp.deckAt(q.at.x, q.at.z) !== null || heightAt(q.at.x, q.at.z) > 0.2;
+      expect([q.who, q.group.visible, dry, s.camp.closed(q.at.x, q.at.z, 0.2)]).toEqual([q.who, true, true, false]);
+    }
+  }
+  expect(s.of('charpentier').signs).toContain('tranche');
+  expect(s.of('semeuse').signs).toContain('ramasser');
+  s.clock.night = true;
+  s.live(110);
+  const fire = s.camp.built.find((o) => o.matter.plan === 'foyer')!;
+  for (const q of s.people) expect(Math.hypot(q.at.x - fire.x, q.at.z - fire.z), q.who).toBeLessThan(2.2);
+  expect(s.words).toContain('feu');
+  expect(s.words).toContain('village');
+}, 20000);
+
+it('prend ce qu’on lui tend, et boude un projectile sans partir', async () => {
+  const s = scene({ food: 20, village: settled('charpentier'), without: ['abri'] });
+  s.live(1.2);
+  await Promise.resolve();
+  s.live(1);
+  const store = s.camp.built[0].stash!, bench = s.camp.built[1].stash!, had = store.count(igname.key);
+  expect(s.town.give('charpentier', igname).taken).toBe(true);
+  expect(store.count(igname.key)).toBe(had + 1);
+  expect(s.town.give('charpentier', bois).taken).toBe(true);
+  expect(bench.count(bois.key)).toBe(1);
+  expect(s.town.give('charpentier', make(nacre, nacre, liane)).taken).toBe(true);
+  expect(s.town.give('charpentier', make(make(pierre, pierre), bois, liane)).taken).toBe(false);
+  const p = s.of('charpentier');
+  expect(s.town.hitBy(new THREE.Vector3(p.at.x, 1, p.at.z))).toBe(true);
+  expect(s.town.give('charpentier', igname).taken).toBe(false);
+  expect(s.town.rules.folk).toHaveLength(1);
+});
+
+it('ferme les murs d’une cabane inachevée', () => {
+  const s = scene({ food: 30, village: settled('charpentier') });
+  s.camp.place({ matter: ossature, x: X + 14, z: SEA - 14, yaw: 0, parts: [{ matter: toit }] });
+  const cabin = s.camp.built.at(-1)!;
+  s.eye.set(X, 0, SEA - 200);
+  for (let i = 0; i < 30; i++) s.live(1.1, 0.9);
+  expect(s.camp.state(cabin).walls).toBe(3);
+});

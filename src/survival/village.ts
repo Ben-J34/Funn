@@ -1,0 +1,194 @@
+import { assemble, usesOf } from '../craft/assemble';
+import type { Bag } from '../craft/bag';
+import { BASES, type Matter } from '../craft/matter';
+import { growth, damp, sprouts, yieldOf, type Crop } from './garden';
+import type { Sign } from './meeting';
+import { edible } from './voyage';
+
+/**
+ * Ton village : qui vient, à quelles conditions, et ce que chacun y fait. Sans Three.js.
+ * Le grenier en est le cœur. Personne n'obéit ni ne sert : on vient parce qu'il y a un toit, à manger et de quoi s'occuper.
+ * Tout se rattrape d'après `days` : loin de l'île, le village ralentit, mais rien ne se perd.
+ */
+export type Guest = 'passeur' | 'semeuse' | 'charpentier';
+export const GUESTS: Guest[] = ['passeur', 'semeuse', 'charpentier'];
+
+/** Distance au grenier au-delà de laquelle un ouvrage n'est plus du village. */
+export const REACH = 45;
+/** Vivres qu'il faut voir au grenier pour oser s'installer, par personne. */
+export const WELCOME = 4;
+/** Ce que tiennent le grenier et l'établi avant qu'on cesse d'y ajouter. */
+const FULL = 30, HEAP = 24;
+/** Temps entre deux arrivées, en jours. */
+const PAUSE = 0.4;
+const STEP = 0.125;
+
+/** Le village tel que ses ouvrages le montrent. */
+export interface Site {
+  /** Places sous un toit, la tienne comprise. */
+  beds: number;
+  store: Bag | null;
+  bench: Bag | null;
+  jetty: boolean;
+  /** Point d'eau douce tout proche. */
+  well: boolean;
+  plots: { crop?: Crop }[];
+  /** Les gens du foyer te font une place au feu. */
+  friend: boolean;
+  /** Ferme un côté ouvert d'une cabane ; faux s'il n'y en a pas. */
+  mend: (panel: Matter) => boolean;
+}
+
+export interface Settled { who: Guest; since: number }
+export interface Village { folk: Settled[]; /** Jour jusqu'où le travail est compté. */ seen: number; /** Travail commencé, par métier, et repas dus. */ done: Partial<Record<Guest, number>>; owed: number; turn: number }
+
+/** Ce qui fait venir chacun, et comment il le montre quand cela manque. */
+const CALLS: Record<Guest, (s: Site) => boolean> = {
+  passeur: (s) => s.friend && s.jetty,
+  semeuse: (s) => s.friend && s.plots.length > 0,
+  charpentier: (s) => !!s.bench,
+};
+
+const food = (b: Bag | null): number => b?.list().reduce((n, { matter, count }) => n + (edible(matter) ? count : 0), 0) ?? 0;
+const size = (b: Bag): number => b.list().reduce((n, s) => n + s.count, 0);
+
+export type Want = 'grenier' | 'vivres' | 'toit' | 'metier';
+
+export class Hamlet {
+  readonly folk: Settled[];
+  private seen: number;
+  private readonly done: Partial<Record<Guest, number>>;
+  private owed: number;
+  private turn: number;
+  /** Le grenier est vide : on ralentit, on ne part pas. */
+  hungry = false;
+
+  constructor(v: Village | undefined, days: number) {
+    this.folk = v?.folk.map((f) => ({ ...f })) ?? [];
+    this.seen = Math.min(v?.seen ?? days, days);
+    this.done = { ...v?.done };
+    this.owed = v?.owed ?? 0;
+    this.turn = v?.turn ?? 0;
+  }
+
+  toJSON(): Village {
+    const short = (n: number) => +n.toFixed(4);
+    return { folk: this.folk, seen: short(this.seen), done: Object.fromEntries(Object.entries(this.done).map(([k, n]) => [k, short(n)])), owed: short(this.owed), turn: this.turn };
+  }
+
+  /** Jours écoulés depuis le dernier compte. */
+  late(days: number): number {
+    return days - this.seen;
+  }
+
+  has(who: Guest): boolean {
+    return this.folk.some((f) => f.who === who);
+  }
+
+  /** Ce qui retient encore le prochain, ou null si rien ne manque. */
+  want(s: Site): Want | null {
+    if (this.folk.length === GUESTS.length) return null;
+    if (!s.store) return 'grenier';
+    if (s.beds < this.folk.length + 2) return 'toit';
+    if (food(s.store) < WELCOME * (this.folk.length + 1)) return 'vivres';
+    return GUESTS.some((g) => !this.has(g) && CALLS[g](s)) ? null : 'metier';
+  }
+
+  /** Celui qui viendrait maintenant. */
+  caller(s: Site, days: number): Guest | null {
+    if (this.want(s) || this.folk.some((f) => days - f.since < PAUSE)) return null;
+    return GUESTS.find((g) => !this.has(g) && CALLS[g](s)) ?? null;
+  }
+
+  settle(who: Guest, days: number): void {
+    if (!this.has(who)) this.folk.push({ who, since: days });
+  }
+
+  /** Rattrape le travail jusqu'à `days`. `here` : tu es sur l'île ; sinon tout va trois fois moins vite. */
+  advance(s: Site, days: number, here: boolean): void {
+    if (days < this.seen) this.seen = days;
+    while (this.seen + STEP <= days) {
+      this.seen += STEP;
+      if (this.folk.length && s.store) this.step(s, this.seen, here ? 1 : 1 / 3);
+    }
+  }
+
+  private step(s: Site, now: number, pace: number): void {
+    const store = s.store!;
+    // Chacun mange une fois par jour, moins quand l'ouvrage ralentit.
+    this.owed += this.folk.length * STEP * pace;
+    for (; this.owed >= 1; this.owed--) {
+      const meal = store.list().filter((x) => edible(x.matter)).sort((a, b) => usesOf(a.matter).nourrir - usesOf(b.matter).nourrir)[0]?.matter;
+      this.hungry = !meal;
+      if (!meal) {
+        this.owed = 1;
+        break;
+      }
+      store.take([meal]);
+      if (meal.keeps) store.add(meal.keeps);
+    }
+    if (food(store)) this.hungry = false;
+    for (const { who } of this.folk) {
+      const n = (this.done[who] ?? 0) + STEP * pace * (this.hungry ? 0.4 : 1);
+      this.done[who] = n % LONG[who];
+      if (n >= LONG[who]) this.labour(who, s, now);
+    }
+  }
+
+  private labour(who: Guest, s: Site, now: number): void {
+    const store = s.store!, room = size(store) < FULL;
+    if (who === 'passeur' && s.jetty && room) store.add(BASES.poisson);
+    if (who === 'semeuse') this.tend(s, store, room, now);
+    if (who === 'charpentier' && s.bench) this.carve(s, s.bench);
+  }
+
+  /** Récolter ce qui est mûr en gardant de quoi replanter, semer ce qui est nu, arroser ce qui a soif. */
+  private tend(s: Site, store: Bag, room: boolean, now: number): void {
+    const ripe = room && s.plots.find((p) => p.crop && growth(p.crop, now) >= 1);
+    if (ripe) {
+      store.add(ripe.crop!.matter, yieldOf(ripe.crop!.matter) - 1);
+      ripe.crop = { matter: ripe.crop!.matter, since: now, water: s.well ? [now] : [] };
+      return;
+    }
+    const bare = s.plots.find((p) => !p.crop), seed = bare && store.list().filter((x) => sprouts(x.matter) && x.count > 1).sort((a, b) => +edible(b.matter) - +edible(a.matter))[0]?.matter;
+    if (bare && seed && store.take([seed])) bare.crop = { matter: seed, since: now, water: s.well ? [now] : [] };
+    if (!s.well) return;
+    for (const p of s.plots) if (p.crop && !damp(p.crop, now) && growth(p.crop, now) < 1) p.crop = { ...p.crop, water: [...p.crop.water, now].slice(-12) };
+  }
+
+  /** Réunir de quoi bâtir, en faire des claies, et fermer les murs qui bâillent. */
+  private carve(s: Site, bench: Bag): void {
+    const panel = bench.list().find((x) => x.matter.plan === 'claie')?.matter;
+    if (panel && s.mend(panel)) return void bench.take([panel]);
+    const parts = [BASES.bois, BASES.bois, BASES.liane];
+    const spare = bench.count(BASES.bois.key) > 3 && bench.count(BASES.liane.key) > 1;
+    if (spare && !panel && bench.take(parts)) return bench.add(assemble(parts).item);
+    if (size(bench) < HEAP) bench.add([BASES.bois, BASES.liane, BASES.bois, BASES.pierre][this.turn++ % 4]);
+  }
+
+  /** Ce que montrent ses mains quand on le salue. */
+  mime(who: Guest, s: Site): { sign: Sign; text: string } {
+    const he = who === 'semeuse' ? 'Elle' : 'Il', want = this.want(s);
+    if (this.hungry || (s.store && food(s.store) < this.folk.length)) return { sign: 'mange', text: `${he} porte ses doigts à sa bouche, puis montre le grenier. Il sonne creux.` };
+    if (who === 'passeur' && !s.jetty) return { sign: 'non', text: 'Il montre l’eau, puis ses pieds mouillés. Le ponton lui manque.' };
+    if (who === 'semeuse' && !s.plots.length) return { sign: 'petrit', text: 'Elle pétrit le vide : il n’y a plus de terre ouverte.' };
+    if (who === 'semeuse' && !s.well) return { sign: 'souffle', text: 'Elle montre la terre claire, puis un trou qu’elle creuse du geste, très profond.' };
+    if (who === 'charpentier' && !s.bench) return { sign: 'tranche', text: 'Il frappe le vide du tranchant de la main : il cherche son établi.' };
+    if (want === 'toit') return { sign: 'dresse', text: `${he} dresse un poteau invisible, joint les mains en pointe, et compte sur ses doigts : une place de plus.` };
+    return { sign: 'coeur', text: { passeur: 'Il montre le large, écarte les mains, un peu trop : le poisson était grand comme ça.', semeuse: 'Elle ouvre la main. Trois graines, et de la terre sous les ongles.', charpentier: 'Il passe le pouce sur une planche, et te la fait toucher. Elle est lisse.' }[who] };
+  }
+}
+
+/** Jours de travail pour une chose faite. */
+const LONG: Record<Guest, number> = { passeur: 0.5, semeuse: 0.25, charpentier: 0.375 };
+
+/** Ce qui se range au grenier : ce qui se mange, et ce qui se sème. */
+export const stores = (m: Matter): boolean => edible(m) || sprouts(m) || m.plan === 'pot';
+
+/** Un village relu d'une sauvegarde, ou undefined s'il est illisible. */
+export function readVillage(v: unknown): Village | undefined {
+  const o = v as Partial<Village> | undefined, ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+  if (!o || !Array.isArray(o.folk) || !ok(o.seen)) return undefined;
+  const folk = o.folk.filter((f, i, all) => GUESTS.includes(f?.who) && ok(f.since) && all.findIndex((g) => g?.who === f.who) === i).map(({ who, since }) => ({ who, since }));
+  return { folk, seen: o.seen, done: Object.fromEntries(GUESTS.flatMap((g) => (ok(o.done?.[g]) ? [[g, Math.min(1, o.done![g]!)]] : []))), owed: ok(o.owed) ? Math.min(3, o.owed) : 0, turn: ok(o.turn) ? Math.floor(o.turn) : 0 };
+}

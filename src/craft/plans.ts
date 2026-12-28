@@ -12,7 +12,7 @@ type Uses = Record<Use, number>;
 
 /** Pièces d'ouvrage : elles ne valent plus que pour ce qu'elles sont, jamais comme simple lien ou simple nappe. */
 const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri', 'porte', 'coffre', 'gouvernail', 'balancier', 'nasse', 'salaison', 'parure',
-  'four', 'potcru', 'pot', 'eau', 'potage', 'moulecru', 'moule', 'coulee', 'parcelle'];
+  'four', 'potcru', 'pot', 'eau', 'potage', 'moulecru', 'moule', 'coulee', 'parcelle', 'grenier', 'atelier', 'puits', 'ponton'];
 
 /** Comment un rôle s'appelle, ce qu'on y cherche, et où. */
 export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string; where: string }> = {
@@ -81,12 +81,13 @@ export type PlanId =
   | 'eclat' | 'corde' | 'foyer' | 'torche' | 'couteau' | 'hache' | 'masse' | 'lance' | 'abri' | 'manteau' | 'flotteur' | 'voile' | 'hamecon' | 'canne'
   | 'claie' | 'torchis' | 'mur' | 'toit' | 'toitepais' | 'toitetanche' | 'ossature' | 'litiere' | 'porte' | 'coffre' | 'rame' | 'gouvernail'
   | 'balancier' | 'nasse' | 'salaison' | 'coupecoupe' | 'parure'
+  | 'grenier' | 'atelier' | 'puits' | 'ponton'
   | 'four' | 'potcru' | 'potage' | 'moulecru' | 'coulee' | 'cognee' | 'houe'
   // Ceux-là ne s'assemblent pas : le four, l'eau ou la houe les donnent.
   | 'pot' | 'eau' | 'moule' | 'fonte' | 'parcelle';
 
 /** Découvertes qui ne sont pas des objets, mais des gestes. */
-export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte';
+export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte' | 'voisin' | 'village';
 
 export interface Plan {
   id: PlanId;
@@ -108,6 +109,10 @@ export const PLANS: Plan[] = [
   { id: 'coupecoupe', name: 'Coupe-coupe', roles: ['verre', 'verre', 'manche', 'lien'] },
   { id: 'houe', name: 'Houe', roles: ['lame', 'lame', 'manche', 'lien'] },
   { id: 'four', name: 'Four', roles: ['dur', 'dur', 'terre', 'terre'], structure: true },
+  { id: 'puits', name: 'Puits', roles: ['dur', 'dur', 'manche', 'lien'], structure: true },
+  { id: 'grenier', name: 'Grenier', roles: ['claie', 'claie', 'toit', 'manche'], structure: true },
+  { id: 'atelier', name: 'Établi', roles: ['claie', 'dur', 'manche', 'manche'], structure: true },
+  { id: 'ponton', name: 'Ponton', roles: ['claie', 'claie', 'manche', 'manche'], structure: true },
   { id: 'balancier', name: 'Flotteur creux', roles: ['tige', 'tige', 'tige', 'lien'] },
   { id: 'flotteur', name: 'Flotteur', roles: ['manche', 'manche', 'manche', 'lien'] },
   { id: 'abri', name: 'Tente', roles: ['nappe', 'manche', 'manche', 'lien'], or: ['toit', 'manche'], structure: true },
@@ -308,6 +313,17 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'eau', name: 'Eau douce', after: ['pot'], hint: 'La mer est partout, et rien n’y pousse. L’autre eau descend de la montagne, ou tombe du ciel.', aid: 'Le pot en main, tourne-toi vers la rivière. Sans rivière, attends l’averse, à découvert.', note: 'Un pot plein : de quoi arroser, ou faire mijoter.' },
       { id: 'recolte', name: 'Récolte', after: ['parcelle'], hint: 'Cela pousse sans toi. Il faut seulement revenir.', aid: 'Laisse passer un jour ou deux. Arrosée, la terre va deux fois plus vite.', note: 'Trois pour une, au moins. Garde de quoi replanter.' },
       { id: 'potage', name: 'Potage', after: ['eau', 'cuisson'], hint: 'De l’eau, deux choses qui se mangent, et un feu patient.', note: 'Froid, il nourrit. Réchauffé devant un feu, il nourrit double et chasse le froid. Le pot ressert.' },
+    ],
+  },
+  {
+    name: 'Le village',
+    items: [
+      { id: 'grenier', name: 'Grenier', after: ['coffre', 'terre'], hint: 'Au sol, les vivres pourrissent et les rats s’invitent. Deux panneaux en l’air, sous un toit, régleraient les deux.', note: 'Une caisse sur pilotis, sous son toit. Tout village commence par là : autour, on peut bâtir pour d’autres que soi.' },
+      { id: 'puits', name: 'Puits', after: ['eau', 'grenier'], hint: 'L’eau de la montagne court aussi sous la plaine. Il faudrait une margelle, et de quoi descendre un pot.', note: 'Deux pièces dures, une perche, un lien. L’eau douce est au pied de la porte.' },
+      { id: 'ponton', name: 'Ponton', after: ['grenier'], hint: 'Depuis le bord, la ligne tombe toujours trop court. Des panneaux à plat, sur des perches plantées dans l’eau, y mèneraient à pied sec.', note: 'Deux claies, deux perches. On marche au-dessus de l’eau, et le poisson vient dessous.' },
+      { id: 'atelier', name: 'Établi', after: ['grenier'], hint: 'On taille mieux debout qu’à genoux. Un panneau à bonne hauteur, et quelque chose de lourd pour cogner dessus.', note: 'Une claie sur deux perches, une pierre à frapper. Qui sait tailler le voit de loin.' },
+      { id: 'voisin', name: 'Quelqu’un', after: ['grenier'], hint: 'Un grenier plein pour une seule bouche. Quelqu’un, quelque part, doit bien avoir faim.', aid: 'Il faut quatre vivres par personne au grenier, un toit de plus que le tien à moins de cinquante pas, et de quoi s’occuper : un établi, un ponton ou un semis. Ceux qui connaissent le foyer attendent d’être tes amis.', note: 'Personne ne l’a appelé. Il a regardé le toit, le grenier, puis toi, et il a posé ses affaires.' },
+      { id: 'village', name: 'Le village', after: ['voisin'], hint: 'Un feu, et plusieurs ombres autour. Il reste des places.', aid: 'Trois personnes peuvent venir, chacune pour une raison : l’eau sous un ponton, la terre ouverte, le bois sur un établi. Une cabane fermée loge deux dormeurs.', note: 'Le matin, des outils que tu ne tiens pas font du bruit. Quand tu pars, cela continue sans toi, un peu plus lentement.' },
     ],
   },
   {

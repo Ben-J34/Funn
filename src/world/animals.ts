@@ -245,6 +245,9 @@ export class Animals {
   /** Une volée part : l'oreille l'apprend avant l'œil. */
   onFlush: (at: THREE.Vector3) => void = () => {};
 
+  /** Ouvrages du joueur : on les contourne. */
+  wall: (x: number, z: number) => boolean = () => false;
+
   constructor(private readonly items: Items, private readonly forest: Forest, many: number) {
     const skin = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 });
     const shell = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.4 });
@@ -298,7 +301,7 @@ export class Animals {
   }
 
   private rock(x: number, z: number): boolean {
-    return this.forest.near(x, z, 0.12) || this.items.groundAt(x, z) > heightAt(x, z) + 0.12;
+    return this.forest.near(x, z, 0.12) || this.wall(x, z) || this.items.groundAt(x, z) > heightAt(x, z) + 0.12;
   }
 
   private perch(tree: number): THREE.Vector3 {

@@ -63,7 +63,7 @@ exporter([toile], 'toile.glb', garde=0.5)
   - `peau` : lèvres, rougeurs, poils ras, ciel.
   - `tissu` : sorte (0 pagne, 0,25 bandeau, 0,5 châle, 0,75 ceinture ; ajouter 0,01), distance à l'ourlet, 0, ciel.
   - `cheveux` : hasard de la mèche, sorte (0 cheveux, 0,25 barbe, 0,5 sourcils, 0,75 cils), 0, ciel.
-- **Poids** : un objet tenu, moins de 130 Ko ; un habitant, moins de 500 Ko, tout compris. Le démarrage pèse environ 5,5 Mo sur PC et 2,1 Mo sur mobile : ne charger un fichier que là où il sert.
+- **Poids** : un objet tenu, moins de 130 Ko ; un habitant, moins de 750 Ko, tout compris. Le démarrage pèse environ 5,5 Mo sur PC et 2,1 Mo sur mobile : ne charger un fichier que là où il sert.
 - Un fichier placé dans `src/assets/` est chargé au démarrage par `models.ts`. Un sous-dossier (`gens/`) ne l'est pas.
 - Le jeu doit rester jouable si le fichier manque.
 - Origine et licence dans `src/assets/CREDITS.md`. CC0 de préférence. Aucun corps nu n'est livré : retirer la peau cachée sous les vêtements (voir `pack()` dans `tools/personnage.py`).

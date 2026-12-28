@@ -160,12 +160,18 @@ export class Plots {
   }
 
   near(x: number, z: number, reach: number): boolean {
+    return this.hit(x, z, reach) !== null;
+  }
+
+  /** Tronc que touche un corps de rayon `reach`. */
+  hit(x: number, z: number, reach: number): Trunk | null {
     const r = reach + this.widest;
     for (let i = Math.floor((x - r) / 4); i <= Math.floor((x + r) / 4); i++) for (let j = Math.floor((z - r) / 4); j <= Math.floor((z + r) / 4); j++) {
       const c = this.cells.get(this.key(i, j));
-      if (c?.some((t) => Math.hypot(t.x - x, t.z - z) < reach + t.radius)) return true;
+      const t = c?.find((t) => Math.hypot(t.x - x, t.z - z) < reach + t.radius);
+      if (t) return t;
     }
-    return false;
+    return null;
   }
 }
 
@@ -327,6 +333,10 @@ export class Forest {
     return this.plots.near(x, z, reach);
   }
   private plots: Plots | null = null;
+  trunkAt(x: number, z: number, reach: number): Trunk | null {
+    this.plots ??= new Plots(this.trunks);
+    return this.plots.hit(x, z, reach);
+  }
 
   shake(id: number): void {
     if (this.trunks[id].species === 'pin') shakeTree(id);

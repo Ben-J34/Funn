@@ -22,6 +22,14 @@ const EFFECT_TEXT: Record<EffectKind, string> = {
   resonance: 'Il vibre, et l’île répond : tu perçois chaque matière à travers le décor.',
   levitation: 'Ton poids s’efface. Autour de toi, les choses quittent le sol.',
 };
+/** Où l'on range : comment cela s'appelle, et ce qu'on y met d'un geste. */
+export interface Shelf { name: string; title: string; into: string; family: 'matiere' | 'vivre' }
+const COFFRE: Shelf = { name: 'Coffre', title: 'Dans le coffre', into: 'Mettre au coffre', family: 'matiere' };
+export const SHELVES: Partial<Record<string, Shelf>> = {
+  coffre: COFFRE,
+  grenier: { name: 'Grenier', title: 'Dans le grenier', into: 'Mettre au grenier', family: 'vivre' },
+  atelier: { name: 'Établi', title: 'Sur l’établi', into: 'Poser sur l’établi', family: 'matiere' },
+};
 const PAGES = { coffre: 'Coffre', sac: 'Sac', atelier: 'Assembler', carnet: 'Carnet' } as const;
 export type Page = keyof typeof PAGES;
 
@@ -81,6 +89,7 @@ export class Bench {
   private page: Page = 'sac';
   /** Contenu du coffre ouvert. */
   private chest: Bag | null = null;
+  private where: Shelf = COFFRE;
   /** Au coffre, un toucher déplace tout le tas. */
   private heap = false;
   /** Objet dont on lit le détail, par sa clé. */
@@ -104,7 +113,8 @@ export class Bench {
     return !this.root.hidden;
   }
 
-  toggle(open: boolean, page: Page = 'sac', chest: Bag | null = null): void {
+  toggle(open: boolean, page: Page = 'sac', chest: Bag | null = null, where: Shelf = COFFRE): void {
+    this.where = where;
     this.root.hidden = !open;
     this.chest = chest;
     if (open) {
@@ -129,7 +139,7 @@ export class Bench {
     for (const page of Object.keys(PAGES) as Page[]) {
       if (page === 'coffre' && !this.chest) continue;
       const total = BRANCHES.reduce((n, x) => n + x.items.length, 0);
-      const b = button(page === 'carnet' ? `Carnet ${this.known.size}/${total}` : PAGES[page], () => {
+      const b = button(page === 'carnet' ? `Carnet ${this.known.size}/${total}` : page === 'coffre' ? this.where.name : PAGES[page], () => {
         this.page = page;
         this.last = null;
         this.render();
@@ -175,7 +185,7 @@ export class Bench {
         const tile = button('', () => this.after(() => this.actions.stow(matter, this.heap ? count : 1, into)), 'tile');
         tile.append(this.picture(matter), el('span', matter.name));
         if (count > 1) tile.append(el('b', String(count)));
-        tile.setAttribute('aria-label', `${into ? 'Mettre au coffre' : 'Reprendre'} : ${matter.name}`);
+        tile.setAttribute('aria-label', `${into ? this.where.into : 'Reprendre'} : ${matter.name}`);
         list.append(tile);
       }
       return [el('h3', title), list];
@@ -187,11 +197,12 @@ export class Bench {
       mode.append(b);
     }
     const mine = sorted(this.bag.list()), theirs = sorted(chest.list());
+    const { family } = this.where;
     mode.append(
-      button('Ranger les matières', () => this.after(() => mine.filter((s) => familyOf(s.matter) === 'matiere').forEach((s) => this.actions.stow(s.matter, s.count, true)))),
+      button(family === 'vivre' ? 'Ranger les vivres' : 'Ranger les matières', () => this.after(() => mine.filter((s) => familyOf(s.matter) === family).forEach((s) => this.actions.stow(s.matter, s.count, true)))),
       button('Tout reprendre', () => this.after(() => theirs.forEach((s) => this.actions.stow(s.matter, s.count, false)))),
     );
-    return [mode, ...row('Dans le coffre', theirs, false, 'Vide.'), ...row('Dans ton sac', mine, true, 'Ton sac est vide.')];
+    return [mode, ...row(this.where.title, theirs, false, 'Vide.'), ...row('Dans ton sac', mine, true, 'Ton sac est vide.')];
   }
 
   /** Emplacements, présage et bouton d'assemblage : toujours visibles, le sac défile dessous. */

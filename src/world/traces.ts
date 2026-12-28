@@ -6,6 +6,7 @@ import { DETAIL } from '../core/renderer';
 import { HEARTH, RUINS } from './grande';
 import type { Items } from './items';
 import { rockMaterial, windForce } from './materials';
+import { moved, rod, type Solid } from './solids';
 import { rockGeometry } from './rocks';
 import { daylight } from './sky';
 import { heightAt } from './terrain';
@@ -86,6 +87,15 @@ export const SLAB = { x: HEARTH.x + 0.5, z: HEARTH.z + 2.3, high: 0.13 };
 export const FURNITURE = [
   ...RACKS.map((r) => [...r, 1.05, 0.5]), ...LOGS.map((l) => [...l, 0.75, 0.36]), [0, 0, 0, 0, 0.95], [SLAB.x - HEARTH.x, SLAB.z - HEARTH.z, 0, 0, 0.42], [-3.7, -2.4, 0, 0, 1.7],
 ].map(([x, z, yaw, half, thick]) => ({ ax: HEARTH.x + x - Math.cos(yaw) * half, az: HEARTH.z + z + Math.sin(yaw) * half, bx: HEARTH.x + x + Math.cos(yaw) * half, bz: HEARTH.z + z - Math.sin(yaw) * half, thick }));
+
+/** Ce qu'un objet lancé heurte autour du foyer : montants et traverses des séchoirs, bûches, pierre plate. */
+export function hearthSolids(): Solid[] {
+  const base = (x: number, z: number) => heightAt(HEARTH.x + x, HEARTH.z + z), at = (s: Solid, [x, z, yaw]: [number, number, number]) => moved(s, HEARTH.x + x, base(x, z), HEARTH.z + z, yaw);
+  return [
+    ...RACKS.flatMap((r) => [rod([-1.1, 1.5, 0], [1.1, 1.5, 0], 0.03), ...[-1, 1].flatMap((e) => [-1, 1].map((k) => rod([e * 0.95, 0, k * -0.27], [e * 0.95, 1.6, k * 0.27], 0.03)))].map((s) => at(s, r))),
+    ...LOGS.map((l) => at(rod([-0.75, 0.1, 0], [0.75, 0.1, 0], 0.15), l)),
+  ];
+}
 
 /** Le campement au bord de la plaine : quelqu'un s'y tenait il y a une heure. */
 function hearth(items: Items, group: THREE.Group, collider: THREE.Mesh[]): void {

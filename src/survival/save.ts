@@ -3,6 +3,7 @@ import type { Matter } from '../craft/matter';
 import type { DiscoveryId } from '../craft/plans';
 import { DAWN } from './climate';
 import { FOLK, type Bond } from './meeting';
+import { readVillage, type Village } from './village';
 
 /**
  * La partie sauvegardée. Ce que porte le naufragé le suit partout ; ce qu'il a bâti ou posé reste sur son île.
@@ -20,6 +21,8 @@ export interface Ground {
   at?: [number, number];
   /** Où l'on en est avec ceux qui vivent là. */
   folk?: Bond;
+  /** Ceux qui se sont installés chez toi, et leur travail en cours. */
+  village?: Village;
 }
 
 export interface Save {
@@ -56,10 +59,11 @@ function bond(b: Partial<Bond> | undefined): { folk?: Bond } {
 }
 
 function ground(g: Partial<Ground> | undefined): Ground {
+  const village = readVillage(g?.village);
   return {
     camp: list(g?.camp, (s) => num(s.x, -1e3, 1e3) && num(s.z, -1e3, 1e3)),
     left: list(g?.left, (o: Ground['left'][number]) => Array.isArray(o) && isMatter(o[0]) && num(o[1], -1e3, 1e3) && num(o[2], -1e3, 1e3)),
-    ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk),
+    ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk), ...(village && { village }),
   };
 }
 

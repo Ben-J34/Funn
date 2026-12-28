@@ -1,14 +1,26 @@
 import * as THREE from 'three/webgpu';
 import { float, normalMap, texture, uv, vec2, vec3 } from 'three/tsl';
+import type { SkinMaps } from '../player/skin';
 import type { N } from './tsl';
 
 /** Modèle scanné (Poly Haven, CC0), allégé par `tools/modeles.py`. */
 export interface Model { geo: THREE.BufferGeometry; map: THREE.Texture; relief: THREE.Texture }
 type Scan = 'pierre' | 'silex' | 'coquillage' | 'tronc';
-/** `main` garde ses os : `HandRig` les plie. */
-export type Models = Partial<Record<Scan, Model>> & { main?: THREE.SkinnedMesh };
+/** `main` (le bras du joueur) garde ses os : `HandRig` les plie ; `peau` va avec. */
+export type Models = Partial<Record<Scan, Model>> & { main?: THREE.SkinnedMesh; peau?: SkinMaps };
 
 const FILES = import.meta.glob('../assets/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+const ARM = import.meta.glob('../assets/bras/*', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+
+/** Image de la peau du bras. */
+async function skinMap(tag: 'c' | 'd', size: number): Promise<THREE.Texture> {
+  const t = new THREE.Texture(await createImageBitmap(await (await fetch(ARM[`../assets/bras/peau.${tag}${size}.webp`])).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+  t.flipY = false;
+  t.colorSpace = tag === 'c' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
 
 /** Les attributs voyagent en entiers courts, mis à l'échelle par le nœud : on les rend en mètres, prêts à fusionner. */
 function plainGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
@@ -25,14 +37,15 @@ function plainGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
 }
 
 /** Un modèle qui manque n'empêche pas de jouer : la forme calculée prend sa place. */
-export async function loadModels(): Promise<Models> {
+export async function loadModels(photoSize: number): Promise<Models> {
   const models: Models = {};
   try {
     const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
       import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js'),
     ]);
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    await Promise.all(Object.entries(FILES).map(async ([path, url]) => {
+    const arm = Promise.all([skinMap('c', photoSize), skinMap('d', photoSize)]).then(([c, d]) => { models.peau = { c, d }; }, (e) => console.warn('Peau absente', e));
+    await Promise.all(Object.entries({ ...FILES, '../assets/main.glb': ARM['../assets/bras/bras.glb'] }).map(async ([path, url]) => {
       const name = path.match(/(\w+)\.glb$/)![1] as Scan | 'main';
       try {
         let mesh: THREE.Mesh | undefined;
@@ -47,6 +60,7 @@ export async function loadModels(): Promise<Models> {
         console.warn('Modèle absent', name, e);
       }
     }));
+    await arm;
   } catch (e) {
     console.warn('Modèles absents', e);
   }
