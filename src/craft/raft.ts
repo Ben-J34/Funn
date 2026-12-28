@@ -52,6 +52,15 @@ export function raftSpot(parts: readonly Matter[], m: Matter): number | null {
   return heavy < 0 ? null : heavy;
 }
 
+/**
+ * Mètres par seconde sous ce vent-là : les voiles poussent plus au vent arrière qu'au vent debout, sans jamais arrêter le radeau.
+ * `along` : 1 quand on va avec le vent, -1 contre lui.
+ */
+export function paceUnder({ speed, sails }: Pick<RaftState, 'speed' | 'sails'>, along: number, force: number): number {
+  const drive = Math.min(2, sails) * 1.3;
+  return speed - drive + drive * (0.95 + 0.4 * along - 0.1 * along * along) * Math.min(1.35, 0.7 + 0.3 * force);
+}
+
 export function raftState(parts: readonly Matter[]): RaftState {
   let floats = 0, sails = 0, hold = 0, strange = 0, load = 0, light = 0, helm = false;
   for (const p of parts) {

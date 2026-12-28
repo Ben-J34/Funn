@@ -4,7 +4,7 @@ import type { Quality } from '../core/quality';
 import { fbm, rng } from '../core/noise';
 import { DETAIL } from '../core/renderer';
 import { Sculpt, foliageMaterial } from './foliage';
-import { windForce } from './materials';
+import { blown, gustAt, windForce } from './gusts';
 import { TREES, shakeTree } from './plants';
 import { MANGROVE, river } from './grande';
 import { isle } from './isle';
@@ -234,11 +234,12 @@ export class Forest {
     material.positionNode = Fn(() => {
       const p: N = spun((positionGeometry as N).mul(form.xyx)).toVar(), h: N = p.y.max(0).toVar();
       // L'arbre entier plie, ses feuilles frémissent, les lianes balancent.
-      const phase: N = spot.x.mul(0.35).add(spot.z.mul(0.21)), gust: N = sin(time.mul(0.8).add(phase)).mul(0.5).add(sin(time.mul(1.9).add(phase.mul(2.3))).mul(0.2)).add(0.45);
-      const lean: N = h.mul(h).mul(0.0019).mul(windForce).mul(gust).toVar();
-      const shiver: N = sin(time.mul(2.3).add(phase.mul(5)).add(p.x.mul(1.9)).add(p.z.mul(1.3))).mul(0.055).mul(limb.x).mul(windForce).toVar();
+      const phase: N = spot.x.mul(0.35).add(spot.z.mul(0.21)), gust: N = gustAt(spot).toVar();
+      // La rafale le couche, puis il revient en se balançant à son propre rythme.
+      const lean: N = h.mul(h).mul(0.0014).mul(windForce).mul(gust.add(sin(time.mul(1.5).add(phase.mul(2.3))).mul(0.24).mul(gust))).toVar();
+      const shiver: N = sin(time.mul(2.3).add(phase.mul(5)).add(p.x.mul(1.9)).add(p.z.mul(1.3))).mul(0.075).mul(gust).mul(limb.x).mul(windForce).toVar();
       const jolt: N = sin(time.mul(31)).mul(struck.y).mul(form.w.sub(struck.x).abs().lessThan(0.5).select(1, 0)).mul(h).mul(0.014);
-      return spot.xyz.add(p).add(vec3(lean.mul(0.6).add(shiver).add(jolt), shiver.mul(0.7).sub(lean.mul(0.1)), shiver.mul(0.6).sub(lean.mul(0.8))));
+      return spot.xyz.add(p).add(blown(lean, 0.1)).add(vec3(shiver.add(jolt), shiver.mul(0.7), shiver.mul(0.6)));
     })() as N;
 
     const make = (species: Species): Batch[] => [0, 1, 2].map((level) => {

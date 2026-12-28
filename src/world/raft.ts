@@ -1,14 +1,17 @@
 import * as THREE from 'three/webgpu';
 import type { Matter } from '../craft/matter';
-import { FLOATS_NEEDED, isFloat, raftState, type RaftState } from '../craft/raft';
+import { FLOATS_NEEDED, isFloat, paceUnder, raftState, type RaftState } from '../craft/raft';
 import { isle } from './isle';
 import type { Items } from './items';
 import { beachMask, heightAt } from './terrain';
+import { wind } from './wind';
 import { WRECK, WRECKED } from './wreck';
 
 /** Tirant d'eau minimal, et ce qu'une rame ajoute, en mètres par seconde. */
 const MIN_DEPTH = 0.35;
 const ROWING = 1.2;
+/** Part du vent qui déporte un radeau que l'on ne retient pas. */
+const LEEWAY = 0.035;
 /** Demi-axes de la coque échouée, dans son repère ; `lean` : décalage dû à son inclinaison. */
 export const HULL = { side: 6.2, length: 18, lean: -1.7 };
 
@@ -22,6 +25,8 @@ export class Raft {
   open = false;
   private readonly velocity = new THREE.Vector2();
   private readonly helm = new THREE.Group();
+  /** Les toiles, que le vent gonfle d'un côté ou de l'autre. */
+  private cloths: THREE.Mesh[] = [];
 
   constructor(private readonly items: Items, private readonly sea: (x: number, z: number) => number) {
     this.group.visible = false;
@@ -63,6 +68,7 @@ export class Raft {
     const all = [...this.parts], old = all[at];
     all[at] = m;
     this.parts = [];
+    this.cloths = [];
     this.helm.clear();
     this.group.clear();
     this.group.add(this.helm);
@@ -110,18 +116,22 @@ export class Raft {
     }
     cloth.computeVertexNormals();
     const id = (['toile', 'peau', 'fougere'] as const).find((k) => m.content[k]) ?? 'toile';
-    g.add(mast, yard, new THREE.Mesh(cloth, looks[id].mat));
+    const canvas = new THREE.Mesh(cloth, looks[id].mat);
+    this.cloths.push(canvas);
+    g.add(mast, yard, canvas);
     g.traverse((c) => (c.castShadow = true));
     return g;
   }
 
   /** Avance selon la commande (repère monde), puis épouse la vague. */
-  update(dt: number, push: THREE.Vector2 | null, now: number, rowing = false): void {
+  update(dt: number, push: THREE.Vector2 | null, now: number, rowing = false, aboard = false): void {
     if (!this.exists) return;
     const p = this.group.position, v = this.velocity;
-    const k = 1 - Math.exp(-dt * (this.state.helm ? 1.3 : 0.9)), speed = this.state.speed + (rowing ? ROWING : 0);
-    v.x += ((push?.x ?? 0) * speed - v.x) * k;
-    v.y += ((push?.y ?? 0) * speed - v.y) * k;
+    const k = 1 - Math.exp(-dt * (this.state.helm ? 1.3 : 0.9)), [ax, az] = wind.at(p.x, p.z);
+    const along = push && push.lengthSq() > 0.01 ? (push.x * wind.x + push.y * wind.z) / push.length() : 0;
+    const speed = paceUnder(this.state, along, wind.force) + (rowing ? ROWING : 0), slip = aboard ? LEEWAY : 0;
+    v.x += ((push?.x ?? 0) * speed + ax * slip - v.x) * k;
+    v.y += ((push?.y ?? 0) * speed + az * slip - v.y) * k;
     const r = Math.hypot(p.x, p.z);
     if (r > isle.bar && !this.open) {
       // De plus en plus fort : aucune vitesse ne suffit à passer outre.
@@ -140,6 +150,11 @@ export class Raft {
     const turn = pace > 0.4 ? Math.atan2(Math.sin(Math.atan2(v.x, v.y) - spin.y), Math.cos(Math.atan2(v.x, v.y) - spin.y)) : 0;
     spin.y += turn * (1 - Math.exp(-dt * pace * (this.state.helm ? 0.35 : 0.18)));
     this.helm.rotation.y += (Math.max(-0.6, Math.min(0.6, turn)) - this.helm.rotation.y) * (1 - Math.exp(-dt * 3));
+
+    // Le vent apparent gonfle la toile ; quand il tombe, elle bat.
+    const full = (ax - v.x) * Math.sin(spin.y) + (az - v.y) * Math.cos(spin.y);
+    const want = Math.max(-1.25, Math.min(1.25, full * 0.45 + 0.1 * Math.sin(now * 5.3)));
+    for (const m of this.cloths) m.scale.z += ((Math.abs(want) < 0.15 ? 0.15 : want) - m.scale.z) * (1 - Math.exp(-dt * 3));
 
     const e = 0.8, c = Math.cos(spin.y) * e, d = Math.sin(spin.y) * e;
     const n = this.sea(p.x - d, p.z - c), s = this.sea(p.x + d, p.z + c), w = this.sea(p.x - c, p.z + d), o = this.sea(p.x + c, p.z - d);

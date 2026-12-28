@@ -25,7 +25,9 @@ import { CLEARED, createTraces, hearthSolids } from './world/traces';
 import { Rain } from './world/rain';
 import { SkyCycle, createSky, daylight, fogDensity, sunColor, sunDir } from './world/sky';
 import { heightAt, shoreZ } from './world/terrain';
-import { rockMaterial, soaked, terrainMaterial, windForce, woodMaterial } from './world/materials';
+import { shareWind } from './world/gusts';
+import { rockMaterial, soaked, terrainMaterial, woodMaterial } from './world/materials';
+import { wind } from './world/wind';
 import { Animals } from './world/animals';
 import { Camp } from './world/camp';
 import { Settlers } from './world/hamlet';
@@ -206,6 +208,8 @@ async function boot(): Promise<void> {
   const clock = new THREE.Timer();
   await forge.ready;
   rootShade(tex, [...rocks.boulders.map((b): [number, number, number] => [b.mesh.position.x, b.mesh.position.z, b.size * 0.75]), ...trunks.map((t): [number, number, number] => [t.x, t.z, t.radius * 0.4])]);
+  wind.update(0, climate.days, climate.sun[1], climate.clouds);
+  shareWind();
   cycle.update(climate, 0);
   // Les alentours sont semés avant la première image ; le reste, à mesure qu'on s'en approche.
   zones.update(spawn, 60);
@@ -218,6 +222,8 @@ async function boot(): Promise<void> {
   renderer.setAnimationLoop((t) => {
     clock.update(t);
     const dt = Math.min(clock.getDelta(), 0.1);
+    wind.update(dt, climate.days, climate.sun[1], climate.clouds);
+    shareWind();
     game.sail(dt, clock.getElapsed());
     player.update(dt);
     camera.getWorldPosition(eye);
@@ -231,9 +237,8 @@ async function boot(): Promise<void> {
     forest.update(eye, camera, dt);
     cycle.update(climate, dt);
     swarms.update(daylight.value, climate.rain, eye);
-    rain.update(climate.rain, eye, game.sheltered);
+    rain.update(climate.rain, eye, game.sheltered, dt);
     soaked.value = climate.soaked;
-    windForce.value = 1 + 0.9 * climate.clouds;
     if (raft.exists) ocean.calm.value.set(raft.group.position.x, raft.group.position.z);
     ocean.update(renderer, camera, eye, clock.getElapsed());
     view.render(scene, camera);
@@ -241,7 +246,7 @@ async function boot(): Promise<void> {
     hud.tick();
   });
 
-  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, awakening, people, folk, settlers, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
+  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, wind, awakening, people, folk, settlers, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
 
   start.disabled = false;
   start.style.removeProperty('--p');

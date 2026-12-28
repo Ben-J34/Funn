@@ -4,13 +4,14 @@ import { DETAIL } from '../core/renderer';
 import type { Sign, Who } from '../survival/meeting';
 import type { Guest } from '../survival/village';
 import { HairMaterial, SkinMaterial, strandShift } from './flesh';
-import { gain, windForce } from './materials';
+import { gain } from './materials';
 import { HOLDING, SIGNS, armsAt } from './signs';
 import { Route, wrap, type Blocked, type Walker } from './steer';
 import { Stride } from './stride';
 import { Strand, type Limb, type Vec } from './sway';
 import { heightAt } from './terrain';
 import { picture, type Textures } from './textures';
+import { wind as breeze } from './wind';
 import type { N } from './tsl';
 
 /**
@@ -423,7 +424,8 @@ export class Person<S extends Soul = Soul> {
       return;
     }
     this.group.updateWorldMatrix(true, true);
-    const gust = windForce.value * (0.55 + 0.45 * Math.sin(this.time * 1.7 + this.seed) * Math.sin(this.time * 0.63)), wind: Vec = [gust * 1.5, 0, gust * 0.8];
+    // Le même vent que l'herbe d'à côté, et ses petits remous.
+    const { x, z } = this.group.position, [ax, az] = breeze.at(x, z), stir = 0.5 + 0.2 * Math.sin(this.time * 1.7 + this.seed) * Math.sin(this.time * 0.63), wind: Vec = [ax * stir, 0, az * stir];
     const turn = new THREE.Quaternion(), back = new THREE.Quaternion(), want = new THREE.Vector3(), rest = new THREE.Vector3(), held = new THREE.Vector3();
     for (const { bones, up, at, body, strand, thigh } of this.hung) {
       up.getWorldQuaternion(turn);

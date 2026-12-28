@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { assemble } from './assemble';
 import { BASES } from './matter';
-import { MAX_RAFT_PARTS, raftSpot, raftState } from './raft';
+import { MAX_RAFT_PARTS, paceUnder, raftSpot, raftState } from './raft';
 
 it('va plus vite et plus haut avec de l’instable', () => {
   const { bois, liane, algue } = BASES;
@@ -10,6 +10,15 @@ it('va plus vite et plus haut avec de l’instable', () => {
   const odd = raftState([f, f, f, liane, liane, algue, algue, algue, algue]);
   expect(odd.speed).toBeGreaterThan(plain.speed);
   expect(odd.hover).toBeGreaterThan(plain.hover);
+});
+
+it('avance mieux avec le vent, et avance toujours', () => {
+  const sailed = { speed: 4.3, sails: 2 }, bare = { speed: 1.7, sails: 0 };
+  expect(paceUnder(sailed, 1, 1)).toBeGreaterThan(paceUnder(sailed, 0, 1));
+  expect(paceUnder(sailed, 0, 1)).toBeGreaterThan(paceUnder(sailed, -1, 1));
+  expect(paceUnder(sailed, -1, 0.7)).toBeGreaterThan(bare.speed);
+  // Sans voile, le vent ne change rien.
+  expect(paceUnder(bare, 1, 1.9)).toBe(bare.speed);
 });
 
 it('trouve toujours une place à une meilleure pièce', () => {

@@ -41,7 +41,9 @@ import { isle, type IsleId } from './world/isle';
 import { settleTrees } from './world/plants';
 import type { Raft } from './world/raft';
 import type { Tackle } from './world/tackle';
+import { bodyOf, fall, swim, type Body } from './world/motion';
 import { bounce, touch, type Vec } from './world/solids';
+import { wind } from './world/wind';
 import { wrap } from './world/steer';
 import { freshAt, heightAt, jungle, shoreZ, slopeAt } from './world/terrain';
 import { LADDER, SPOTS, WRECK, WRECKED, deckAt, type SpotId } from './world/wreck';
@@ -118,7 +120,7 @@ const CHANGES: Record<Property, [string, string]> = {
 };
 
 /** Objet lancé, en vol. */
-interface Throw { matter: Matter; object: THREE.Object3D; velocity: THREE.Vector3; damage: number; /** Déjà frappé quelqu'un ou une bête. */ spent: boolean; /** Temps passé presque immobile, et en tout. */ rest: number; age: number }
+interface Throw { matter: Matter; body: Body; /** Temps passé dans l'eau ; a-t-il déjà touché quelque chose ? */ wet: number; knocked: boolean; object: THREE.Object3D; velocity: THREE.Vector3; damage: number; /** Déjà frappé quelqu'un ou une bête. */ spent: boolean; /** Temps passé presque immobile, et en tout. */ rest: number; age: number }
 
 /** Geste possible à cet instant avec l'objet tenu. */
 interface Gesture { label: string; motion?: Motion; run: () => void }
@@ -333,7 +335,7 @@ export class Game {
     const steering = this.player.aboard && this.started && !this.bench.open;
     const push = steering ? this.player.heading(this.push) : null, rowing = this.held?.plan === 'rame' && !!push && push.length() > 0.3;
     if (rowing && !this.hand.busy) this.hand.play('ramer', () => this.stroke());
-    this.raft.update(dt, push, now, rowing);
+    this.raft.update(dt, push, now, rowing, this.player.aboard);
     if (steering) this.cross();
   }
 
@@ -426,7 +428,8 @@ export class Game {
       this.weather(dt);
       this.listen();
     }
-    this.fly(dt);
+    this.fly(dt, now);
+    this.scatter(dt);
     this.fish(dt, now, free);
     this.animals.update(dt, now, this.eye, this.player.running, !this.climate.night && this.climate.rain < 0.3);
     const visitor = { eye: this.eye, forward: this.forward, running: this.player.running, night: this.climate.night };
@@ -434,7 +437,7 @@ export class Game {
     this.world.awakening?.update(dt, this.climate.days, this.eye, this.held);
     if (this.started) this.world.settlers?.update(dt, { ...visitor, night: this.sky.night || visitor.night }, this.climate.days, this.world.folk?.meeting.stage === 'amitie');
     this.items.update(dt, this.eye, this.target, now, sea);
-    this.effects.update(dt, now, this.eye, 1 + this.climate.clouds, (x, z) => this.wear(x, z));
+    this.effects.update(dt, now, this.eye, (x, z) => this.wear(x, z));
   }
 
   private later(seconds: number, run: () => void): void {
@@ -508,6 +511,7 @@ export class Game {
       sea: (1 - 0.45 * jungle(p.x, p.z, h)) / (1 + Math.max(0, h - 0.6) * 0.3),
       seaPan: side(p.x, p.z),
       wind: 0.35 + Math.min(0.35, Math.max(0, h) * 0.03) + 0.6 * climate.clouds,
+      gust: wind.gust(p.x, p.z) * Math.min(1.2, wind.force),
       rain: climate.rain * (this.sheltered ? 0.6 : 1),
       fire: at ? 1 / (1 + (Math.hypot(at.x - p.x, at.z - p.z) / 2.2) ** 2) : 0,
       firePan: at ? side(at.x - p.x, at.z - p.z) : 0,
@@ -1302,22 +1306,48 @@ export class Game {
   private hurl(m: Matter, damage: number, speed: number): void {
     if (!this.spend(m)) return;
     this.sound.play('lancer');
-    const object = this.items.mesh(m);
-    object.position.copy(this.eye).addScaledVector(this.forward, 0.6);
-    object.position.y -= 0.12;
-    this.effects.group.add(object);
-    const velocity = this.forward.clone().multiplyScalar(speed);
+    const from = this.eye.clone().addScaledVector(this.forward, 0.6), velocity = this.forward.clone().multiplyScalar(speed);
+    from.y -= 0.12;
     velocity.y += 1.4;
-    this.thrown.push({ matter: m, object, velocity, damage, spent: false, rest: 0, age: 0 });
+    this.toss(m, from, velocity, damage);
+  }
+
+  /** Lâche un objet dans l'air : la suite ne dépend que de son poids, du vent, de l'eau et de ce qu'il heurte. */
+  private toss(m: Matter, from: THREE.Vector3, velocity: THREE.Vector3, damage = 0): THREE.Object3D {
+    const object = this.items.mesh(m);
+    object.position.copy(from);
+    object.rotation.y = Math.atan2(velocity.x, velocity.z);
+    this.effects.group.add(object);
+    this.thrown.push({ matter: m, body: bodyOf(m), wet: 0, knocked: false, object, velocity, damage, spent: !damage, rest: 0, age: 0 });
+    return object;
+  }
+
+  /** Le ressac ramène ce qui tombe loin du bord. */
+  private ashore(x: number, z: number, deep = 0.05): [number, number] {
+    for (let k = 0; k < 300 && this.items.groundAt(x, z) < deep; k++) {
+      const r = Math.hypot(x, z);
+      x -= (x / r) * 0.5;
+      z -= (z / r) * 0.5;
+    }
+    return [x, z];
+  }
+
+  /** Ce que le vent détache : feuilles de la jungle sous la rafale, sable sec qui court sur la plage. */
+  private scatter(dt: number): void {
+    const { x, z } = this.eye, a = Math.random() * 6.283, d = 2 + Math.random() * 9, at = new THREE.Vector3(x + Math.sin(a) * d, 0, z + Math.cos(a) * d);
+    const h = heightAt(at.x, at.z), blow = wind.force * wind.gust(at.x, at.z), roll = Math.random() / dt;
+    if (jungle(at.x, at.z, h) > 0.25) {
+      if (roll < (blow - 0.45) * 5) this.effects.particles.burst('feuille', at.setY(h + 3 + Math.random() * 2.5), 1);
+    } else if (h > 0.35 && h < 2.2 && this.climate.soaked < 0.3 && roll < (blow - 1) * 22) {
+      this.effects.particles.burst('sable', at.setY(h + 0.05), 1, new THREE.Vector3(wind.x, 0, wind.z).multiplyScalar(2.5));
+    }
   }
 
   /** Un objet lancé tombe, cogne, rebondit, roule et s'arrête : sol, rochers, troncs et ouvrages l'arrêtent. */
-  private fly(dt: number): void {
+  private fly(dt: number, now: number): void {
     const STEP = 0.008, BALL = 0.08;
     for (let i = this.thrown.length - 1; i >= 0; i--) {
-      const t = this.thrown[i], p = t.object.position, v = t.velocity, { durete, souplesse } = t.matter.props, steps = Math.max(1, Math.ceil(dt / STEP)), h = dt / steps;
-      // Un long manche se fiche ou se couche ; un galet dur rebondit.
-      const long = !!t.matter.plan, spring = long ? 0.08 : Math.max(0.05, 0.42 * durete - 0.2 * souplesse), rub = long ? 0.35 : 0.14;
+      const t = this.thrown[i], p = t.object.position, v = t.velocity, { body } = t, { spring, rub, long } = body, steps = Math.max(1, Math.ceil(dt / STEP)), h = dt / steps;
       const knock = (n: Vec, deep: number, grip: number) => {
         p.x += n[0] * deep;
         p.y += n[1] * deep;
@@ -1325,14 +1355,38 @@ export class Game {
         const force = -(v.x * n[0] + v.y * n[1] + v.z * n[2]), at = v.toArray() as Vec;
         bounce(at, n, spring, grip);
         v.fromArray(at);
+        t.knocked = true;
         if (force > 2.5) this.sound.play('frapper');
       };
       t.age += dt;
       let landed = false;
       const solids = this.camp.around(p.x, p.z, 1 + v.length() * dt);
+      const bed = heightAt(p.x, p.z), air = wind.at(p.x, p.z, p.y - bed, jungle(p.x, p.z, bed));
+      // L'eau : sa surface ici, et le sens où le fond remonte.
+      const afloat = bed < -0.05, sea = afloat ? this.world.sea(p.x, p.z) : -9;
+      const gx = afloat ? heightAt(p.x + 1.5, p.z) - heightAt(p.x - 1.5, p.z) : 0, gz = afloat ? heightAt(p.x, p.z + 1.5) - heightAt(p.x, p.z - 1.5) : 0, slope = Math.hypot(gx, gz);
+      const up: [number, number] = slope > 0.02 ? [gx / slope, gz / slope] : [-p.x / (Math.hypot(p.x, p.z) || 1), -p.z / (Math.hypot(p.x, p.z) || 1)];
+      const wet = p.y < sea + 0.06;
+      if (wet) {
+        if (!t.wet && v.length() > 1) {
+          this.sound.play('plouf');
+          this.effects.particles.burst('embrun', p.clone().setY(sea + 0.05), Math.round(4 + Math.min(10, v.length())));
+        }
+        t.wet += dt;
+        t.spent = true;
+      }
       for (let k = 0; k < steps && !landed; k++) {
-        v.y -= 9.8 * h;
-        p.addScaledVector(v, h);
+        const at = v.toArray() as Vec;
+        if (wet) {
+          const spot = p.toArray() as Vec;
+          swim(spot, at, body, sea, up, air, h);
+          p.fromArray(spot);
+          v.fromArray(at);
+        } else {
+          fall(at, body, air, h);
+          v.fromArray(at);
+          p.addScaledVector(v, h);
+        }
         if (!t.spent) {
           const prey = this.animals.hitBy(p), mate = !prey && !!this.world.settlers?.hitBy(p), struck = !prey && !mate && !!this.world.folk?.hitBy(p);
           if (prey) this.wound(prey, t.damage);
@@ -1362,32 +1416,38 @@ export class Game {
           // Rien ne s'arrête sur un toit ni sur un coffre : tout y glisse.
           if (gap < BALL) knock(n, BALL - gap, n[1] > 0.2 ? 0 : rub);
         }
-        if (p.y < -0.25 && ground < -0.3) {
-          landed = true;
-          this.sound.play('plouf');
-          this.effects.particles.burst('embrun', p.clone().setY(this.world.sea(p.x, p.z) + 0.05), 7);
-        }
       }
       const speed = v.length();
-      t.rest = speed < 0.45 ? t.rest + dt : 0;
+      // Ce qui flotte ne se pose qu'une fois échoué.
+      const adrift = wet && body.floats && bed < -0.12;
+      t.rest = speed < 0.45 && !adrift ? t.rest + dt : 0;
       const lie = Math.min(1, t.rest / 0.25);
       if (long && speed > 2 && !t.spent) t.object.rotation.set(0, Math.atan2(v.x, v.z) - Math.PI / 2, Math.atan2(v.y, Math.hypot(v.x, v.z)), 'YXZ');
-      else if (long || lie) {
-        t.object.rotation.z *= Math.exp(-dt * 14);
+      else if (!t.knocked && !wet) {
+        // En chute, il tourne sur lui-même, d'autant plus vite qu'il est léger.
+        t.object.rotation.x += dt * (2 + 3 / (1 + t.matter.mass));
+        t.object.rotation.z += dt * 1.7;
+      } else if (adrift) {
+        t.object.rotation.x = 0.16 * Math.sin(now * 1.7 + i);
+        t.object.rotation.z = 0.12 * Math.sin(now * 1.3 + i * 2);
+        t.object.rotation.y += dt * 0.25;
+      } else if (long || lie || wet) {
+        t.object.rotation.z = wrap(t.object.rotation.z) * Math.exp(-dt * 14);
         t.object.rotation.x = wrap(t.object.rotation.x) * Math.exp(-dt * 14);
       } else t.object.rotation.x += dt * Math.min(9, speed * 3);
-      if (t.rest > 0.35 || t.age > 9) landed = true;
+      // À portée de main, il attend qu'on le reprenne.
+      const near = adrift && t.wet > 1 && bed > -1.05 && Math.hypot(p.x - this.eye.x, p.z - this.eye.z) < 2;
+      if (near || t.rest > 0.35 || (t.wet ? t.wet > 30 : t.age > 9)) landed = true;
       if (!landed) continue;
       this.effects.group.remove(t.object);
       this.thrown.splice(i, 1);
-      // Le ressac ramène ce qui tombe à la mer.
-      let { x, z } = p;
-      for (let k = 0; k < 300 && this.items.groundAt(x, z) < 0.05; k++) {
-        const r = Math.hypot(x, z);
-        x -= (x / r) * 0.5;
-        z -= (z / r) * 0.5;
+      // En eau peu profonde, on le reprend là où il a coulé.
+      const lain = this.items.drop(t.matter, ...(near ? [p.x, p.z] as const : this.ashore(p.x, p.z, body.floats ? 0.03 : -0.55)));
+      if (near) {
+        lain.afloat = true;
+        lain.home.y = 0;
       }
-      const lain = this.items.drop(t.matter, x, z);
+      this.effects.reglow(t.object, lain.object);
       lain.object.rotation.y = t.object.rotation.y;
     }
   }
@@ -1416,9 +1476,11 @@ export class Game {
     const gift = TREE_GIFT[t.species];
     w.left--;
     const [x, z] = this.ahead(1.1 + i * 0.5, (w.left % 2 ? 1 : -1) * 0.9);
-    // La branche tombe du houppier.
-    this.items.drop(BASES[gift.stem ?? 'bois'], x, z, false, false, new THREE.Vector3(t.x, t.y + 3.4, t.z));
-    if (w.left % 2) this.items.drop(BASES[gift.extra], x + 0.4, z + 0.3, false, false, cut);
+    // La branche tombe du houppier, et le vent en emporte les feuilles.
+    const out = new THREE.Vector3(x - t.x, 0, z - t.z).normalize(), from = new THREE.Vector3(t.x, t.y + 3.4, t.z).addScaledVector(out, t.radius + 0.3);
+    this.toss(BASES[gift.stem ?? 'bois'], from, out.clone().multiplyScalar(0.9));
+    this.effects.particles.burst('feuille', from.clone().setY(from.y + 0.4), 7);
+    if (w.left % 2) this.toss(BASES[gift.extra], cut.clone(), out.clone().multiplyScalar(0.7).setY(1.2));
   }
 
   private eat(m: Matter, nourishment: number): void {
@@ -1499,7 +1561,9 @@ export class Game {
         ...this.lands,
         [isle.id]: {
           ...(this.world.awakening && { waking: this.world.awakening.circle.toJSON() }), ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), ...(this.world.settlers?.rules.folk.length && { village: this.world.settlers.rules.toJSON() }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
-          left: this.items.pickups.filter((p) => !p.natural).slice(-MAX_LEFT).map(({ matter, home }) => [matter, +home.x.toFixed(2), +home.z.toFixed(2)] as [Matter, number, number]),
+          // Ce qui vole ou flotte encore est gardé là où il finira.
+          left: [...this.items.pickups.filter((p) => !p.natural).map(({ matter, home }) => [matter, home.x, home.z] as const), ...this.thrown.map((t) => [t.matter, ...this.ashore(t.object.position.x, t.object.position.z)] as const)]
+            .slice(-MAX_LEFT).map(([m, x, z]) => [m, +x.toFixed(2), +z.toFixed(2)] as [Matter, number, number]),
         },
       },
     };
@@ -1555,9 +1619,9 @@ export class Game {
     for (let i = 0; i < n; i++) {
       if (!this.bag.take([matter])) return;
       const [x, z] = this.ahead(1.5 + (i % 3) * 0.28, ((i + 1) >> 1) * (i % 2 ? 0.24 : -0.24));
-      const p = this.items.drop(matter, x, z, false, false, from);
+      const o = this.toss(matter, from.clone(), new THREE.Vector3(x - from.x, 0.35, z - from.z).multiplyScalar(1.5));
       const light = matter.props.vivant * matter.props.instabilite;
-      if (light > 0.25 && !i) this.effects.glow(p.object, 0x4fe0c4, 9 * light);
+      if (light > 0.25 && !i) this.effects.glow(o, 0x4fe0c4, 9 * light);
     }
   }
 

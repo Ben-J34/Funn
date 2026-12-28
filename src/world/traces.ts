@@ -7,7 +7,8 @@ import { FALLEN, STONES } from '../survival/stones';
 import { hue, seatState } from './awake';
 import { HEARTH, RUINS } from './grande';
 import type { Items } from './items';
-import { rockMaterial, windForce } from './materials';
+import { windDir, windForce } from './gusts';
+import { rockMaterial } from './materials';
 import { moved, rod, type Solid } from './solids';
 import { rockGeometry } from './rocks';
 import { daylight } from './sky';
@@ -76,7 +77,7 @@ export function plume(tex: Textures, foot: THREE.Vector3, TALL: number, much: N 
   const t: N = (positionGeometry as N).y, broad = much ? 3.2 : 1;
   m.positionNode = Fn(() => {
     const drift: N = t.pow(1.7).mul(windForce).mul(9), sway: N = sin(t.mul(7).sub(time.mul(0.35))).mul(t).mul(1.1);
-    const at: N = vec3(drift.mul(0.6).add(sway), t.mul(TALL), drift.mul(-0.8).add(sway.mul(0.5))).add(vec3(foot.x, foot.y, foot.z)).toVar();
+    const at: N = vec3(drift.mul(windDir.x).add(sway), t.mul(TALL), drift.mul(windDir.y).add(sway.mul(0.5))).add(vec3(foot.x, foot.y, foot.z)).toVar();
     const to: N = (cameraPosition as N).sub(at), side: N = vec3(to.z, 0, to.x.negate()).normalize();
     return at.add(side.mul((positionGeometry as N).x.mul(t.pow(0.75).mul(7.5).add(0.45).mul(broad))));
   })() as N;

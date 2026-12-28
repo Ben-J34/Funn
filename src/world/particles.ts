@@ -4,8 +4,9 @@ import type { Quality } from '../core/quality';
 import { daylight } from './sky';
 import type { Textures } from './textures';
 import type { N } from './tsl';
+import { wind } from './wind';
 
-export type Puff = 'copeau' | 'etincelle' | 'embrun' | 'sable' | 'motte' | 'fumee' | 'escarbille';
+export type Puff = 'copeau' | 'etincelle' | 'embrun' | 'sable' | 'motte' | 'fumee' | 'escarbille' | 'feuille';
 
 interface Recipe {
   color: [number, number, number];
@@ -20,16 +21,21 @@ interface Recipe {
   drag: number;
   alpha: number;
   glow?: boolean;
+  /** Part du vent que prend le grain, 1 par défaut. */
+  sail?: number;
+  /** Il volette en tombant. */
+  flutter?: number;
 }
 
 const RECIPES: Record<Puff, Recipe> = {
   copeau: { color: [0.42, 0.3, 0.17], vary: 0.4, size: 0.016, grow: 0, life: 0.8, speed: 1.5, up: 1.6, gravity: 9, drag: 0.6, alpha: 1 },
   etincelle: { color: [3.2, 1.5, 0.45], vary: 0.3, size: 0.007, grow: 0, life: 0.45, speed: 2.2, up: 1.4, gravity: 6, drag: 1.5, alpha: 1, glow: true },
   embrun: { color: [0.62, 0.68, 0.7], vary: 0.15, size: 0.022, grow: 0.02, life: 0.7, speed: 1.1, up: 2.1, gravity: 8, drag: 0.5, alpha: 0.75 },
-  sable: { color: [0.42, 0.36, 0.28], vary: 0.2, size: 0.05, grow: 0.22, life: 0.6, speed: 0.6, up: 0.35, gravity: 0.6, drag: 3, alpha: 0.22 },
+  sable: { color: [0.42, 0.36, 0.28], vary: 0.2, size: 0.05, grow: 0.22, life: 0.6, speed: 0.6, up: 0.35, gravity: 0.6, drag: 3, alpha: 0.22, sail: 0.35 },
   motte: { color: [0.16, 0.105, 0.065], vary: 0.4, size: 0.022, grow: 0, life: 0.75, speed: 1.1, up: 1.9, gravity: 9, drag: 0.5, alpha: 1 },
   fumee: { color: [0.3, 0.3, 0.31], vary: 0.2, size: 0.11, grow: 0.3, life: 3.6, speed: 0.1, up: 0.75, gravity: -0.1, drag: 0.25, alpha: 0.16 },
   escarbille: { color: [3.4, 1.3, 0.25], vary: 0.3, size: 0.008, grow: 0, life: 1.5, speed: 0.28, up: 1.15, gravity: -0.5, drag: 0.4, alpha: 1, glow: true },
+  feuille: { color: [0.13, 0.15, 0.045], vary: 0.5, size: 0.034, grow: 0, life: 5.5, speed: 0.35, up: 0, gravity: 1.7, drag: 2.3, alpha: 1, sail: 0.45, flutter: 2.4 },
 };
 
 interface Grain { r: Recipe; p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; shade: number; size: number }
@@ -80,7 +86,7 @@ export class Particles {
     }
   }
 
-  update(dt: number, wind: number): void {
+  update(dt: number): void {
     const place = this.place.array as Float32Array, tint = this.tint.array as Float32Array;
     let n = 0;
     for (let i = this.grains.length - 1; i >= 0; i--) {
@@ -90,11 +96,16 @@ export class Particles {
         continue;
       }
       g.v.y -= r.gravity * dt;
-      g.v.multiplyScalar(Math.exp(-r.drag * dt));
-      // Le vent emporte ce qui est léger.
-      if (r.gravity < 1) {
-        g.v.x += 0.22 * wind * dt;
-        g.v.z -= 0.3 * wind * dt;
+      // L'air freine tout grain vers sa propre vitesse : ce qui est léger finit par aller avec le vent.
+      const keep = Math.exp(-r.drag * dt), [ax, az] = wind.at(g.p.x, g.p.z, 1.2), sail = r.sail ?? 1;
+      g.v.x = ax * sail + (g.v.x - ax * sail) * keep;
+      g.v.y *= keep;
+      g.v.z = az * sail + (g.v.z - az * sail) * keep;
+      if (r.flutter) {
+        const a = g.age * 4.6 + g.shade * 40;
+        g.v.x += Math.cos(a) * r.flutter * dt;
+        g.v.z += Math.sin(a * 0.83) * r.flutter * dt;
+        g.v.y += Math.cos(a * 2) * r.flutter * 0.6 * dt;
       }
       g.p.addScaledVector(g.v, dt);
       const t = g.age / g.life, fade = Math.min(1, t * 8) * (r.grow ? (1 - t) ** 1.3 : Math.min(1, (1 - t) * 4));

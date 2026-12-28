@@ -3,7 +3,8 @@ import { attribute, float, normalMap, positionGeometry, positionLocal, sin, text
 import type { Quality } from '../core/quality';
 import { DETAIL } from '../core/renderer';
 import { daylight } from './sky';
-import { gain, sway, throughLight, toView, windForce } from './materials';
+import { gain, sway, throughLight, toView } from './materials';
+import { blown, gustAt, windForce } from './gusts';
 import { isle } from './isle';
 import { heightAt, shoreZ } from './terrain';
 import type { Textures } from './textures';
@@ -34,11 +35,11 @@ export function settleTrees(dt: number): void {
 }
 
 /** Flexion de l'arbre entier, nulle au pied : le tronc et ses feuilles bougent d'un seul tenant. */
-function treeBend(scale: number, phase: number, shake: N): N {
+function treeBend({ x, z, scale, seed }: { x: number; z: number; scale: number; seed: number }, shake: N): N {
   const h: N = (positionGeometry as N).y.max(0).mul(scale);
-  const gust: N = sin(time.mul(0.8).add(phase)).mul(0.5).add(sin(time.mul(1.9).add(phase * 2.3)).mul(0.22)).add(0.45);
-  const lean: N = h.mul(h).mul(0.0036).mul(windForce).mul(gust), jolt: N = sin(time.mul(31)).mul(shake).mul(h).mul(0.014);
-  return vec3(lean.mul(0.6).add(jolt), lean.mul(-0.12), lean.mul(-0.8).add(jolt.mul(0.6))).div(scale);
+  const gust: N = gustAt(vec3(x, 0, z)), back: N = sin(time.mul(1.4).add(seed % 7)).mul(0.24).add(1);
+  const lean: N = h.mul(h).mul(0.0026).mul(windForce).mul(gust).mul(back), jolt: N = sin(time.mul(31)).mul(shake).mul(h).mul(0.014);
+  return blown(lean, 0.12).add(vec3(jolt, 0, jolt.mul(0.6))).div(scale);
 }
 
 /** Arbre à portée de main devant `eye`, ou -1. */
@@ -56,7 +57,7 @@ export function createTrees(q: Quality, tex: Textures, { Tree }: Awaited<ReturnT
   const group = new THREE.Group();
   const collider: THREE.Mesh[] = [];
   for (const [i, spot] of TREES.entries()) {
-    const bend = treeBend(spot.scale, spot.seed % 7, shakes[i]);
+    const bend = treeBend(spot, shakes[i]);
     const tree = new Tree() as any;
     tree.loadPreset(spot.preset);
     const o = tree.options;

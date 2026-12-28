@@ -12,6 +12,8 @@ export interface Ambience {
   sea: number;
   seaPan: number;
   wind: number;
+  /** Rafale du moment, là où l'on est, autour de 0,7. */
+  gust: number;
   rain: number;
   /** Proximité et côté du feu le plus proche. */
   fire: number;
@@ -125,7 +127,8 @@ export class Sound {
     set(L.grondement, a.sea * (0.3 + 0.2 * w1), undefined, a.seaPan * 0.4);
     set(L.vague1, a.sea * (0.03 + 0.2 * w1), 380 + 700 * w1, a.seaPan * 0.7);
     set(L.vague2, a.sea * (0.015 + 0.11 * w2), 800 + 1100 * w2, a.seaPan * 0.7);
-    const gust = 0.6 + 0.25 * Math.sin(t * 0.37) + 0.15 * Math.sin(t * 1.13 + 2);
+    // Les mêmes rafales que celles qui couchent l'herbe autour de soi.
+    const gust = a.gust;
     set(L.vent, a.wind * gust * 0.2, 230 + 260 * gust * a.wind);
     set(L.pluie, a.rain * 0.11);
     set(L.feu, a.fire * 0.16, 170 + 60 * Math.sin(t * 5), a.firePan * 0.7);

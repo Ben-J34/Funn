@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, Loop, clamp, dot, exp, float, max, mix, smoothstep, sqrt, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { Fn, If, Loop, clamp, dot, exp, float, max, mix, smoothstep, sqrt, texture, time, uv, vec2, vec3, vec4 } from 'three/tsl';
 import type { Quality } from '../core/quality';
+import { cloudDrift } from './gusts';
 import type { Textures } from './textures';
 import type { N } from './tsl';
 
@@ -23,12 +24,10 @@ export class Clouds {
 
   constructor(private readonly q: Quality, tex: Textures, sunDir: N, overcast: N) {
     this.target = new THREE.RenderTarget(q.cloudSize, q.cloudSize, { depthBuffer: false, generateMipmaps: false });
-    const now: N = uniform(0).onRenderUpdate(() => performance.now() / 1000);
-    const drift: N = vec2(now.mul(0.004), now.mul(0.0012));
     const read = (at: N): N => (texture(tex.noise, at) as N).level(0);
     /** Épaisseur de vapeur en un point ; `y` : de 0 à la base à 1 au sommet de la couche. */
     const vapour = (p: N, y: N, fine: boolean): N => {
-      const at: N = p.xz.add(drift), wide: N = read(at.mul(0.053)).r, lump: N = read(at.mul(0.17).add(0.4)).r;
+      const at: N = p.xz.add(cloudDrift), wide: N = read(at.mul(0.053)).r, lump: N = read(at.mul(0.17).add(0.4)).r;
       const heap: N = wide.mul(0.62).add(lump.mul(0.38)), low: N = float(0.545).sub(overcast.mul(0.32));
       // Colonne de vapeur : plus l'air est humide, plus le bourgeon monte. Base plate, sommet rond.
       const top: N = smoothstep(low, low.add(0.13), heap).toVar();

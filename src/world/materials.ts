@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, attribute, cameraPosition, cameraViewMatrix, float, max, mix, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4, normalGeometry, select,
+  Fn, If, attribute, cameraPosition, cameraViewMatrix, float, max, mix, modelWorldMatrix, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4, normalGeometry, select,
 } from 'three/tsl';
 import { force, hue } from './awake';
+import { blown, gustAt, windForce } from './gusts';
 import { dark, daylight, sunColor, sunDir } from './sky';
 import { ASH, LAGOON, MANGROVE, RUINS, VOLCANO } from './grande';
 import { isle } from './isle';
@@ -64,9 +65,6 @@ function rockLayers(tex: Textures, cliff = false) {
 
 /** Sol trempé par la pluie, 0 à 1. */
 export const soaked: N = uniform(0);
-/** Le vent forcit avec la dépression. */
-export const windForce: N = uniform(1);
-
 /** Lumière qui filtre sous la jungle : verte le jour, un reste de bleu la nuit pour s'y retrouver. */
 export const filtered: N = vec3(0.17, 0.2, 0.09).mul(daylight).add(vec3(0.07, 0.1, 0.13));
 
@@ -228,10 +226,8 @@ export function woodMaterial(tex: Textures, tint: THREE.ColorRepresentation, wet
 
 /** Souffle sur une plante posée en `at` : la rafale traverse le champ au lieu de le secouer d'un bloc. */
 export function windSway(lever: N, amount: number, phase: N, at: N): N {
-  const front: N = sin(at.x.mul(0.22).add(at.z.mul(0.3)).sub(time.mul(1.15))).mul(0.5).add(0.6);
-  const flutter: N = sin(time.mul(3.1).add(phase.mul(7)));
-  const push: N = front.add(flutter.mul(0.25).mul(windForce)).mul(amount).mul(windForce).mul(lever);
-  return vec3(push.mul(0.6), push.mul(-0.15), push.mul(-0.8));
+  const gust: N = gustAt(at), flutter: N = sin(time.mul(3.1).add(phase.mul(7))).mul(gust.mul(0.36));
+  return blown(gust.add(flutter.mul(windForce)).mul(amount).mul(windForce).mul(lever));
 }
 
 /**
@@ -240,8 +236,7 @@ export function windSway(lever: N, amount: number, phase: N, at: N): N {
  */
 export function sway(weight: N, amount: number, phase: N): N {
   const p: N = positionGeometry;
-  const gust: N = sin(time.mul(0.7).add(phase)).mul(0.5).add(0.6);
+  const gust: N = gustAt((modelWorldMatrix as N).mul(vec4(0, 0, 0, 1)).xyz.add(phase)).toVar();
   const flutter: N = sin(time.mul(3.1).add(phase.mul(7)).add(p.x.mul(1.7)).add(p.z.mul(1.3)));
-  const push: N = gust.add(flutter.mul(0.25).mul(windForce)).mul(amount).mul(windForce).mul(max(weight, 0));
-  return positionLocal.add(vec3(push.mul(0.6), push.mul(-0.15), push.mul(-0.8)));
+  return positionLocal.add(blown(gust.add(flutter.mul(0.25).mul(windForce)).mul(amount).mul(windForce).mul(max(weight, 0))));
 }

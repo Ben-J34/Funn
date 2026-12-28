@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, float, max, mix, normalWorldGeometry, positionGeometry, positionWorld, smoothstep, texture, time, uv, vec2, vec3 } from 'three/tsl';
+import { attribute, float, max, mix, modelWorldMatrix, modelWorldMatrixInverse, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, smoothstep, texture, time, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { rng } from '../core/noise';
+import { gustAt, windDir, windForce } from './gusts';
 import { daylight } from './sky';
 import { Tracks } from './tracks';
 import type { Quality } from '../core/quality';
@@ -93,6 +94,9 @@ export class Effects {
     const tint: N = mix(mix(vec3(0.55, 0.045, 0.004), vec3(1.5, 0.36, 0.035), smoothstep(0.05, 0.4, heat)), vec3(2.3, 1.15, 0.3), smoothstep(0.4, 0.95, heat));
     // Fondu ordinaire, pas additif : en plein jour, la lumière s'ajoutait au sable et tout virait au blanc.
     this.flameMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    // La flamme se couche sous la rafale, de plus en plus vers la pointe.
+    const blow: N = gustAt((modelWorldMatrix as N).mul(vec4(0, 0, 0, 1)).xyz).mul(windForce).mul(p.y.mul(p.y)).mul(0.24);
+    this.flameMaterial.positionNode = (positionLocal as N).add((modelWorldMatrixInverse as N).mul(vec4(windDir.x.mul(blow), blow.mul(-0.25), windDir.y.mul(blow), 0)).xyz);
     this.flameMaterial.colorNode = tint;
     this.flameMaterial.opacityNode = flame.mul(smoothstep(-0.05, 0.4, heat).mul(0.55).add(0.3)).mul(float(1).sub(smoothstep(0.22, 0, p.y).mul(0.5)));
 
@@ -122,6 +126,11 @@ export class Effects {
     const slot = this.glows.find((g) => g.owner === owner) ?? this.glows.find((g) => !g.owner) ?? this.glows.reduce((a, b) => (b.left < a.left ? b : a));
     Object.assign(slot, { owner, base: intensity, flicker, left: seconds });
     slot.light.color.set(color);
+  }
+
+  /** La lumière d'un objet passe à celui qui le remplace. */
+  reglow(from: THREE.Object3D, to: THREE.Object3D): void {
+    for (const g of this.glows) if (g.owner === from) g.owner = to;
   }
 
   unglow(owner: THREE.Object3D): void {
@@ -196,7 +205,7 @@ export class Effects {
   }
 
   /** `wear` : vitesse à laquelle un feu se consume à cet endroit (1 au sec, plus sous la pluie). */
-  update(dt: number, now: number, eye: THREE.Vector3, wind: number, wear: (x: number, z: number) => number): void {
+  update(dt: number, now: number, eye: THREE.Vector3, wear: (x: number, z: number) => number): void {
     const puff = (this.smokeIn -= dt) <= 0;
     if (puff) this.smokeIn = 0.14;
     for (const g of this.glows) {
@@ -237,7 +246,7 @@ export class Effects {
     }
     this.kick = Math.max(0, this.kick - dt * 1.1);
     this.shake = this.kick ** 2 * Math.sin(now * 38) * 0.07;
-    this.particles.update(dt, wind);
+    this.particles.update(dt);
     this.tracks.update(now);
   }
 }
