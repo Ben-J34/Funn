@@ -5,6 +5,7 @@ import {
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
+import { drawnFilm } from '../world/drawn';
 import { thick } from '../world/mist';
 import type { N } from '../world/tsl';
 import { Pace } from './pace';
@@ -112,6 +113,14 @@ function enlarged(image: N): N {
   })() as N;
 }
 
+/** Image du style Dessin, tons posés : ni courbe filmique ni occlusion, une lueur autour des clartés. `fine` : finesse de cette lueur. */
+function inked(color: N, fine: number): N {
+  // Un seul point brûlé, étalé par la lueur, tacherait un quart du ciel : la clarté est plafonnée avant.
+  const held: N = vec4(color.rgb.clamp(0, 4), 1), halo = bloom(held, 0.3, 0.55, 0.85);
+  halo.setResolutionScale(fine);
+  return renderOutput(drawnFilm(held, (halo as N).rgb), THREE.NoToneMapping);
+}
+
 export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise<View> {
   const forceWebGL = new URLSearchParams(location.search).has('gl');
   const renderer = new THREE.WebGPURenderer({
@@ -158,10 +167,19 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
         if (!pipeline) {
           pipeline = new THREE.RenderPipeline(renderer);
           pipeline.outputColorTransform = false;
-          const whole = pass(scene, camera), seen: N = rtt(renderOutput(whole.getTextureNode('output')), null, null, { type: THREE.UnsignedByteType }), clean: N = rtt(fxaa(seen), null, null, { type: THREE.UnsignedByteType });
+          const whole = pass(scene, camera), seen: N = rtt(q.drawn ? inked(whole.getTextureNode('output'), 0.25) : renderOutput(whole.getTextureNode('output')), null, null, { type: THREE.UnsignedByteType }), clean: N = rtt(fxaa(seen), null, null, { type: THREE.UnsignedByteType });
           scaled.push(whole, seen, clean);
           refine(pace.ratio);
           pipeline.outputNode = enlarged(clean);
+        }
+        pipeline.render();
+        return;
+      }
+      if (q.drawn) {
+        if (!pipeline) {
+          pipeline = new THREE.RenderPipeline(renderer);
+          pipeline.outputColorTransform = false;
+          pipeline.outputNode = fxaa(inked(pass(scene, camera).getTextureNode('output'), 0.5)) as N;
         }
         pipeline.render();
         return;

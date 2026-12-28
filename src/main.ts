@@ -24,6 +24,8 @@ import { Person, loadPeople } from './world/people';
 import { FOLK } from './survival/meeting';
 import { CLEARED, createTraces, hearthSolids } from './world/traces';
 import { Rain } from './world/rain';
+import { drawAll } from './world/drawn';
+import { HairMaterial, SkinMaterial } from './world/flesh';
 import { SkyCycle, createSky, daylight, fogDensity, sunColor, sunDir } from './world/sky';
 import { Casting, followSun, frameSun } from './world/sunshade';
 import { finishAll } from './world/surface';
@@ -70,10 +72,11 @@ setDrift(document.getElementById('intro')!);
 
 async function boot(): Promise<void> {
   const q = pickQuality(), first = isle.id === 'epave';
+  if (q.drawn) drawAll(SkinMaterial, HairMaterial);
   // Une île plus grande garde des mailles de même taille.
   const segments = (q.terrainSegments * isle.size) / 240;
   // Le plus long part en premier, en parallèle : calculs dans des fils séparés, arbres par le réseau.
-  const forge = forgeTextures(q.textureSize, segments, q.photoSize, q.post);
+  const forge = forgeTextures(q.textureSize, segments, q.photoSize, q.post, q.drawn);
   const wood = first ? loadTrees() : null;
   const scans = loadModels(q.photoSize);
   wood?.catch(() => {}); // l'échec est traité là où l'on s'en sert

@@ -7,6 +7,7 @@ import type { Quality } from '../core/quality';
 import type { Textures } from '../world/textures';
 import { force, hue } from '../world/awake';
 import { dark, daylight, hazeColor, sunColor, sunDir, zenith } from '../world/sky';
+import { drawnWater } from '../world/drawn';
 import { isle } from '../world/isle';
 import { WORLD_SIZE, calm, heightAt } from '../world/terrain';
 import { clean, seaAt, seaLevel } from '../world/tide';
@@ -182,6 +183,10 @@ export class Ocean {
         .add(texture(tex.noise, xz.yx.mul(0.47)).b.mul(0.35)).add(texture(tex.noise, xz.mul(1.3)).g.mul(0.25));
       const foam: Node = smoothstep(float(0.98).sub(cover), float(1.42).sub(cover.mul(0.85)), lace).mul(smoothstep(0, 0.12, cover)).toVar();
 
+      if (q.drawn) {
+        const { tone, alpha } = drawnWater(tex, sunDir, skyColor as (dir: Node) => Node, { xz, view: V, far: dist, depth, column, normal, foam, lee });
+        return vec4(tone, alpha);
+      }
       // --- Reflet du ciel. En vue rasante on voit surtout les facettes tournées vers l'œil : on relève la normale.
       const spread: Node = mix(float(0.05), float(0.24), smoothstep(5, 260, dist)).toVar();
       const facing: Node = normalize(normal.add(vec3(V.x, 0, V.z).mul(spread.mul(0.35)))).toVar();

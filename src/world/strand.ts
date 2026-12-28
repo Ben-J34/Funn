@@ -24,7 +24,7 @@ export function createStrand(q: Quality, models: Models): { group: THREE.Group; 
     // Bois blanchi par le sel.
     const mesh = new THREE.Mesh(
       mergeGeometries(LOGS.map(([x, back, yaw, size]) => models.tronc!.geo.clone().applyMatrix4(laid(x, shoreZ(x) - back, yaw, size, 0.05)))),
-      scanMaterial(models.tronc, [2.3, 2.2, 2.05], 0.45, 0.95, 1.2),
+      scanMaterial(models.tronc, [2.3, 2.2, 2.05], 0.45, 0.95, 1.2, 0, q.drawn),
     );
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
@@ -32,7 +32,7 @@ export function createStrand(q: Quality, models: Models): { group: THREE.Group; 
   }
   if (models.coquillage) {
     const rand = rng(77), many = q.smallShadows ? 18 : 9;
-    const shells = new THREE.InstancedMesh(models.coquillage.geo, scanMaterial(models.coquillage, [0.9, 0.88, 0.84], 0.6, 0.45), many);
+    const shells = new THREE.InstancedMesh(models.coquillage.geo, scanMaterial(models.coquillage, [0.9, 0.88, 0.84], 0.6, 0.45, 1, 0, q.drawn), many);
     for (let i = 0; i < many; i++) {
       const x = -17 + (36 * (i + rand())) / many;
       shells.setMatrixAt(i, laid(x, shoreZ(x) - 1.6 - rand() * 3.4, rand() * 6.3, 0.8 + rand() * 0.7, 0.014));

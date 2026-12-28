@@ -30,6 +30,10 @@ Les fichiers sont préparés par `tools/matieres.py`, `tools/feuillage.py`, `too
 | `chicot` | [tree_stump_02](https://polyhaven.com/a/tree_stump_02) |
 | `rocher1` à `rocher4` | [namaqualand_boulder_03](https://polyhaven.com/a/namaqualand_boulder_03), [namaqualand_boulder_04](https://polyhaven.com/a/namaqualand_boulder_04), [namaqualand_boulder_06](https://polyhaven.com/a/namaqualand_boulder_06), [namaqualand_boulder_02](https://polyhaven.com/a/namaqualand_boulder_02), forme seule |
 
+## Style Dessin
+
+`peint/` : images tracées par `tools/peint.py`. Aucune ne reprend une photo, sauf le relief de `pierre`, tiré de `falaise` (CC0, ci-dessus).
+
 ## Bras du joueur
 
 `bras/` : corps et poids tirés des mêmes données CC0 de MakeHuman, par `tools/bras.py`, qui affine et sculpte le maillage. Le détail de la peau est repris, éclairage retiré, de deux images de référence fournies par l'auteur du jeu, qui ne sont pas dans le dépôt.

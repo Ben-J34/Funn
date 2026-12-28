@@ -27,6 +27,8 @@ export function grained(m: THREE.MeshStandardNodeMaterial, tex: Textures): void 
 
 /** Toutes les matières d'un décor passent par ici, avant leur première compilation. */
 export function finishAll(root: THREE.Object3D, extra: Iterable<THREE.Material>, tex: Textures): void {
+  // Un dessin n'a pas de grain.
+  if (tex.paint) return;
   const all = new Set<THREE.Material>(extra);
   root.traverse((o) => { for (const m of [(o as THREE.Mesh).material ?? []].flat()) all.add(m); });
   for (const m of all) if ((m as THREE.MeshStandardNodeMaterial).isMeshStandardNodeMaterial) grained(m as THREE.MeshStandardNodeMaterial, tex);

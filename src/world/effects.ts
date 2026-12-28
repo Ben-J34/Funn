@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attribute, float, max, mix, modelWorldMatrix, modelWorldMatrixInverse, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, smoothstep, texture, time, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { rng } from '../core/noise';
+import { drawnFlame } from './drawn';
 import { gustAt, windDir, windForce } from './gusts';
 import { daylight } from './sky';
 import { Tracks } from './tracks';
@@ -53,6 +54,8 @@ export class Effects {
   readonly group = new THREE.Group();
   private readonly glows: Glow[];
   private readonly fires: Fire[] = [];
+  /** En dessin, une lumière proche porte par paliers : la même force brûlerait le sable. */
+  private readonly reach: number;
   private readonly flameMaterial: THREE.MeshBasicNodeMaterial;
   private readonly flameGeometry = tongues([[0, 0, 1.1, 1.6]]);
   /** Un feu de bois : une grande langue, d'autres plus basses autour. */
@@ -70,6 +73,7 @@ export class Effects {
   private smokeIn = 0;
 
   constructor(q: Quality, tex: Textures) {
+    this.reach = tex.paint ? 0.3 : 1;
     this.particles = new Particles(q, tex);
     this.tracks = new Tracks(q);
     this.group.add(this.particles.mesh, this.tracks.mesh);
@@ -99,6 +103,12 @@ export class Effects {
     this.flameMaterial.positionNode = (positionLocal as N).add((modelWorldMatrixInverse as N).mul(vec4(windDir.x.mul(blow), blow.mul(-0.25), windDir.y.mul(blow), 0)).xyz);
     this.flameMaterial.colorNode = tint;
     this.flameMaterial.opacityNode = flame.mul(smoothstep(-0.05, 0.4, heat).mul(0.55).add(0.3)).mul(float(1).sub(smoothstep(0.22, 0, p.y).mul(0.5)));
+
+    if (tex.paint) {
+      const { tone, alpha } = drawnFlame(body, p.y);
+      this.flameMaterial.colorNode = tone;
+      this.flameMaterial.opacityNode = alpha.mul(smoothstep(0, 0.07, p.y));
+    }
 
     // Bois charbonné, fendu de rouge ; ce qui touche le sol est en braise et respire.
     const at: N = positionGeometry, crack: N = (texture(tex.noise, at.xz.mul(1.9).add(at.y.mul(2.3))) as N).g;
@@ -213,7 +223,7 @@ export class Effects {
       if (g.owner && (g.left -= dt) <= 0) g.owner = null;
       const wobble = 1 + g.flicker * (Math.sin(now * 11) * 0.5 + Math.sin(now * 17.3 + 1) * 0.5);
       // Au grand jour, le même feu éclaire à peine le sol.
-      g.light.intensity = g.owner ? (g.base * wobble) / (1.15 + 1.4 * daylight.value) * Math.min(1, g.left / 3) : 0;
+      g.light.intensity = g.owner ? (g.base * wobble) / (1.15 + 1.4 * daylight.value) * this.reach * Math.min(1, g.left / 3) : 0;
     }
     for (let i = this.fires.length - 1; i >= 0; i--) {
       const f = this.fires[i];

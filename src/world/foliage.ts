@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, float, fract, int, mix, positionWorld, saturation, select, smoothstep, step, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { carved, filtered, gain, soaked, throughLight, toView } from './materials';
 import { BARKS, type Textures } from './textures';
+import { paintedBark, paintedFoliage } from './painted';
 import type { N } from './tsl';
 import { leafing, leafy } from './year';
 
@@ -144,6 +145,7 @@ export function shaped(tone: N, alpha: N, cut: N): N {
 
 /** Matière commune aux plantes de la jungle. `tint` : 0 à 1, propre à chaque pied ; `normal` : normale en espace monde. */
 export function foliageMaterial(tex: Textures, tint: N, normal: N): THREE.MeshPhysicalNodeMaterial {
+  if (tex.paint) return paintedFoliage(tex, tint, normal, shaped);
   // Presque sans reflet : à contre-jour, un éclat rasant blanchirait des houppiers entiers.
   const m = new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide, alphaTest: 0.36, alphaToCoverage: true });
   const limb: N = attribute('limb', 'vec4'), leaf: N = limb.z;
@@ -175,6 +177,7 @@ export function foliageMaterial(tex: Textures, tint: N, normal: N): THREE.MeshPh
  * `high` : hauteur au-dessus du pied, en mètres.
  */
 export function barkMaterial(tex: Textures, tint: N, normal: N, high: N): THREE.MeshStandardNodeMaterial {
+  if (tex.paint) return paintedBark(tex, tint, normal, high);
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
   const limb: N = attribute('limb', 'vec4'), kind: N = limb.w, cane: N = step(1.5, kind).toVar(), palm: N = step(0.8, kind).mul(cane.oneMinus()).toVar(), pale: N = step(0.3, kind).mul(palm.oneMinus()).mul(cane.oneMinus()).toVar();
   const layer: N = int(select(palm.greaterThan(0.5), float(BARKS.indexOf('stipe')), select(pale.greaterThan(0.5), float(BARKS.indexOf('hetre')), float(0))));

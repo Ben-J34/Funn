@@ -5,6 +5,7 @@ import { rng } from '../core/noise';
 import { isle } from './isle';
 import { filtered, gain } from './materials';
 import { scanMaterial, type Models } from './models';
+import { paintedLog } from './painted';
 import { heightAt, jungle, slopeAt } from './terrain';
 import type { Textures } from './textures';
 import type { N } from './tsl';
@@ -91,6 +92,16 @@ function fibrous(m: THREE.MeshStandardNodeMaterial, tex: Textures, lying: boolea
   return bare.mul(smoothstep(0.12, 0.62, rind.z).mul(0.85).add(0.28));
 }
 
+/** Fibres, puis mousse sur le dessus. */
+function mossy(m: THREE.MeshStandardNodeMaterial, tex: Textures, lying: boolean): void {
+  const p: N = positionWorld, bare: N = fibrous(m, tex, lying);
+  const patch: N = (texture(tex.noise, p.xz.mul(0.23).add(p.y.mul(0.19))) as N).g, blade: N = (texture(tex.noise, p.xz.mul(1.9).add(p.y)) as N).g;
+  const moss: N = smoothstep(0.62, 0.95, (normalWorldGeometry as N).y.mul(0.5).add(patch.mul(0.85)).add(blade.sub(0.5).mul(0.4))).mul(0.85);
+  const tone: N = mix(bare, mix(vec3(0.05, 0.068, 0.018), vec3(0.135, 0.16, 0.042), blade), moss).toVar();
+  m.colorNode = tone;
+  m.emissiveNode = tone.mul(filtered).mul(0.5);
+}
+
 /** Couleurs : le grand tronc garde son bois roux, les autres tirent vers le gris de la terre. */
 const TINT: Record<Wreckage, [number, number, number]> = { chablis: [1.5, 1.32, 1.12], tronc: [1.2, 1.08, 0.92], souche: [1.35, 1.2, 1], chicot: [1.35, 1.2, 1] };
 
@@ -101,12 +112,8 @@ export async function createDeadwood(tex: Textures, models: Models, spots: reado
     const tool = (await import('meshoptimizer/simplifier')).MeshoptSimplifier;
     await tool.ready;
     for (const kind of kinds) {
-      const model = models[kind]!, m = scanMaterial(model, TINT[kind], 0.6, 0.95, 1, 2.2), p: N = positionWorld, bare: N = fibrous(m, tex, kind === 'chablis' || kind === 'tronc');
-      const patch: N = (texture(tex.noise, p.xz.mul(0.23).add(p.y.mul(0.19))) as N).g, blade: N = (texture(tex.noise, p.xz.mul(1.9).add(p.y)) as N).g;
-      const moss: N = smoothstep(0.62, 0.95, (normalWorldGeometry as N).y.mul(0.5).add(patch.mul(0.85)).add(blade.sub(0.5).mul(0.4))).mul(0.85);
-      const tone: N = mix(bare, mix(vec3(0.05, 0.068, 0.018), vec3(0.135, 0.16, 0.042), blade), moss).toVar();
-      m.colorNode = tone;
-      m.emissiveNode = tone.mul(filtered).mul(0.5);
+      const model = models[kind]!, lying = kind === 'chablis' || kind === 'tronc', m = tex.paint ? paintedLog(tex, lying) : scanMaterial(model, TINT[kind], 0.6, 0.95, 1, 2.2);
+      if (!tex.paint) mossy(m, tex, lying);
       const from = model.geo, at = from.attributes.position.array as Float32Array, all = Uint32Array.from(from.index!.array);
       const [index] = tool.simplify(all, at, 3, 420, 0.2), light = new THREE.BufferGeometry(), used = [...new Set(index)], rank = new Map(used.map((v, i) => [v, i]));
       for (const name of ['position', 'normal']) {

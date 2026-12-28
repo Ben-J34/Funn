@@ -1,12 +1,14 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, normalMap, positionGeometry, positionLocal, sin, texture, time, uniform, uv, vec2, vec3 } from 'three/tsl';
+import { attribute, float, mix, normalMap, positionGeometry, positionLocal, sin, smoothstep, texture, time, uniform, uv, vec2, vec3 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import { DETAIL } from '../core/renderer';
+import { ink, manner } from './drawn';
 import { shaped } from './foliage';
 import { daylight } from './sky';
 import { gain, sway, throughLight, toView } from './materials';
 import { blown, gustAt, windForce } from './gusts';
 import { isle } from './isle';
+import { paintedPine } from './painted';
 import { heightAt, shoreZ } from './terrain';
 import type { Textures } from './textures';
 import type { N } from './tsl';
@@ -84,6 +86,11 @@ export function createTrees(q: Quality, tex: Textures, { Tree }: Awaited<ReturnT
     // Bois mort : gris argenté ; pin vivant : brun roux.
     trunk.colorNode = (spot.bare ? vec3(0.24, 0.225, 0.2) : vec3(0.15, 0.105, 0.075)).mul(gain((texture(tex.photo.ecorce.c, rind) as N).rgb));
     trunk.normalNode = normalMap(vec3((texture(tex.photo.ecorce.d, rind) as N).xy, 1), vec2(1.4));
+    if (tex.paint) {
+      const stroke: N = (texture(tex.paint.bark, rind) as N).g.mul(2);
+      manner(trunk, 'peint').colorNode = (spot.bare ? ink('#b3a690') : ink('#a06a4c')).mul(mix(vec3(0.46, 0.5, 0.68), vec3(1.24, 1.16, 1), smoothstep(0.45, 1.45, stroke)));
+      trunk.normalNode = null;
+    }
     trunk.positionNode = (positionLocal as N).add(bend);
     const trunkMesh = new THREE.Mesh(tree.branchesMesh.geometry, trunk);
     trunkMesh.castShadow = trunkMesh.receiveShadow = true;
@@ -91,7 +98,7 @@ export function createTrees(q: Quality, tex: Textures, { Tree }: Awaited<ReturnT
     holder.add(trunkMesh);
 
     if (!spot.bare) {
-      const m = new THREE.MeshStandardNodeMaterial({ alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.85 });
+      let m = new THREE.MeshStandardNodeMaterial({ alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.85 });
       const foliage: THREE.BufferGeometry = tree.leavesMesh.geometry;
       foliage.computeBoundingBox();
       const { min, max } = foliage.boundingBox!, p: N = positionGeometry;
@@ -107,6 +114,7 @@ export function createTrees(q: Quality, tex: Textures, { Tree }: Awaited<ReturnT
       // Lumière qui traverse les aiguilles à contre-jour.
       const needle: N = bough.rgb.mul(rim);
       m.emissiveNode = needle.mul(vec3(0.05, 0.05, 0.022)).mul(daylight).add(throughLight(needle.mul(vec3(0.62, 0.8, 0.34)), float(0.2)));
+      if (tex.paint) m = paintedPine(tex, rim, clump, (vec3(p.x, p.xz.length().mul(0.45).add(0.4), p.z).normalize() as N).toVertexStage().normalize(), shaped);
       m.positionNode = sway((attribute('uv', 'vec2') as N).y.mul(0.5).add(0.5), 0.45, float(spot.seed % 7)).add(bend);
       const leaves = new THREE.Mesh(foliage, m);
       leaves.castShadow = leaves.receiveShadow = true;

@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, cos, float, mix, normalLocal, normalMap, normalView, positionGeometry, sin, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
+import { manner } from '../world/drawn';
 import { SkinMaterial } from '../world/flesh';
 import { embossed } from '../world/surface';
 import type { Textures } from '../world/textures';
@@ -19,6 +20,9 @@ export function skinMaterial(tex: Textures, maps: SkinMaps, wrist: THREE.Vector3
   const broad: N = noise(4).toVar(), fine: N = noise(27).toVar(), grain: N = noise(95).g;
   const digit: N = smoothstep(0.35, 0.95, limb.w), s: N = limb.z;
   const photo: N = (texture(maps.c, uv()) as N).rgb, relief: N = (texture(maps.d, uv()) as N).toVar();
+
+  // Style Dessin : un hâle uni ; la photo, lue floue, n'y laisse que les grands creux.
+  const washed: N | null = tex.paint ? mix(vec3(0.84, 0.5, 0.33), (texture(maps.c, uv()) as N).bias(3.5).rgb.mul(1.9), 0.4) : null;
 
   // Ongle : un carré arrondi au dos de la dernière phalange.
   const across: N = limb.x.div(0.8), along: N = s.sub(2.67).div(0.24);
@@ -46,9 +50,10 @@ export function skinMaterial(tex: Textures, maps: SkinMaps, wrist: THREE.Vector3
   const plate: N = mix(mix(vec3(0.5, 0.285, 0.215), vec3(0.57, 0.39, 0.32), moon), vec3(0.44, 0.37, 0.28), free).mul(fine.g.mul(0.25).add(0.86));
   // Dans l'ombre des doigts, la lumière qui traverse la chair reste rouge.
   m.colorNode = mix(skin, plate, nail).mul(mix(vec3(0.42, 0.31, 0.27), vec3(1), shade));
+  if (washed) manner(m, 'peint').colorNode = mix(washed, vec3(0.93, 0.66, 0.54), nail).mul(groove.mul(-0.35).add(1)).mul(mix(vec3(0.66, 0.42, 0.4), vec3(1), shade));
   m.aoNode = shade.mul(smoothstep(0.1, 0.5, relief.z).mul(0.45).add(0.55));
   m.roughnessNode = mix(float(0.6).sub(grain.mul(0.12)).add(smoothstep(0.5, 0.3, relief.z).mul(0.15)), float(0.46), nail.mul(float(1).sub(free)));
   const flat: N = float(1).sub(nail.max(groove));
-  m.normalNode = (normalMap(vec3(relief.xy, 1), vec2(flat.mul(1.5))) as N).add(embossed(height)).sub(normalView).normalize();
+  m.normalNode = (normalMap(vec3(relief.xy, 1), vec2(flat.mul(washed ? 0.55 : 1.5))) as N).add(embossed(washed ? height.mul(0.4) : height)).sub(normalView).normalize();
   return m;
 }

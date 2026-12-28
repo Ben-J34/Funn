@@ -25,12 +25,12 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, plans, ceinture, rangement, usure des lames, radeau, survie, abri, climat, saisons, pêche, houle, terrain, four, cultures, sac, démarche, prise de la main, ouvrages solides, bois mort, finesse de l'image, vent, poids et flottaison, étoffes, jungle, élagage, départ, sauvegarde, grande île, marche et rencontre des habitants, village, pierres, croisements, événements, marée, poissons, bestiaire
+npm test           # règles d'assemblage, plans, ceinture, rangement, usure des lames, radeau, survie, abri, climat, saisons, pêche, houle, terrain, four, cultures, sac, démarche, prise de la main, ouvrages solides, bois mort, finesse de l'image, vent, poids et flottaison, étoffes, jungle, élagage, départ, sauvegarde, palette du dessin, grande île, marche et rencontre des habitants, village, pierres, croisements, événements, marée, poissons, bestiaire
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
 
-Paramètres d'URL : `?q=pc|mobile` force la qualité, `?gl=1` force WebGL2. En développement seulement, `?ile=grande|epave` force l'île.
+Paramètres d'URL : `?q=pc|mobile|dessin` force la qualité, `?gl=1` force WebGL2. En développement seulement, `?ile=grande|epave` force l'île.
 En développement, `window.funn` expose joueur, scène, objets et moteur de rendu.
 
 ## Règles à respecter
@@ -50,6 +50,13 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 ## Choix techniques
 
 - **Rendu** : `WebGPURenderer` de Three.js, qui bascule seul en WebGL2. Imports depuis `three/webgpu` et `three/tsl`. Tons ACES filmiques, sortie sRGB (`?tons=agx` montre l'autre courbe, pour comparer). En qualité PC seulement : occlusion ambiante (GTAO à demi-résolution, portée de 60 cm, appliquée à la lumière indirecte par `builtinAOContext` ; `thickness` courte, sinon un halo sombre entoure les personnes), bloom, étalonnage. Sur PC, l'image est dessinée plus fine que l'écran, ce qui adoucit herbes et feuillages mieux que tout filtre : un quart de plus au départ (`startPixelRatio`), la moitié (`minPixelRatio`) si la machine est à l'aise. `Pace` (`pace.ts`, testé) règle cela d'après les FPS mesurés : le surplus est rendu dès que l'image n'est plus fluide, sans jamais être redemandé ; la résolution ne passe sous celle de l'écran qu'en dessous de 45 FPS. Sur un téléphone, dont l'écran est trop fin pour être servi point par point : la scène est dessinée entre 1,1 et 2, le canevas reste à la finesse de l'écran, et `enlarged()` (`renderer.ts`) agrandit avec netteté ; laissé au navigateur, l'agrandissement floute tout. La finesse baisse sous 45 FPS et **remonte** par paliers dès que le jeu respire.
+- **Style Dessin** (`q.drawn`, troisième choix du bouton Qualité) : même jeu, même vue, autre main : aplats adoucis, ombres teintées, ciel et mer peints. Il garde les réglages de la machine (`drawing()` dans `quality.ts`) et ne touche en rien aux rendus PC et mobile.
+  - `drawn.ts` : palette par hauteur de soleil (`PAGES`, `paintHour()`, uniforms `PAINT`), lumière (`DrawnLight`, posée par `drawAll()` sur toutes les matières éclairées avant la première compilation), ciel, mer, flamme, image finale. N'importe aucune autre matière du monde, pour éviter les cycles.
+  - `painted.ts` : sol, roche, écorces, feuillages, bois, pins, brins. `Textures.paint`, non nul en Dessin seulement, dit à chaque matière de prendre sa version peinte. Une matière sans version peinte marche quand même : `vivid()` éclaircit et ravive sa teinte. Une matière déjà en couleurs de dessin le dit par `manner(m, 'peint' | 'feuille')`.
+  - Images : `src/assets/peint/`, tracées par `tools/peint.py` (mêmes cases que `LEAF` et `HERB`). Aucune photo n'est téléchargée : environ 1,2 Mo d'images et de modèles au démarrage sur téléphone.
+  - Le gazon est fait de vrais brins (`bladeCrop()`), à la couleur du sol (`grassTone()`) ; seuls fleurs, épis et larges feuilles restent des images.
+  - Tons : pas d'ACES, qui ternit les aplats, mais `drawnFilm()`. La clarté est plafonnée avant la lueur (`inked()`) : un seul point brûlé tacherait le ciel.
+  - Ni nuages en volume, ni occlusion, ni rayons, ni reflet d'ambiance recalculé : plus léger que le rendu réaliste.
 - **Canevas opaque** (`alpha: false`) : `alphaToCoverage` laisse une transparence partielle au bord des feuilles ; sans cela, le fond de la page y ferait des points clairs sur mobile.
 - **Occlusion** : son grain est lissé sur cinq points, à profondeur égale (`renderer.ts`) ; sans cela, un pointillé couvre le sable à pleine résolution.
 - **Lumière** : soleil fort et ambiance retenue, sinon les ombres longues disparaissent ; elle monte avec le soleil (`SkyCycle`), sinon l'ombre de midi est noire.

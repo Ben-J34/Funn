@@ -7,6 +7,7 @@ import { blown, gustAt, windForce } from './gusts';
 import { dark, daylight, sunColor, sunDir } from './sky';
 import { ASH, LAGOON, MANGROVE, RUINS, VOLCANO } from './grande';
 import { isle } from './isle';
+import { paintedGround, paintedRock, paintedShoal, paintedWood } from './painted';
 import { WORLD_SIZE } from './terrain';
 import { REEFS, SOILS, type Textures } from './textures';
 import { ebb } from './tide';
@@ -17,16 +18,16 @@ import { grassy, rime, rousse } from './year';
  * Projection sur trois axes : ni UV ni étirement sur les parois. À créer une fois par matériau, puis à appeler par texture.
  * À n'appeler que dans une `Fn` : un axe qui ne compte presque pas n'est pas lu du tout, et presque partout il n'en reste qu'un ou deux.
  */
-function facing(p: N, n: N): (tex: THREE.Texture, scale: number, layer?: number) => { value: N; normal: N } {
+export function facing(p: N, n: N): (tex: THREE.Texture, scale: number, layer?: number, slope?: (shot: N) => N) => { value: N; normal: N } {
   const w: N = n.abs().pow(6).toVar(), part: N = w.div(w.x.add(w.y).add(w.z)).sub(0.03).max(0).toVar();
   const k: N = part.div(part.x.add(part.y).add(part.z)).toVar();
-  return (tex, scale, layer) => {
+  return (tex, scale, layer, slope = (shot) => shot.xy) => {
     const value: N = vec4(0).toVar(), normal: N = vec3(0).toVar();
     // Chaque projection porte un écart de normale dans son plan ; on les additionne en espace monde.
     const axis = (much: N, at: N, turn: (d: N) => N): void => void If(much.greaterThan(0), () => {
       const shot: N = (layer === undefined ? texture(tex, at.mul(scale)) : (texture(tex, at.mul(scale)) as N).depth(layer) as N).toVar();
       value.addAssign(shot.mul(much));
-      normal.addAssign(turn(shot.xy.sub(0.5)).mul(much));
+      normal.addAssign(turn(slope(shot).sub(0.5)).mul(much));
     });
     axis(k.x, p.zy, (d) => vec3(0, d.y, d.x));
     axis(k.y, p.xz, (d) => vec3(d.x, 0, d.y));
@@ -124,18 +125,18 @@ function caustics(p: N, tex: Textures): N {
 }
 
 /** Les mêmes, calculées seulement sous l'eau. */
-const submerged = (p: N, tex: Textures): N => Fn(() => {
+export const submerged = (p: N, tex: Textures): N => Fn(() => {
   const out: N = float(0).toVar();
   If(p.y.lessThan(1).and(p.y.greaterThan(-6)), () => void out.assign(caustics(p, tex)));
   return out;
 })() as N;
 
 /** Noircit et lustre ce que la mer mouille ; renvoie 1 au ras de l'eau, 0 au sec. */
-const wetness = (p: N, tex: Textures, top: number): N =>
+export const wetness = (p: N, tex: Textures, top: number): N =>
   float(1).sub(smoothstep(top * 0.35, top, p.y.sub(texture(tex.noise, p.xz.mul(0.06)).r.sub(0.5).mul(0.7))));
 
 /** Ce qui luit dans le sol d'une île éveillée : veines dans la roche, braise sous la cendre, mousse autour du cercle. */
-const stirred = (p: N, tex: Textures, bare: N, volcanic: N): N => Fn(() => {
+export const stirred = (p: N, tex: Textures, bare: N, volcanic: N): N => Fn(() => {
   const out: N = vec3(0).toVar(), most: N = force.durete.max(force.inflammabilite).max(force.vivant);
   // De jour, ou sur une île endormie, rien n'est calculé.
   If(dark.mul(most).greaterThan(0.005), () => void out.assign(embers(p, tex, bare, volcanic)));
@@ -157,7 +158,7 @@ function embers(p: N, tex: Textures, bare: N, volcanic: N): N {
 }
 
 /** Autour du volcan, tout vire au noir et à la rouille ; null là où il n'y en a pas. */
-function ashen(p: N, tex: Textures): { much: N; tone: N } | null {
+export function ashen(p: N, tex: Textures): { much: N; tone: N } | null {
   if (isle.id !== 'grande') return null;
   const patch: N = (texture(tex.noise, p.xz.mul(0.019).add(p.y.mul(0.012))) as N).r, away: N = p.xz.distance(vec2(VOLCANO.x, VOLCANO.z));
   // Scories rouges par plaques, vers le cratère surtout.
@@ -166,6 +167,7 @@ function ashen(p: N, tex: Textures): { much: N; tone: N } | null {
 }
 
 export function rockMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
+  if (tex.paint) return paintedRock(tex);
   const out = slots('roche');
   return plug(new THREE.MeshStandardNodeMaterial({ metalness: 0 }), out, () => {
     const { albedo: bare, bump, cavity, n, p } = rockLayers(tex), ash = ashen(p, tex);
@@ -218,6 +220,7 @@ export const prairie = (tex: Textures, xz: N, level?: number): N => {
  * Leur poids est nul au bord de chaque branche : aucune couture.
  */
 export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
+  if (tex.paint) return paintedGround(tex);
   const out = slots('sol');
   return plug(new THREE.MeshStandardNodeMaterial({ metalness: 0 }), out, () => {
     const p: N = (positionWorld as N).toVar(), n: N = (normalWorldGeometry as N).toVar(), ash = ashen(p, tex);
@@ -344,6 +347,7 @@ const mud = (p: N, blotch: N): N => smoothstep(MANGROVE.radius + 3, MANGROVE.rad
 
 /** Sable que la mer vient de quitter, pour les bosses qui s'y dressent. */
 export function wetSand(tex: Textures): THREE.MeshStandardNodeMaterial {
+  if (tex.paint) return paintedShoal(tex);
   const p: N = positionWorld, m = new THREE.MeshStandardNodeMaterial({ roughness: 0.42 });
   const shot: N = gain((texture(tex.soil, p.xz.mul(0.4)) as N).depth(SOILS.indexOf('sable')).rgb), blotch: N = (texture(tex.noise, p.xz.mul(0.045)) as N).r;
   const shore: N = mix(vec3(0.24, 0.205, 0.16), vec3(0.4, 0.345, 0.27), blotch);
@@ -353,6 +357,7 @@ export function wetSand(tex: Textures): THREE.MeshStandardNodeMaterial {
 
 /** Bois flotté et bordés d'épave : fibres le long de l'axe v des UV. */
 export function woodMaterial(tex: Textures, tint: THREE.ColorRepresentation, wet = 0): THREE.MeshStandardNodeMaterial {
+  if (tex.paint) return paintedWood(tex, tint);
   const at: N = attribute('uv', 'vec2').yx;
   const grain: N = texture(tex.noise, at.mul(vec2(0.25, 1))).a.mul(0.65).add(texture(tex.noise, at.mul(vec2(0.7, 3.1))).a.mul(0.35));
   // Fentes de séchage, plus rares et plus noires que la fibre.

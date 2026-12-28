@@ -5,11 +5,13 @@ import type { Quality } from '../core/quality';
 import { fbm, rng, smoothstep as ease } from '../core/noise';
 import { DETAIL, leafShade } from '../core/renderer';
 import { KIND, unpackSpot, walker, type Crop } from './crop';
+import { ink, manner } from './drawn';
 import { Sculpt, foliageMaterial } from './foliage';
 import { grassy } from './year';
-import { herbCrop, litterCrop } from './herbs';
+import { HERB, bladeCrop, herbCrop, litterCrop } from './herbs';
 import { filtered, throughLight, toView, windSway } from './materials';
 import { isle } from './isle';
+import { through } from './painted';
 import { hiddenByRelief } from './sight';
 import { WORLD_SIZE, beachMask, heightAt, jungle } from './terrain';
 import type { Textures } from './textures';
@@ -138,7 +140,7 @@ interface Patch { mesh: THREE.Mesh | null; crop: Crop; x: number; z: number; tot
 export interface Bare { x: number; z: number; radius: number }
 
 /** Buissons bas et drus au pied des falaises et sur les replats : verts, ou bruyère aux pointes fanées. */
-function shrubCrop(q: Quality, ground: Ground): Crop {
+function shrubCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   const rand = rng(51), pos: number[] = [], nor: number[] = [], tint: number[] = [], index: number[] = [];
   const STEMS = q.smallShadows ? 17 : 10, LEAVES = q.smallShadows ? 20 : 11;
   const quad = (at: THREE.Vector3, along: THREE.Vector3, across: THREE.Vector3, long: number, wide: number, tone: number) => {
@@ -175,13 +177,14 @@ function shrubCrop(q: Quality, ground: Ground): Crop {
   const kind: N = smoothstep(0.52, 0.6, fract(spot.x.mul(3.7).add(spot.z.mul(1.9)))).toVertexStage();
   const tipped: N = smoothstep(0.72, 1, leaf.x);
   const green: N = mix(vec3(0.04, 0.05, 0.02), vec3(0.13, 0.16, 0.062), leaf.x), heath: N = mix(vec3(0.05, 0.045, 0.022), mix(vec3(0.12, 0.115, 0.055), vec3(0.24, 0.13, 0.16), tipped), leaf.x);
-  const plain: N = mix(green, heath, kind).mul(leaf.y.mul(0.35).add(0.75));
+  const plain: N = tex.paint ? mix(ink('#177a50'), mix(ink('#8ccc48'), ink('#b9d84c'), kind), leaf.x).mul(leaf.y.mul(0.2).add(0.88)) : mix(green, heath, kind).mul(leaf.y.mul(0.35).add(0.75));
   const tone: N = mix(plain, grassy(plain, fract(spot.x.mul(5.1).add(spot.z.mul(2.3))).toVertexStage(), leaf.x), 0.7).toVar();
   material.colorNode = tone;
   const spun = (v: N, turn: N): N => vec3(v.x.mul(cos(turn)).add(v.z.mul(sin(turn))), v.y, v.z.mul(cos(turn)).sub(v.x.mul(sin(turn))));
   const turnOf: N = fract(spot.x.mul(12.9).add(spot.z.mul(78.2))).mul(6.283);
   material.normalNode = toView((spun(attribute('normal', 'vec3'), turnOf).add(vec3(0, 0.35, 0)) as N).toVertexStage().normalize());
-  material.emissiveNode = throughLight(tone, leaf.x).mul(0.6).add(tone.mul(filtered));
+  if (tex.paint) manner(material, 'feuille');
+  material.emissiveNode = tex.paint ? through(tone, leaf.x.mul(0.4)) : throughLight(tone, leaf.x).mul(0.6).add(tone.mul(filtered));
   material.positionNode = Fn(() => {
     const { at, size, turn, thin } = unpackSpot(range);
     const local: N = spun(positionGeometry, turn).mul(vec3(thin.mul(0.25).add(0.75), 1, thin.mul(0.25).add(0.75))).mul(size).toVar();
@@ -299,7 +302,13 @@ export class Zones {
       s.mesh.renderOrder = 1;
       this.group.add(s.mesh);
     }
-    const crops = [shrubCrop(q, ground), pebbleCrop(q, ground, pebble.geometry, pebble.material), undergrowth(q, ground, tex, 'fougere'), undergrowth(q, ground, tex, 'feuille'), undergrowth(q, ground, tex, 'pousse'), herbCrop(q, ground, tex), litterCrop(q, ground, tex)];
+    const herbs = herbCrop(q, ground, tex);
+    if (tex.paint) {
+      // Le gazon est fait de vrais brins (`bladeCrop`) : ces images ne portent plus que le reste.
+      const { sow } = herbs;
+      herbs.sow = (x, z, r) => { const code = sow(x, z, r), kind = Math.floor(code / KIND); return kind === HERB.gazon || kind === HERB.folle || kind === HERB.jonc ? 0 : code; };
+    }
+    const crops = [shrubCrop(q, ground, tex), pebbleCrop(q, ground, pebble.geometry, pebble.material), undergrowth(q, ground, tex, 'fougere'), undergrowth(q, ground, tex, 'feuille'), undergrowth(q, ground, tex, 'pousse'), herbs, litterCrop(q, ground, tex), ...(tex.paint ? [bladeCrop(q, ground, tex)] : [])];
     for (let j = 0; j < CELLS; j++) {
       for (let i = 0; i < CELLS; i++) {
         const x = (i - CELLS / 2 + 0.5) * CELL, z = (j - CELLS / 2 + 0.5) * CELL;

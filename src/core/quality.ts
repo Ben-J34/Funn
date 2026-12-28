@@ -1,8 +1,12 @@
-/** Deux niveaux de qualité. Tout réglage qui dépend de la machine vit ici, nulle part ailleurs. */
-export type QualityName = 'pc' | 'mobile';
+/** Deux niveaux de qualité, et un style dessiné posé sur l'un ou l'autre. Tout réglage qui dépend de la machine vit ici, nulle part ailleurs. */
+export type QualityName = 'pc' | 'mobile' | 'dessin';
+/** Dans l'ordre où le bouton les fait tourner. */
+export const QUALITY_NAMES: Record<QualityName, string> = { pc: 'PC', mobile: 'mobile', dessin: 'dessin' };
 
 export interface Quality {
   name: QualityName;
+  /** Style dessiné : couleurs franches, ombres teintées, matières peintes (`src/world/drawn.ts`). */
+  drawn: boolean;
   /** Densité de pixels maximale. */
   maxPixelRatio: number;
   /** Un écran ordinaire est dessiné plus fin qu'il n'est (rien n'adoucit mieux les herbes) : à ce point si l'image est fluide, et à celui-ci au départ (`Pace`). */
@@ -68,9 +72,10 @@ export interface Quality {
   skyStep: number;
 }
 
-const QUALITIES: Record<QualityName, Quality> = {
+const QUALITIES: Record<'pc' | 'mobile', Quality> = {
   pc: {
     name: 'pc',
+    drawn: false,
     maxPixelRatio: 1.75,
     minPixelRatio: 1.5,
     startPixelRatio: 1.25,
@@ -112,6 +117,7 @@ const QUALITIES: Record<QualityName, Quality> = {
   },
   mobile: {
     name: 'mobile',
+    drawn: false,
     maxPixelRatio: 2,
     minPixelRatio: 1,
     startPixelRatio: 1.5,
@@ -153,20 +159,24 @@ const QUALITIES: Record<QualityName, Quality> = {
   },
 };
 
+/** Le style Dessin garde les réglages de la machine ; les brins d'herbe sont de vrais brins, plus proches et plus serrés. */
+const drawing = (base: Quality): Quality => ({ ...base, name: 'dessin', drawn: true, herbs: base.smallShadows ? 11 : 8, herbRange: base.smallShadows ? 42 : 30, mistSteps: 1, litter: base.litter * 0.4 });
+const qualityOf = (name: QualityName): Quality => (name === 'dessin' ? drawing(QUALITIES[isTouch ? 'mobile' : 'pc']) : QUALITIES[name]);
+
 const STORAGE_KEY = 'funn.quality';
 
 export const isTouch = matchMedia('(pointer: coarse)').matches;
 
 function isQualityName(v: string | null): v is QualityName {
-  return v === 'pc' || v === 'mobile';
+  return v !== null && Object.hasOwn(QUALITY_NAMES, v);
 }
 
-/** Priorité : ?q=pc|mobile, puis le choix enregistré, puis la détection. */
+/** Priorité : ?q=pc|mobile|dessin, puis le choix enregistré, puis la détection. */
 export function pickQuality(): Quality {
   const fromUrl = new URLSearchParams(location.search).get('q');
-  if (isQualityName(fromUrl)) return QUALITIES[fromUrl];
+  if (isQualityName(fromUrl)) return qualityOf(fromUrl);
   const saved = readSaved();
-  if (saved) return QUALITIES[saved];
+  if (saved) return qualityOf(saved);
   return QUALITIES[isTouch ? 'mobile' : 'pc'];
 }
 

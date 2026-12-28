@@ -17,7 +17,18 @@ export const SOILS = ['sable', 'herbe', 'humus', 'litiere', 'cailloutis'] as con
 /** Ceux dont le relief est lu ; le mobile n'a que le premier. */
 export const REEFS = ['sable', 'humus', 'litiere', 'cailloutis'] as const;
 
+/** Images du style Dessin (`tools/peint.py`). */
+export interface Paint {
+  /** V : clarté du coup de pinceau ; R, B : pente du relief. */
+  stone: THREE.Texture;
+  bark: THREE.Texture;
+  /** Six nuages : R clarté, V liseré, B hauteur, A découpe. */
+  clouds: THREE.Texture;
+}
+
 export interface Textures {
+  /** Présent dans le style Dessin seulement : chaque matière prend alors sa version peinte (`painted.ts`). */
+  paint: Paint | null;
   photo: Record<(typeof PHOTOS)[number], Photo>;
   /** Couleur des sols, une couche par nom de `SOILS`, et leur relief, une par nom de `REEFS`. */
   soil: THREE.DataArrayTexture;
@@ -65,9 +76,9 @@ function tiling(size: number): THREE.DataTexture {
   return t;
 }
 
-const FILES = import.meta.glob(['../assets/*.webp', '../assets/gens/*.webp'], { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+const FILES = import.meta.glob(['../assets/*.webp', '../assets/gens/*.webp', '../assets/peint/*.webp'], { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
-/** Image du dossier `assets`, à la taille du niveau de qualité. Son absence n'empêche pas de jouer. */
+/** Image du dossier `assets`, à la taille du niveau de qualité (0 : elle n'en a qu'une). Son absence n'empêche pas de jouer. */
 export function picture(name: string, size: number, waiting: Promise<void>[]): THREE.Texture {
   const t = new THREE.Texture();
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -76,13 +87,15 @@ export function picture(name: string, size: number, waiting: Promise<void>[]): T
   t.flipY = false;
   const load = async () => {
     try {
-      const blob = await (await fetch(FILES[`../assets/${name}.${size}.webp`])).blob();
+      const url = FILES[`../assets/${name}${size ? `.${size}` : ''}.webp`];
+      if (!url) throw new Error(name);
+      const blob = await (await fetch(url)).blob();
       t.image = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     } catch {
       const c = document.createElement('canvas'), g = c.getContext('2d')!;
       c.width = c.height = 4;
       // Sans la photo, un gris neutre ; et des pins nus plutôt que des cartes pleines.
-      g.fillStyle = name === 'pin' || name === 'feuillage' || name === 'herbes' ? 'transparent' : name === 'feuillage.d' || name === 'herbes.d' ? '#8080ff' : name.endsWith('meches') ? '#80c0ff' : '#808080';
+      g.fillStyle = /(^|\/)(pin|feuillage|herbes|nuages)$/.test(name) ? 'transparent' : name === 'feuillage.d' || name === 'herbes.d' ? '#8080ff' : name.endsWith('meches') ? '#80c0ff' : '#808080';
       g.fillRect(0, 0, 4, 4);
       t.image = c;
     }
@@ -102,7 +115,9 @@ function layers(names: readonly string[], size: number, waiting: Promise<void>[]
   t.anisotropy = 8;
   waiting.push(Promise.all(names.map(async (name, i) => {
     try {
-      const im = await createImageBitmap(await (await fetch(FILES[`../assets/${name}.${size}.webp`])).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      const url = FILES[`../assets/${name}.${size}.webp`];
+      if (!url) return;
+      const im = await createImageBitmap(await (await fetch(url)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
       const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true })!;
       c.width = c.height = size;
       g.drawImage(im, 0, 0);
@@ -116,12 +131,18 @@ function layers(names: readonly string[], size: number, waiting: Promise<void>[]
 }
 
 /** Lance le calcul des textures et du relevé du sol dans des fils séparés. */
-export function forgeTextures(detail: number, segments: number, photoSize: number, rich: boolean): Forge {
-  const loads: Promise<void>[] = [];
-  const photo = Object.fromEntries(PHOTOS.map((n) => [n, { c: picture(`${n}.c`, photoSize, loads), d: picture(`${n}.d`, photoSize, loads) }])) as Textures['photo'];
-  const soil = layers(SOILS.map((n) => `${n}.c`), photoSize, loads), reef = layers((rich ? REEFS : REEFS.slice(0, 2)).map((n) => `${n}.d`), photoSize, loads), bark = layers(BARKS.map((n) => `${n}.c`), photoSize, loads), rind = rich ? layers(BARKS.map((n) => `${n}.d`), photoSize, loads) : bark, pine = picture('pin', photoSize, loads), leaves = picture('feuillage', photoSize, loads), herbs = picture('herbes', photoSize, loads), leafRelief = picture('feuillage.d', photoSize, loads), herbRelief = picture('herbes.d', photoSize, loads);
-  for (const t of [pine, leaves, herbs]) t.colorSpace = THREE.SRGBColorSpace;
-  for (const t of [pine, leaves, herbs, leafRelief, herbRelief]) {
+export function forgeTextures(detail: number, segments: number, photoSize: number, rich: boolean, drawn = false): Forge {
+  const loads: Promise<void>[] = [], art = (name: string) => picture(`peint/${name}`, 0, loads);
+  const paint: Paint | null = drawn ? { stone: art('pierre'), bark: art('bois'), clouds: art('nuages') } : null;
+  // En dessin, les photos laissent la place à des coups de pinceau ou à un gris neutre : rien n'est téléchargé pour rien.
+  const blank = drawn ? picture('vide', 0, loads) : null, straw = drawn ? art('paille') : null, side = drawn ? 4 : photoSize;
+  const shot = (name: string): THREE.Texture => (blank ? (name === 'chaume.c' ? straw! : name === 'ecorce.c' ? paint!.bark : blank) : picture(name, photoSize, loads)), plant = (name: string) => (drawn ? art(name) : picture(name, photoSize, loads));
+  const photo = Object.fromEntries(PHOTOS.map((n) => [n, { c: shot(`${n}.c`), d: shot(`${n}.d`) }])) as Textures['photo'];
+  const stack = (names: readonly string[]) => layers(names, side, loads);
+  const soil = stack(SOILS.map((n) => `${n}.c`)), reef = stack((rich ? REEFS : REEFS.slice(0, 2)).map((n) => `${n}.d`)), bark = stack(BARKS.map((n) => `${n}.c`)), rind = rich ? stack(BARKS.map((n) => `${n}.d`)) : bark;
+  const pine = plant('pin'), leaves = plant('feuillage'), herbs = plant('herbes'), leafRelief = blank ?? picture('feuillage.d', photoSize, loads), herbRelief = blank ?? picture('herbes.d', photoSize, loads);
+  for (const t of drawn ? [herbs] : [pine, leaves, herbs]) t.colorSpace = THREE.SRGBColorSpace;
+  for (const t of [pine, leaves, herbs, ...(paint ? [paint.clouds] : [leafRelief, herbRelief])]) {
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   }
   const jobs = forge([
@@ -130,7 +151,7 @@ export function forgeTextures(detail: number, segments: number, photoSize: numbe
   // Demi-flottants : filtrables partout, y compris en WebGL2 sur mobile.
   const height = new THREE.DataTexture(new Uint16Array(DEPTH * DEPTH * 4), DEPTH, DEPTH, THREE.RGBAFormat, THREE.HalfFloatType);
   height.magFilter = height.minFilter = THREE.LinearFilter;
-  const tex: Textures = { noise: tiling(NOISE), sand: tiling(detail), height, photo, soil, reef, bark, rind, pine, leaves, leafRelief, herbs, herbRelief, rich };
+  const tex: Textures = { paint, noise: tiling(NOISE), sand: tiling(detail), height, photo, soil, reef, bark, rind, pine, leaves, leafRelief, herbs, herbRelief, rich };
 
   const pour = async (t: THREE.DataTexture, data: Promise<Uint8Array | Float32Array>) => {
     (t.image.data as Uint8Array).set(await data);

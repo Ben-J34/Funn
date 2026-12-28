@@ -1,4 +1,4 @@
-import { switchQuality, type Quality } from '../core/quality';
+import { QUALITY_NAMES, switchQuality, type QualityName, type Quality } from '../core/quality';
 import type { Backend } from '../core/renderer';
 import type { Sound } from '../audio/sound';
 
@@ -11,8 +11,9 @@ export class Hud {
   constructor(q: Quality, backend: Backend, sound: Sound, private readonly onMeasure: (fps: number) => void) {
     document.getElementById('backend')!.textContent = backend;
     const btn = document.getElementById('quality') as HTMLButtonElement;
-    btn.textContent = `Qualité ${q.name === 'pc' ? 'PC' : 'mobile'}`;
-    btn.addEventListener('click', () => switchQuality(q.name === 'pc' ? 'mobile' : 'pc'));
+    const names = Object.keys(QUALITY_NAMES) as QualityName[];
+    btn.textContent = `Qualité ${QUALITY_NAMES[q.name]}`;
+    btn.addEventListener('click', () => switchQuality(names[(names.indexOf(q.name) + 1) % names.length]));
 
     const mute = document.getElementById('sound') as HTMLButtonElement;
     const show = () => {

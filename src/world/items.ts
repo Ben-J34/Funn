@@ -7,6 +7,7 @@ import { isVariety, origin } from '../craft/breed';
 import { BASES, type BaseId, type Matter, type Property } from '../craft/matter';
 import { rng } from '../core/noise';
 import { DETAIL } from '../core/renderer';
+import { manner } from './drawn';
 import { drape, gain, rockMaterial, sway, woodMaterial } from './materials';
 import { rockGeometry } from './rocks';
 import { fishMaterial, fishShapes } from './fishes';
@@ -245,15 +246,15 @@ function buildLooks(tex: Textures, models: Models): Record<BaseId, Look> {
     poisson: { geo: shoal.sar, mat: robe },
     lanterne: { geo: fish(0.11, 0.055), mat: abyss },
     fer: { geo: nails, mat: iron },
-    silex: scan('silex', 1.6, (m) => scanMaterial(m, [0.62, 0.6, 0.6], 0.35, 0.3)) ?? { geo: uvs(flint), mat: flintMat },
-    fougere: { geo: mergeGeometries(fronds), mat: drawn(tex.photo.chaume, 0.9, [0.15, 0.1, 0.045], [0.31, 0.225, 0.11], 0.95, 1.6) },
+    silex: scan('silex', 1.6, (m) => scanMaterial(m, [0.62, 0.6, 0.6], 0.35, 0.3, 1, 0, !!tex.paint)) ?? { geo: uvs(flint), mat: flintMat },
+    fougere: { geo: mergeGeometries(fronds), mat: tex.paint ? manner(drawn(tex.photo.chaume, 0.9, [0.5, 0.32, 0.12], [0.84, 0.6, 0.25], 0.95, 0), 'peint') : drawn(tex.photo.chaume, 0.9, [0.15, 0.1, 0.045], [0.31, 0.225, 0.11], 0.95, 1.6) },
     resine: { geo: rounds([[0, 0.03, 0, 0.045], [0.05, 0.02, 0.02, 0.03], [-0.045, 0.018, -0.02, 0.026], [0.01, 0.055, 0.01, 0.028]], 0.8), mat: amber },
-    argile: { geo: uvs(lumpy(21, 0.15, 0.07, 0.12), 4), mat: drawn(tex.photo.torchis, 1.1, [0.3, 0.195, 0.12], [0.46, 0.32, 0.2], 0.92, 1.5) },
+    argile: { geo: uvs(lumpy(21, 0.15, 0.07, 0.12), 4), mat: tex.paint ? manner(drawn(tex.photo.torchis, 1.1, [0.58, 0.39, 0.24], [0.76, 0.55, 0.36], 0.92, 0), 'peint') : drawn(tex.photo.torchis, 1.1, [0.3, 0.195, 0.12], [0.46, 0.32, 0.2], 0.92, 1.5) },
     baies: { geo: mergeGeometries([rounds(berries), tube([[0, 0, 0], [0.02, 0.06, 0.02], [0.08, 0.12, 0.05]], 0.004, 8, 5), tube([[0, 0, 0], [-0.03, 0.07, -0.02], [-0.09, 0.11, -0.05]], 0.004, 8, 5)]), mat: plain([0.16, 0.012, 0.03], [0.3, 0.03, 0.05], 0.25) },
     chair: { geo: uvs(lumpy(33, 0.11, 0.045, 0.07), 7), mat: plain([0.24, 0.06, 0.05], [0.4, 0.17, 0.14], 0.38) },
     peau: { geo: hide, mat: plain([0.17, 0.12, 0.08], [0.33, 0.25, 0.18], 0.95, 4) },
     os: { geo: boneGeo, mat: plain([0.5, 0.45, 0.35], [0.66, 0.61, 0.5], 0.6) },
-    pierre: scan('pierre', 0.95, (m) => scanMaterial(m, [0.66, 0.68, 0.7], 0.25, 0.9)) ?? { geo: rockGeometry(9, 4).scale(0.14, 0.1, 0.12).translate(0, 0.06, 0), mat: rockMaterial(tex) },
+    pierre: scan('pierre', 0.95, (m) => scanMaterial(m, [0.66, 0.68, 0.7], 0.25, 0.9, 1, 0, !!tex.paint)) ?? { geo: rockGeometry(9, 4).scale(0.14, 0.1, 0.12).translate(0, 0.06, 0), mat: rockMaterial(tex) },
     bois: { geo: wood, mat: woodMaterial(tex, 0x8a7560) },
     liane: { geo: tube(loops, 0.014, 130, 5), mat: vine },
     algue: { geo: mergeGeometries(ribbons), mat: weed },

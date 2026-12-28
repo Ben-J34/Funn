@@ -3,8 +3,11 @@ import { Fn, attribute, cos, float, floor, fract, mix, mod, positionGeometry, sa
 import type { Quality } from '../core/quality';
 import { leafShade } from '../core/renderer';
 import { fbm, rng } from '../core/noise';
+import { manner } from './drawn';
+import { gustAt } from './gusts';
 import { KIND, unpackSpot, walker, type Crop } from './crop';
 import { carved, filtered, prairie, throughLight, toView, windSway } from './materials';
+import { bladeTone, grassTone, through } from './painted';
 import { WORLD_SIZE, beachMask, jungle, meadow } from './terrain';
 import type { Textures } from './textures';
 import type { N } from './tsl';
@@ -65,16 +68,17 @@ export function herbCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   const flower: N = kind.greaterThan(3.5).and(kind.lessThan(5.5));
   const photo: N = saturation(shot.rgb, faded).mul(mix(vec3(0.6, 0.72, 0.4), vec3(0.92, 0.85, 0.62), smoothstep(0.35, 0.65, patch).mul(0.6).add(own.mul(0.4))));
   // Un reste de la couleur photographiée : les épis restent blonds, les brins secs aussi.
-  const plain: N = select(turf, mix(photo.mul(0.62), field.mul(detail).mul(1.2), select(kind.greaterThan(1.5).and(kind.lessThan(2.5)), float(0.35), float(0.9))), photo).mul(deep).toVar();
+  const plain: N = tex.paint ? shot.rgb : select(turf, mix(photo.mul(0.62), field.mul(detail).mul(1.2), select(kind.greaterThan(1.5).and(kind.lessThan(2.5)), float(0.35), float(0.9))), photo).mul(deep);
   // La lumière du sol, à peine tournée par carte : les deux faces sont éclairées pareil, et aucune touffe ne s'arrondit en boule.
   // Chaque brin de la photo a ses deux versants, et ceux du fond restent dans l'ombre de ceux de devant.
   const { normal: blade, open } = carved((spun(vec3((positionGeometry as N).x.mul(0.35), 1, (positionGeometry as N).z.mul(0.35)), turn) as N).toVertexStage().normalize().toVar(), relief, at, mix(float(0.95), float(0.4), away));
   // Une fleur garde sa couleur ; c'est sa taille qui suit la saison.
-  const tone: N = select(flower, plain, grassy(plain, own, at.y)).mul(mix(smoothstep(0.5, 1, open).mul(0.72).add(0.42), float(1), away.mul(0.6))).toVar();
+  const tone: N = select(flower, plain, grassy(plain, own, at.y)).mul(tex.paint ? 1 : mix(smoothstep(0.5, 1, open).mul(0.72).add(0.42), float(1), away.mul(0.6))).toVar();
   material.colorNode = vec4(tone, shot.a);
   material.normalNode = toView(blade);
   // Entre les tiges, la lumière rebondit : l'ombre d'une prairie reste verte.
-  material.emissiveNode = throughLight(tone, at.y.mul(0.9)).add(tone.mul(filtered).mul(0.8));
+  material.emissiveNode = tex.paint ? through(tone, at.y.mul(0.5)) : throughLight(tone, at.y.mul(0.9)).add(tone.mul(filtered).mul(0.8));
+  if (tex.paint) manner(material, 'feuille');
   material.positionNode = Fn(() => {
     // Les hautes tiges sont élancées, le gazon s'étale.
     const slim: N = select(kind.lessThan(0.5), float(1.25), select(kind.lessThan(3.5), float(0.85), float(1))), g: N = positionGeometry;
@@ -111,6 +115,62 @@ export function herbCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   };
 }
 
+/**
+ * Style Dessin : de vrais brins, larges et effilés, au lieu de cartes. Une touffe en porte quelques-uns, écartés, pour couvrir le sol d'un tapis
+ * régulier ; les fleurs, les épis et les larges feuilles restent des images (`herbCrop`).
+ */
+export function bladeCrop(q: Quality, ground: Ground, tex: Textures): Crop {
+  const many = q.smallShadows ? 9 : 7, pos: number[] = [], root: number[] = [], index: number[] = [];
+  for (let k = 0; k < many; k++) {
+    const a = k * 2.39996, far = 0.32 * Math.sqrt(k / many), b = k * 7;
+    for (const [s, y] of [[-1, 0], [1, 0], [-1, 0.36], [1, 0.36], [-0.8, 0.72], [0.8, 0.72], [0, 1]]) {
+      pos.push(s, y, 0);
+      root.push(Math.cos(a) * far, Math.sin(a) * far, a * 1.7, 1 - 0.42 * ((k * 0.618) % 1));
+    }
+    index.push(b, b + 1, b + 2, b + 1, b + 3, b + 2, b + 2, b + 3, b + 4, b + 3, b + 5, b + 4, b + 4, b + 5, b + 6);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setAttribute('root', new THREE.Float32BufferAttribute(root, 4));
+  geometry.setIndex(index);
+
+  const range = q.herbRange, material = manner(new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide }), 'feuille');
+  material.contextNode = leafShade(q);
+  const { at: foot, size, turn, thin, away } = unpackSpot(range), blade: N = attribute('root', 'vec4'), y: N = (positionGeometry as N).y;
+  const own: N = fract(foot.x.mul(5.31).add(foot.z.mul(3.17)).add(blade.z)).toVertexStage(), gust: N = smoothstep(0.35, 0.9, gustAt(foot)), metres: N = away.mul(range);
+  const tone: N = (bladeTone(grassTone(tex, foot.xz), y, own, metres, gust.mul(0.7)) as N).toVertexStage();
+  // Un versant plus clair que l'autre, de près.
+  material.colorNode = tone.mul((positionGeometry as N).x.mul(smoothstep(14, 3, metres.toVertexStage())).mul(0.16).add(1));
+  material.normalNode = toView(vec3(0, 1, 0));
+  material.emissiveNode = through(tone, y.mul(0.5));
+  const heightOf = (at: N): N => (texture(tex.height, at.div(WORLD_SIZE).add(0.5)) as N).level(0).r;
+  material.positionNode = Fn(() => {
+    const heading: N = turn.add(blade.z).toVar(), dir: N = vec2(cos(heading), sin(heading)).toVar(), out: N = spun(vec3(blade.x, 0, blade.y), turn).toVar();
+    const base: N = foot.add(out).add(vec3(0, heightOf(foot.xz.add(out.xz)).sub(heightOf(foot.xz)), 0)).toVar();
+    const tall: N = size.mul(blade.w).mul(1.18).mul(pluies.mul(0.12).sub(brumes.mul(0.18)).add(1)).toVar(), lever: N = y.mul(y).toVar();
+    const wide: N = (positionGeometry as N).x.mul(own.mul(0.0095).add(0.0115)).mul(metres.mul(0.05).add(1)).mul(thin.mul(0.25).add(0.75)).mul(smoothstep(0.02, 0.16, tall));
+    const lean: N = own.mul(7.3).fract().mul(0.55).add(0.22).mul(tall).mul(lever);
+    const local: N = vec3(dir.x.mul(wide).sub(dir.y.mul(lean)), tall.mul(y).mul(lever.mul(-0.12).add(1)), dir.y.mul(wide).add(dir.x.mul(lean))).toVar();
+    local.addAssign(windSway(lever, 0.2, turn, foot).mul(tall));
+    const off: N = base.add(local).sub(walker), d: N = off.xz.length().max(0.05).toVar();
+    const press: N = smoothstep(0.75, 0.12, d).mul(smoothstep(1.2, 0.4, foot.y.sub(walker.y).abs())).mul(lever).toVar();
+    local.addAssign(vec3(off.x.div(d).mul(press).mul(0.32), press.mul(local.y).mul(-0.7), off.z.div(d).mul(press).mul(0.32)));
+    return base.add(local);
+  })() as N;
+
+  const { sow } = herbCrop(q, ground, tex);
+  return {
+    geometry, material, tries: Math.round(q.herbs * 100), range, shadow: false, sink: 0.04,
+    sow(x, z, r) {
+      const code = sow(x, z, r), kind = Math.floor(code / KIND);
+      if (code && (kind === HERB.gazon || kind === HERB.folle || kind === HERB.jonc)) return code;
+      if (code || ground.slope(x, z) > 0.5 || jungle(x, z, ground.at(x, z)) < 0.3) return 0;
+      // Sous les arbres, un tapis ras et clair, en nappes : ailleurs, la terre se voit.
+      return r() < (fbm(x * 0.14, z * 0.14, 97, 2) > -0.05 ? 0.5 : 0.16) ? HERB.gazon * KIND + 0.26 + r() * 0.2 : 0;
+    },
+  };
+}
+
 /** Feuilles tombées et brindilles, posées sur le sol qu'elles épousent. */
 export function litterCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   const rand = rng(404), pos: number[] = [], nor: number[] = [], heart: number[] = [], cell: number[] = [], index: number[] = [], many = q.smallShadows ? 14 : 10;
@@ -139,10 +199,11 @@ export function litterCrop(q: Quality, ground: Ground, tex: Textures): Crop {
   const { at: foot, size, turn } = unpackSpot(range), shot: N = texture(tex.herbs, cellOf(float(HERB.debris), attribute('uv', 'vec2'))) as N;
   const own: N = fract(foot.x.mul(7.7).add(foot.z.mul(2.9)).add((attribute('heart', 'vec2') as N).x.mul(31))).toVertexStage();
   const brown: N = saturation(shot.rgb, float(0.42)).mul(mix(vec3(0.42, 0.35, 0.25), vec3(0.8, 0.7, 0.47), own));
-  const fallen: N = mix(brown, brown.mul(mix(vec3(1.55, 0.88, 0.45), vec3(1.7, 1.25, 0.6), own)), rousse.mul(0.8)).toVar();
+  const leaf: N = tex.paint ? shot.rgb.mul(own.mul(0.35).add(0.75)) : brown, fallen: N = mix(leaf, brown.mul(mix(vec3(1.55, 0.88, 0.45), vec3(1.7, 1.25, 0.6), own)), rousse.mul(tex.paint ? 0 : 0.8)).toVar();
   material.colorNode = vec4(fallen, shot.a);
   // Comme le sol qu'elles couvrent : à l'ombre des arbres, elles restent brunes au lieu de faire des trous noirs.
-  material.emissiveNode = fallen.mul(filtered).mul(0.9);
+  if (tex.paint) manner(material, 'peint');
+  else material.emissiveNode = fallen.mul(filtered).mul(0.9);
   material.normalNode = toView((spun(attribute('normal', 'vec3'), turn) as N).toVertexStage().normalize());
   // Une part des tas n'est là qu'à la saison rousse, et se défait sous les brumes.
   const late: N = fract(foot.x.mul(3.3).add(foot.z.mul(8.1))), shed: N = select(late.lessThan(0.6), float(1), smoothstep(late.sub(0.6), late.sub(0.4), rousse.max(brumes.mul(0.7))));
