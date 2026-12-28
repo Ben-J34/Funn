@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, attribute, cameraPosition, cameraViewMatrix, dFdx, dFdy, float, max, mix, modelWorldMatrix, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4, normalGeometry, select,
+  Fn, If, attribute, cameraPosition, cameraViewMatrix, dFdx, dFdy, float, max, mix, modelWorldMatrix, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, property, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4, normalGeometry, select,
 } from 'three/tsl';
 import { force, hue } from './awake';
 import { blown, gustAt, windForce } from './gusts';
@@ -13,18 +13,39 @@ import { ebb } from './tide';
 import type { N } from './tsl';
 import { grassy, rime, rousse } from './year';
 
-/** Projection sur trois axes : ni UV ni étirement sur les parois. À créer une fois par matériau, puis à appeler par texture. */
+/**
+ * Projection sur trois axes : ni UV ni étirement sur les parois. À créer une fois par matériau, puis à appeler par texture.
+ * À n'appeler que dans une `Fn` : un axe qui ne compte presque pas n'est pas lu du tout, et presque partout il n'en reste qu'un ou deux.
+ */
 function facing(p: N, n: N): (tex: THREE.Texture, scale: number, layer?: number) => { value: N; normal: N } {
-  const w: N = n.abs().pow(6).toVar();
-  const k: N = w.div(w.x.add(w.y).add(w.z)).toVar();
+  const w: N = n.abs().pow(6).toVar(), part: N = w.div(w.x.add(w.y).add(w.z)).sub(0.03).max(0).toVar();
+  const k: N = part.div(part.x.add(part.y).add(part.z)).toVar();
   return (tex, scale, layer) => {
-    const read = (at: N): N => (layer === undefined ? texture(tex, at) : (texture(tex, at) as N).depth(layer));
-    const x: N = read(p.zy.mul(scale)), y: N = read(p.xz.mul(scale)), z: N = read(p.xy.mul(scale));
+    const value: N = vec4(0).toVar(), normal: N = vec3(0).toVar();
     // Chaque projection porte un écart de normale dans son plan ; on les additionne en espace monde.
-    const dx: N = x.xy.sub(0.5), dy: N = y.xy.sub(0.5), dz: N = z.xy.sub(0.5);
-    const bump: N = vec3(0, dx.y, dx.x).mul(k.x).add(vec3(dy.x, 0, dy.y).mul(k.y)).add(vec3(dz.x, dz.y, 0).mul(k.z));
-    return { value: x.mul(k.x).add(y.mul(k.y)).add(z.mul(k.z)), normal: bump };
+    const axis = (much: N, at: N, turn: (d: N) => N): void => void If(much.greaterThan(0), () => {
+      const shot: N = (layer === undefined ? texture(tex, at.mul(scale)) : (texture(tex, at.mul(scale)) as N).depth(layer) as N).toVar();
+      value.addAssign(shot.mul(much));
+      normal.addAssign(turn(shot.xy.sub(0.5)).mul(much));
+    });
+    axis(k.x, p.zy, (d) => vec3(0, d.y, d.x));
+    axis(k.y, p.xz, (d) => vec3(d.x, 0, d.y));
+    axis(k.z, p.xy, (d) => vec3(d.x, d.y, 0));
+    return { value, normal };
   };
+}
+
+/** Résultats d'une matière calculée d'un seul tenant (dans `colorNode`), relus ensuite par les autres entrées. */
+const slots = (name: string) => ({
+  normal: property('vec3', `${name}Normal`) as N, glow: property('vec3', `${name}Glow`) as N, open: property('float', `${name}Open`) as N, rough: property('float', `${name}Rough`) as N,
+});
+function plug(m: THREE.MeshStandardNodeMaterial, out: ReturnType<typeof slots>, tone: () => N): THREE.MeshStandardNodeMaterial {
+  m.colorNode = Fn(tone)() as N;
+  m.normalNode = toView(out.normal);
+  m.emissiveNode = out.glow;
+  m.aoNode = out.open;
+  m.roughnessNode = out.rough;
+  return m;
 }
 
 /** Coordonnées en mètres qui épousent un pan d'ouvrage : `v` suit la pente, `u` la croise. À plat, le plan du sol. */
@@ -45,11 +66,16 @@ export const toView = (worldNormal: N): N => (cameraViewMatrix as N).mul(vec4(wo
  * `cliff` : la roche du sol, vue en plus grand que celle des blocs.
  */
 function rockLayers(tex: Textures, cliff = false) {
-  const p: N = positionWorld, n: N = normalWorldGeometry, shoot = facing(p, n);
+  const p: N = (positionWorld as N).toVar(), n: N = (normalWorldGeometry as N).toVar(), shoot = facing(p, n);
   const { falaise, roche } = tex.photo, wide = cliff ? 0.15 : 0.23;
-  const wall = shoot(falaise.d, wide), tone: N = shoot(falaise.c, wide).value.rgb.toVar();
+  const wall = shoot(falaise.d, wide), tone: N = shoot(falaise.c, wide).value.rgb;
   // À un pas de la pierre, son grain : sans lui, la photo s'étale et la paroi paraît floue.
-  const close: N = smoothstep(11, 2, p.distance(cameraPosition)).toVar(), pores = shoot(roche.d, cliff ? 2.3 : 2.6);
+  const close: N = smoothstep(11, 2, p.distance(cameraPosition)).toVar(), grain: N = float(0).toVar(), dents: N = vec3(0).toVar();
+  If(close.greaterThan(0), () => {
+    const pores = shoot(roche.d, cliff ? 2.3 : 2.6);
+    grain.assign(pores.value.b.sub(0.5).mul(close));
+    dents.assign(pores.normal.mul(close));
+  });
   const far = tex.rich ? shoot(falaise.d, cliff ? 0.037 : 0.07) : null;
   const shot: N = shoot(roche.c, cliff ? 0.47 : 0.62).value.rgb.toVar(), fine = shoot(roche.d, cliff ? 0.47 : 0.62), grit: N = fine.value.b;
   const relief: N = wall.value.b.mul(far ? 0.5 : 0.66).add(grit.mul(far ? 0.24 : 0.34)).add(far ? far.value.b.mul(0.26) : 0).toVar();
@@ -57,11 +83,11 @@ function rockLayers(tex: Textures, cliff = false) {
   // Lits de couleur dans la falaise, ondulés comme les strates du relief.
   const bed: N = texture(tex.noise, vec2(p.x.add(p.z).mul(0.006), p.y.mul(0.11).add(stain.mul(0.25)))).r;
   const albedo: N = mix(vec3(0.15, 0.147, 0.142), vec3(0.245, 0.225, 0.195), smoothstep(0.35, 0.65, bed))
-    .mul(stain.mul(0.6).add(0.7)).mul(gain(tone)).mul(gain(shot).mul(0.7).add(0.3)).mul(pores.value.b.sub(0.5).mul(close).mul(1.5).add(1).clamp(0.45, 1.6));
+    .mul(stain.mul(0.6).add(0.7)).mul(gain(tone)).mul(gain(shot).mul(0.7).add(0.3)).mul(grain.mul(1.5).add(1).clamp(0.45, 1.6)).toVar();
   // Le fond des fissures ne voit presque plus le ciel.
   const cavity: N = smoothstep(0.2, 0.56, relief).mul(0.78).add(0.22).toVar();
-  const bump: N = wall.normal.mul(2.7).add(fine.normal.mul(2.3)).add(far ? far.normal.mul(1.1) : 0).add(pores.normal.mul(close).mul(1.8));
-  return { albedo, relief, cavity, bump, n, p, shoot };
+  const bump: N = wall.normal.mul(2.7).add(fine.normal.mul(2.3)).add(far ? far.normal.mul(1.1) : 0).add(dents.mul(1.8)).toVar();
+  return { albedo, relief, cavity, bump, n, p };
 }
 
 /** Sol trempé par la pluie, 0 à 1. */
@@ -81,6 +107,13 @@ function caustics(p: N, tex: Textures): N {
   const net: N = lace(p.xz.mul(0.16).add(vec2(drift, drift.mul(0.6)))).sub(lace(p.zx.mul(0.13).sub(vec2(drift.mul(0.7), drift)))).abs();
   return smoothstep(0.17, 0, net).pow(2.4).mul(smoothstep(-0.02, -0.3, y)).mul(smoothstep(-4.5, -0.6, y)).mul(daylight);
 }
+
+/** Les mêmes, calculées seulement sous l'eau. */
+const submerged = (p: N, tex: Textures): N => Fn(() => {
+  const out: N = float(0).toVar();
+  If(p.y.lessThan(1).and(p.y.greaterThan(-6)), () => void out.assign(caustics(p, tex)));
+  return out;
+})() as N;
 
 /** Noircit et lustre ce que la mer mouille ; renvoie 1 au ras de l'eau, 0 au sec. */
 const wetness = (p: N, tex: Textures, top: number): N =>
@@ -118,19 +151,20 @@ function ashen(p: N, tex: Textures): { much: N; tone: N } | null {
 }
 
 export function rockMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
-  const { albedo: bare, bump, cavity, n, p } = rockLayers(tex), ash = ashen(p, tex);
-  const albedo: N = ash ? bare.mul(mix(vec3(1), ash.tone, ash.much)) : bare;
-  const wet: N = max(wetness(p, tex, 1.05), soaked.mul(0.75));
-  // Mousse sur les faces tournées vers le ciel, hors de portée des embruns.
-  const moss = smoothstep(0.55, 0.9, n.y.add(texture(tex.noise, p.xz.mul(0.17)).g.sub(0.5))).mul(smoothstep(2.2, 4.5, p.y)).mul(ash ? float(1).sub(ash.much.mul(0.85)) : 1);
-  const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
-  m.colorNode = mix(mix(albedo, vec3(0.075, 0.095, 0.035), moss.mul(0.6)), albedo.mul(0.42), wet).mul(cavity.mul(0.6).add(0.4)).mul(caustics(p, tex).add(1));
-  // Ce que le sol éclairé renvoie sur la face à l'ombre.
-  m.emissiveNode = albedo.mul(vec3(0.115, 0.1, 0.075)).mul(daylight).mul(cavity);
-  m.aoNode = cavity;
-  m.roughnessNode = mix(float(0.95), float(0.34), wet);
-  m.normalNode = toView(n.add(bump).normalize());
-  return m;
+  const out = slots('roche');
+  return plug(new THREE.MeshStandardNodeMaterial({ metalness: 0 }), out, () => {
+    const { albedo: bare, bump, cavity, n, p } = rockLayers(tex), ash = ashen(p, tex);
+    const albedo: N = (ash ? bare.mul(mix(vec3(1), ash.tone, ash.much)) : bare).toVar();
+    const wet: N = max(wetness(p, tex, 1.05), soaked.mul(0.75)).toVar();
+    // Mousse sur les faces tournées vers le ciel, hors de portée des embruns ; sous la jungle, elle gagne les flancs.
+    const shade: N = (texture(tex.height, p.xz.div(WORLD_SIZE).add(0.5)) as N).level(0).a.toVar();
+    const moss: N = smoothstep(0.55, 0.9, n.y.add(texture(tex.noise, p.xz.mul(0.17).add(p.y.mul(0.13))).g.sub(0.5).mul(shade.mul(0.7).add(1))).add(shade.mul(0.3))).mul(smoothstep(2.2, 4.5, p.y)).mul(ash ? float(1).sub(ash.much.mul(0.85)) : 1);
+    out.glow.assign(albedo.mul(mix(vec3(0.115, 0.1, 0.075).mul(daylight), filtered.mul(0.7), shade)).mul(cavity));
+    out.open.assign(cavity);
+    out.rough.assign(mix(float(0.95), float(0.34), wet));
+    out.normal.assign(n.add(bump).normalize());
+    return mix(mix(albedo, vec3(0.075, 0.095, 0.035), moss.mul(shade.mul(0.2).add(0.6))), albedo.mul(0.42), wet).mul(cavity.mul(0.6).add(0.4)).mul(mix(vec3(1), vec3(0.7, 0.63, 0.5), shade)).mul(submerged(p, tex).add(1));
+  });
 }
 
 /**
@@ -154,94 +188,134 @@ function slopeOf(height: N, p: N): N {
   return g.clamp(-0.3, 0.3);
 }
 
+/**
+ * Teinte de la prairie en un point : la même pour le sol et pour les touffes qui y poussent (`herbs.ts`), sans quoi chaque touffe
+ * se découpe. Vert olive ici, blond là, par grandes nappes.
+ */
+export const prairie = (tex: Textures, xz: N, level?: number): N => {
+  const read = (k: number, shift: number): N => { const t = texture(tex.noise, xz.mul(k).add(shift)) as N; return (level === undefined ? t : t.level(level)).r; };
+  const wide: N = read(0.0171, 0.2).mul(0.62).add(read(0.061, 0.7).mul(0.38));
+  return mix(vec3(0.066, 0.083, 0.024), vec3(0.148, 0.132, 0.05), smoothstep(0.34, 0.68, wide));
+};
+
+/**
+ * Le sol. Chaque point n'est fait que d'une ou deux matières : roche, sable, prairie et sous-bois ne sont lus que là où ils se voient.
+ * Leur poids est nul au bord de chaque branche : aucune couture.
+ */
 export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
-  const { albedo: bare, relief, cavity, bump, n, p, shoot } = rockLayers(tex, true), ash = ashen(p, tex);
-  const albedo: N = ash ? bare.mul(mix(vec3(1), ash.tone, ash.much)) : bare;
-  // Il décide aussi de tout ce qui va par plaques : une tache lue une seule fois reviendrait tous les vingt mètres.
-  const { wide, mid, near } = strata(tex, p), blotch: N = mid.mul(0.24).add(wide.mul(0.12)).add(0.5).clamp(0, 1).toVar();
-  const far: N = smoothstep(9, 45, p.distance(cameraPosition)).toVar();
+  const out = slots('sol');
+  return plug(new THREE.MeshStandardNodeMaterial({ metalness: 0 }), out, () => {
+    const p: N = (positionWorld as N).toVar(), n: N = (normalWorldGeometry as N).toVar(), ash = ashen(p, tex);
+    // Le bruit superposé décide aussi de tout ce qui va par plaques : une tache lue une seule fois reviendrait tous les vingt mètres.
+    const { wide, mid, near } = strata(tex, p), blotch: N = mid.mul(0.24).add(wide.mul(0.12)).add(0.5).clamp(0, 1).toVar();
+    const far: N = smoothstep(9, 45, p.distance(cameraPosition)).toVar();
+    /** Herbe, ombre au pied des rochers et jungle, relevées à l'échelle de l'île. */
+    const plan: N = (texture(tex.height, p.xz.div(WORLD_SIZE).add(0.5)) as N).level(0).toVar();
+    const blade: N = texture(tex.noise, p.xz.mul(1.7)).g.toVar(), speck: N = texture(tex.noise, p.xz.mul(5.3)).g.toVar();
+    const turned: N = vec2(p.x.mul(0.93).add(p.z.mul(0.36)), p.z.mul(0.93).sub(p.x.mul(0.36))).toVar();
+    const soil = (name: (typeof SOILS)[number], at: N): N => (texture(tex.soil, at) as N).depth(SOILS.indexOf(name)).rgb, reef = (name: (typeof REEFS)[number], at: N): N => (texture(tex.reef, at) as N).depth(REEFS.indexOf(name));
+    // Sur trois axes : l'herbe et la mousse montent les talus sans s'étirer.
+    const sod: N = gain(facing(p, n)(tex.soil, 0.55, SOILS.indexOf('herbe')).value.rgb).toVar();
+    const wet: N = max(wetness(p, tex, 0.75), soaked.mul(0.6).mul(blotch.mul(0.5).add(0.6))).toVar();
+    const velvet: N = mix(vec3(0.03, 0.044, 0.012), vec3(0.082, 0.11, 0.03), blade).mul(sod).toVar();
 
-  // Sable : rides à l'échelle du pas, grain à l'échelle du doigt. Un second motif, tourné, casse la répétition.
-  const turned: N = vec2(p.x.mul(0.93).add(p.z.mul(0.36)), p.z.mul(0.93).sub(p.x.mul(0.36)));
-  const rideA: N = texture(tex.sand, p.xz.mul(0.31)), rideB: N = texture(tex.sand, turned.mul(0.19).add(0.37));
-  const which: N = smoothstep(0.42, 0.58, texture(tex.noise, p.xz.mul(0.031).add(0.6)).r);
-  const ride: N = mix(rideA, rideB, which).toVar();
-  const soil = (name: (typeof SOILS)[number], at: N): N => (texture(tex.soil, at) as N).depth(SOILS.indexOf(name)).rgb, reef = (name: (typeof REEFS)[number], at: N): N => (texture(tex.reef, at) as N).depth(REEFS.indexOf(name));
-  const at: N = p.xz.mul(0.4), shotA: N = soil('sable', at);
-  const shot: N = gain(tex.rich ? mix(shotA, soil('sable', turned.mul(0.27).add(0.21)), which) : shotA).toVar();
-  const grain: N = reef('sable', at).toVar();
-  // Sur trois axes : l'herbe et la mousse montent les talus sans s'étirer.
-  const sod: N = gain(shoot(tex.soil, 0.55, SOILS.indexOf('herbe')).value.rgb).toVar();
-  const speck: N = texture(tex.noise, p.xz.mul(5.3)).g;
-  // Le lagon a son sable à lui : du corail broyé, presque blanc.
-  const coral: N | null = isle.id === 'grande' ? smoothstep(2, 1.25, p.xz.sub(vec2(LAGOON.x, LAGOON.z)).div(vec2(LAGOON.wide, LAGOON.deep)).length()) : null;
-  const shore: N = mix(vec3(0.24, 0.205, 0.16), vec3(0.4, 0.345, 0.27), blotch);
-  // Dans la mangrove, une vase sombre où rien ne danse au soleil.
-  const mud: N | null = coral && smoothstep(MANGROVE.radius + 3, MANGROVE.radius - 8, p.xz.distance(vec2(MANGROVE.x, MANGROVE.z)).add(blotch.sub(0.5).mul(16))).toVar();
-  const sand: N = (coral && mud ? mix(mix(shore, vec3(0.56, 0.52, 0.44).mul(blotch.mul(0.35).add(0.82)), coral), vec3(0.17, 0.135, 0.09), mud) : shore)
-    .mul(smoothstep(0.2, 0.75, ride.a).mul(0.24).add(0.86))
-    .mul(shot)
-    // Laisses de mer : débris sombres déposés en lignes par les marées.
-    .mul(float(1).sub(smoothstep(0.62, 0.74, texture(tex.noise, vec2(p.x.mul(0.09), p.y.mul(1.7))).g).mul(smoothstep(2.4, 1, p.y)).mul(0.13)));
-  /** Herbe et ombre portée par les rochers, relevées à l'échelle de l'île. */
-  const plan: N = (texture(tex.height, p.xz.div(WORLD_SIZE).add(0.5)) as N).level(0).toVar();
-  const blade: N = texture(tex.noise, p.xz.mul(1.7)).g;
-  const grass: N = grassy(mix(vec3(0.034, 0.045, 0.012), vec3(0.15, 0.148, 0.045), texture(tex.noise, p.xz.mul(0.31)).g.mul(0.6).add(blade.mul(0.4))).mul(sod), blade, float(0));
+    // --- Roche : dès que le sol penche. Son relief fin décide où le sable s'accumule : transitions nettes, pas de fondu mou.
+    const cliff: N = vec3(0).toVar(), steep: N = float(1).toVar(), hollow: N = float(1).toVar(), crags: N = vec3(0).toVar(), runs: N = float(0).toVar();
+    If(n.y.lessThan(0.97), () => {
+      const { albedo: bare, relief, cavity, bump } = rockLayers(tex, true);
+      const albedo: N = ash ? bare.mul(mix(vec3(1), ash.tone, ash.much)) : bare;
+      steep.assign(smoothstep(0.8, 0.9, n.y.sub(relief.sub(0.5).mul(0.3).mul(smoothstep(0.97, 0.93, n.y))).sub(smoothstep(3, 7, p.y).mul(0.06))));
+      hollow.assign(mix(cavity, float(1), steep));
+      crags.assign(bump);
+      // La mousse gagne les replats et les creux de la falaise ; l'eau y laisse des coulures sombres.
+      const moss: N = smoothstep(0.42, 0.74, n.y.add(texture(tex.noise, p.xz.mul(0.17).add(p.y.mul(0.11))).g.sub(0.5).mul(0.9)).sub(relief.sub(0.4).mul(0.5)).add(plan.a.mul(0.12))).mul(smoothstep(2.4, 5, p.y)).mul(ash ? float(1).sub(ash.much.mul(0.8)) : 1);
+      runs.assign(smoothstep(0.5, 0.66, texture(tex.noise, vec2(p.x.add(p.z).mul(0.11), p.y.mul(0.012))).r).mul(smoothstep(0.75, 0.45, n.y)).mul(smoothstep(2, 4, p.y)));
+      // Par petits coussins : elle laisse voir le grain et les fissures.
+      const cushion: N = moss.mul(smoothstep(0.3, 0.62, speck.mul(0.5).add(blade.mul(0.5)))).mul(0.8);
+      cliff.assign(mix(albedo.mul(runs.mul(-0.5).add(1)), velvet.mul(0.95), cushion).mul(cavity.mul(0.6).add(0.4)));
+    });
 
-  // Le relief fin de la roche décide où le sable s'accumule : transitions nettes, pas de fondu mou.
-  const steep: N = smoothstep(0.80, 0.90, n.y.sub(relief.sub(0.5).mul(0.3)).sub(smoothstep(3, 7, p.y).mul(0.06))).toVar();
-  const green: N = smoothstep(1.9, 3.4, p.y.add(blotch.sub(0.5).mul(3)).add(blade.sub(0.5).mul(1.4))).mul(steep);
-  // Entre les touffes : brindilles, feuilles sèches et mousse, telles que photographiées, et des plaques de cailloux.
-  const strewn: N = turned.mul(0.36), gritty: N = p.xz.mul(0.31);
-  const fallen: N = soil('litiere', strewn).pow(2.2).mul(mix(vec3(0.6, 0.7, 0.62), vec3(0.8, 0.66, 0.48), rousse)).toVar(), stones: N = gain(soil('cailloutis', gritty)).mul(mix(vec3(0.12, 0.105, 0.085), vec3(0.3, 0.265, 0.21), blotch)).toVar();
-  const broad: N = wide.mul(-0.1).add(texture(tex.noise, p.xz.mul(0.037).add(0.15)).r), torn: N = blade.sub(0.5).mul(0.22);
-  const bed: N = smoothstep(0.44, 0.56, broad.add(torn)).mul(0.85).toVar();
-  const stony: N = smoothstep(0.6, 0.68, texture(tex.noise, p.xz.mul(0.029).add(0.7)).r.add(torn)).toVar();
-  // Sous l'herbe, un sol brun de racines et de brins morts, au bord rongé par le bruit.
-  const turf: N = smoothstep(0.1, 0.7, plan.g.add(blade.sub(0.5).mul(0.7))).mul(steep).mul(float(1).sub(green)).toVar();
-  const litter: N = mix(vec3(0.085, 0.07, 0.036), vec3(0.2, 0.17, 0.085), speck.mul(0.5).add(blade.mul(0.5))).mul(sod);
-  const wet: N = max(wetness(p, tex, 0.75), soaked.mul(0.6).mul(blotch.mul(0.5).add(0.6)));
+    // --- Part de chacun.
+    const high: N = smoothstep(1.9, 3.4, p.y.add(blotch.sub(0.5).mul(3)).add(blade.sub(0.5).mul(1.4))).toVar(), green: N = high.mul(steep).toVar();
+    const deep: N = smoothstep(0.2, 0.7, plan.a.add(blade.sub(0.5).mul(0.5))).toVar();
+    const strewn: N = turned.mul(0.36).toVar(), gritty: N = p.xz.mul(0.31).toVar();
+    const torn: N = blade.sub(0.5).mul(0.22).toVar(), bed: N = float(0).toVar(), stony: N = float(0).toVar();
+    // Couleur du sol, et ses petits reliefs (pentes en x et z).
+    const ground: N = vec3(0).toVar(), dents: N = vec2(0).toVar(), grain: N = float(0.5).toVar(), floor: N = vec3(0).toVar();
 
-  // Sous la jungle : feuilles mortes, humus sombre et mousse par plaques.
-  const deep: N = smoothstep(0.2, 0.7, plan.a.add(blade.sub(0.5).mul(0.5))).toVar();
-  const humus: N = mix(vec3(0.1, 0.075, 0.046), vec3(0.23, 0.165, 0.095), blade.mul(0.5).add(blotch.mul(0.5))).mul(gain(soil('humus', turned.mul(0.42))));
-  const velvet: N = mix(vec3(0.03, 0.044, 0.012), vec3(0.082, 0.11, 0.03), blade).mul(sod);
-  const floor: N = mix(humus, velvet, smoothstep(0.5, 0.64, texture(tex.noise, p.xz.mul(0.085).add(0.3)).r.add(speck.sub(0.5).mul(0.25)))).toVar();
-  // La mousse gagne les replats et les creux de la falaise ; l'eau y laisse des coulures sombres.
-  const moss: N = smoothstep(0.42, 0.74, n.y.add(texture(tex.noise, p.xz.mul(0.17).add(p.y.mul(0.11))).g.sub(0.5).mul(0.9)).sub(relief.sub(0.4).mul(0.5))).mul(smoothstep(2.4, 5, p.y)).mul(ash ? float(1).sub(ash.much.mul(0.8)) : 1).toVar();
-  const runs: N = smoothstep(0.5, 0.66, texture(tex.noise, vec2(p.x.add(p.z).mul(0.11), p.y.mul(0.012))).r).mul(smoothstep(0.75, 0.45, n.y)).mul(smoothstep(2, 4, p.y)).toVar();
-  // Par petits coussins : elle laisse voir le grain et les fissures.
-  const cushion: N = moss.mul(smoothstep(0.3, 0.62, speck.mul(0.5).add(blade.mul(0.5)))).mul(0.8);
-  const cliff: N = mix(albedo.mul(runs.mul(-0.5).add(1)), velvet.mul(0.95), cushion).mul(cavity.mul(0.6).add(0.4));
+    // --- Tout ce qui est au jour : sable, puis prairie.
+    If(deep.lessThan(1).and(steep.greaterThan(0)), () => {
+      const broad: N = wide.mul(-0.1).add(texture(tex.noise, p.xz.mul(0.037).add(0.15)).r);
+      bed.assign(smoothstep(0.44, 0.56, broad.add(torn)).mul(0.85));
+      const fallen: N = soil('litiere', strewn).pow(2.2).mul(mix(vec3(0.6, 0.7, 0.62), vec3(0.8, 0.66, 0.48), rousse)).toVar();
+      /** Sous l'herbe serrée, la teinte même de l'herbe : elle en sort au lieu d'y être posée. */
+      const under: N = grassy(prairie(tex, p.xz).mul(sod.mul(0.6).add(0.4)).mul(blade.mul(0.5).add(0.72)), blade, float(0)).toVar();
+      If(high.lessThan(1), () => {
+        // Sable : rides à l'échelle du pas, grain à l'échelle du doigt. Un second motif, tourné, casse la répétition.
+        const which: N = smoothstep(0.42, 0.58, texture(tex.noise, p.xz.mul(0.031).add(0.6)).r).toVar();
+        const ride: N = mix(texture(tex.sand, p.xz.mul(0.31)), texture(tex.sand, turned.mul(0.19).add(0.37)), which).toVar();
+        const at: N = p.xz.mul(0.4), shotA: N = soil('sable', at), shot: N = gain(tex.rich ? mix(shotA, soil('sable', turned.mul(0.27).add(0.21)), which) : shotA).toVar();
+        const fine: N = reef('sable', at).toVar();
+        // Le lagon a son sable à lui : du corail broyé, presque blanc ; la mangrove, une vase sombre.
+        const shore: N = mix(vec3(0.24, 0.205, 0.16), vec3(0.4, 0.345, 0.27), blotch);
+        const sand: N = (isle.id === 'grande' ? mix(mix(shore, vec3(0.56, 0.52, 0.44).mul(blotch.mul(0.35).add(0.82)), coral(p)), vec3(0.17, 0.135, 0.09), mud(p, blotch)) : shore)
+          .mul(smoothstep(0.2, 0.75, ride.a).mul(0.24).add(0.86))
+          .mul(shot)
+          // Laisses de mer : débris sombres déposés en lignes par les marées.
+          .mul(float(1).sub(smoothstep(0.62, 0.74, texture(tex.noise, vec2(p.x.mul(0.09), p.y.mul(1.7))).g).mul(smoothstep(2.4, 1, p.y)).mul(0.13)));
+        // Sous les premières touffes, un sol brun de racines et de brins morts, au bord rongé par le bruit, qui verdit avec l'herbe.
+        const turf: N = smoothstep(-0.02, 0.42, plan.g.add(blade.sub(0.5).mul(0.5)).add(speck.sub(0.5).mul(0.25))).toVar();
+        const litter: N = mix(mix(vec3(0.085, 0.07, 0.036), vec3(0.2, 0.17, 0.085), speck.mul(0.5).add(blade.mul(0.5))).mul(sod), under, turf.mul(0.7));
+        ground.assign(mix(sand, mix(litter, fallen, bed.mul(0.45)), turf.mul(0.85)));
+        // Les rides ne marquent que par endroits ; ailleurs le sable est lisse, piétiné par la mer.
+        const ripples: N = smoothstep(0.38, 0.66, texture(tex.noise, p.xz.mul(0.052).add(0.2)).r).mul(0.42).add(0.1);
+        dents.assign(ride.xy.sub(0.5).mul(ripples).add(fine.xy.sub(0.5).mul(float(1.3).mul(float(1).sub(far.mul(0.7))))).mul(green.oneMinus()));
+        grain.assign(fine.b);
+      });
+      If(high.greaterThan(0), () => {
+        // Entre les touffes : brindilles, feuilles sèches et mousse, telles que photographiées, et des plaques de cailloux.
+        stony.assign(smoothstep(0.6, 0.68, texture(tex.noise, p.xz.mul(0.029).add(0.7)).r.add(torn)));
+        const lawn: N = mix(under, fallen, bed.mul(smoothstep(0.2, 0.8, plan.g).mul(-0.55).add(1))).toVar();
+        If(stony.greaterThan(0), () => void lawn.assign(mix(lawn, gain(soil('cailloutis', gritty)).mul(mix(vec3(0.12, 0.105, 0.085), vec3(0.3, 0.265, 0.21), blotch)), stony)));
+        // Près du volcan, le sol nu est une cendre noire où l'herbe reprend par touffes.
+        ground.assign(mix(ground, lawn, high));
+      });
+      if (ash) ground.assign(mix(ground, mix(vec3(0.05, 0.047, 0.048), vec3(0.115, 0.1, 0.095), blade).mul(gain(soil('sable', p.xz.mul(0.4))).r).mul(ash.tone.mul(2.4)), ash.much.mul(float(1).sub(smoothstep(0.35, 0.8, plan.g).mul(0.75)))));
+    });
 
-  // Près du volcan, le sol nu est une cendre noire où l'herbe reprend par touffes.
-  const cinder: N = ash ? mix(vec3(0.05, 0.047, 0.048), vec3(0.115, 0.1, 0.095), blade).mul(shot.r).mul(ash.tone.mul(2.4)) : null;
-  const lawn: N = mix(mix(grass, fallen, bed), stones, stony), open: N = mix(mix(sand, mix(litter, fallen, bed.mul(0.6)), turf.mul(0.85)), lawn, green), ground: N = ash ? mix(open, cinder, ash.much.mul(float(1).sub(smoothstep(0.35, 0.8, plan.g).mul(0.75)))) : open;
-  const dry: N = mix(cliff, rime(mix(ground, floor, deep), blade.mul(0.5).add(blotch.mul(0.5)), green.max(turf).mul(float(1).sub(deep.mul(0.7)))), steep).mul(float(1).sub(plan.b.mul(0.42)));
-  // D'une plaque à l'autre, le sol tire vers l'ocre ou vers le gris-vert, s'éclaircit ou fonce. La roche nue bouge deux fois moins.
-  const warm: N = wide.mul(0.6).add(mid.mul(0.4)).mul(0.5).add(0.5).clamp(0, 1), close: N = near.mul(float(1).sub(far.mul(0.6)));
-  const hueShift: N = mix(vec3(0.9, 1, 1.06), vec3(1.1, 1, 0.88), warm), light: N = wide.mul(0.13).add(mid.mul(0.12)).add(close.mul(0.09)).add(1);
-  const varied: N = dry.mul(mix(vec3(1), hueShift.mul(light), steep.mul(0.5).add(0.5)));
-  // Les rides ne marquent que par endroits ; ailleurs le sable est lisse, piétiné par la mer.
-  const ripples: N = smoothstep(0.38, 0.66, texture(tex.noise, p.xz.mul(0.052).add(0.2)).r).mul(0.42).add(0.1).toVar();
-  const waves: N = ride.xy.sub(0.5).mul(ripples).add(grain.xy.sub(0.5).mul(float(1.3).mul(float(1).sub(far.mul(0.7)))));
-  // Le relief des débris et des cailloux n'est lu qu'en qualité PC.
-  const rough: N = tex.rich ? mix(reef('litiere', strewn).xy.sub(0.5).mul(bed.max(deep)), reef('cailloutis', gritty).xy.sub(0.5), stony).mul(green.max(deep)).mul(2.1) : vec2(0);
-  const softBump: N = vec3(waves.x.mul(green.oneMinus()).add(rough.x), 0, waves.y.mul(green.oneMinus()).add(rough.y)).mul(float(1).sub(wet.mul(0.85))).mul(float(1).sub(far.mul(0.45)));
-  // De légers creux et bosses aux trois échelles, que la lumière rasante révèle.
-  const heave: N = slopeOf(wide.mul(0.22).add(mid.mul(0.05)).add(close.mul(0.007)), p), swell: N = vec3(heave.x.negate(), 0, heave.y.negate()).mul(float(1).sub(wet.mul(0.5)));
+    // --- Sous la jungle : un tapis de petites feuilles brunes, l'humus noir dessous, et la mousse par plaques.
+    If(deep.greaterThan(0), () => {
+      const at: N = turned.mul(0.52).toVar(), leaves: N = gain(soil('humus', at)).toVar();
+      const brown: N = mix(vec3(0.105, 0.07, 0.042), vec3(0.235, 0.15, 0.083), blotch.mul(0.6).add(speck.mul(0.4))).mul(leaves);
+      const damp: N = smoothstep(0.53, 0.68, texture(tex.noise, p.xz.mul(0.085).add(0.3)).r.add(speck.sub(0.5).mul(0.3)).sub(leaves.g.sub(1).mul(0.05)));
+      floor.assign(mix(brown, velvet, damp.mul(0.85)));
+      ground.assign(mix(ground, floor, deep));
+      if (tex.rich) dents.addAssign(reef('humus', at).xy.sub(0.5).mul(deep).mul(damp.mul(-0.6).add(1)).mul(2.4));
+    });
+    // Le relief des débris et des cailloux n'est lu qu'en qualité PC.
+    if (tex.rich) If(green.mul(deep.oneMinus()).greaterThan(0), () => void dents.addAssign(mix(reef('litiere', strewn).xy.sub(0.5).mul(bed), reef('cailloutis', gritty).xy.sub(0.5), stony).mul(green).mul(deep.oneMinus()).mul(2.1)));
 
-  const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
-  m.colorNode = varied.mul(mix(float(1), float(0.4), wet)).mul(caustics(p, tex).mul(mud ? float(1.15).sub(mud) : 1.15).add(1));
-  // Le jour filtré par les feuilles : l'ombre de la jungle est verte, pas noire.
-  const shade: N = floor.mul(deep).mul(filtered).mul(steep.mul(0.5).add(0.5));
-  m.emissiveNode = ash ? shade.add(stirred(p, tex, steep.oneMinus(), ash.much)) : shade;
-  m.aoNode = mix(cavity, float(1), steep).mul(float(1).sub(plan.b.mul(0.6)));
-  // Les creux restent mats, les grains lavés accrochent un peu la lumière.
-  m.roughnessNode = mix(float(0.99).sub(grain.b.mul(0.13)), float(0.17), wet.max(runs.mul(float(1).sub(steep)).mul(0.42).mul(float(1).sub(deep))).mul(mix(float(0.8), float(1), steep)).mul(float(1).sub(deep.mul(0.45))));
-  m.normalNode = toView(n.add(mix(bump, softBump.add(swell), steep)).normalize());
-  return m;
+    const dry: N = mix(cliff, rime(ground, blade.mul(0.5).add(blotch.mul(0.5)), green.max(plan.g.mul(0.6)).mul(float(1).sub(deep.mul(0.7)))), steep).mul(float(1).sub(plan.b.mul(0.42)));
+    // D'une plaque à l'autre, le sol tire vers l'ocre ou vers le gris-vert, s'éclaircit ou fonce. La roche nue bouge deux fois moins.
+    const warm: N = wide.mul(0.6).add(mid.mul(0.4)).mul(0.5).add(0.5).clamp(0, 1), close: N = near.mul(float(1).sub(far.mul(0.6))).toVar();
+    const hueShift: N = mix(vec3(0.9, 1, 1.06), vec3(1.1, 1, 0.88), warm), light: N = wide.mul(0.13).add(mid.mul(0.12)).add(close.mul(0.09)).add(1);
+    const varied: N = dry.mul(mix(vec3(1), hueShift.mul(light), steep.mul(0.5).add(0.5)));
+    const softBump: N = vec3(dents.x, 0, dents.y).mul(float(1).sub(wet.mul(0.85))).mul(float(1).sub(far.mul(0.45)));
+    // De légers creux et bosses aux trois échelles, que la lumière rasante révèle.
+    const heave: N = slopeOf(wide.mul(0.22).add(mid.mul(0.05)).add(close.mul(0.007)), p), swell: N = vec3(heave.x.negate(), 0, heave.y.negate()).mul(float(1).sub(wet.mul(0.5)));
+    out.normal.assign(n.add(mix(crags, softBump.add(swell), steep)).normalize());
+    // Le jour filtré par les feuilles : l'ombre de la jungle est verte, pas noire.
+    const shade: N = floor.mul(deep).mul(filtered).mul(steep.mul(0.5).add(0.5));
+    out.glow.assign(ash ? shade.add(stirred(p, tex, steep.oneMinus(), ash.much)) : shade);
+    out.open.assign(hollow.mul(float(1).sub(plan.b.mul(0.6))));
+    // Les creux restent mats, les grains lavés accrochent un peu la lumière.
+    out.rough.assign(mix(float(0.99).sub(grain.mul(0.13)), float(0.17), wet.max(runs.mul(float(1).sub(steep)).mul(0.42).mul(float(1).sub(deep))).mul(mix(float(0.8), float(1), steep)).mul(float(1).sub(deep.mul(0.45)))));
+    return varied.mul(mix(float(1), float(0.4), wet)).mul(submerged(p, tex).mul(isle.id === 'grande' ? float(1.15).sub(mud(p, blotch)) : 1.15).add(1));
+  });
 }
+/** Le lagon de corail et la vase de la mangrove, sur la grande île. */
+const coral = (p: N): N => smoothstep(2, 1.25, p.xz.sub(vec2(LAGOON.x, LAGOON.z)).div(vec2(LAGOON.wide, LAGOON.deep)).length());
+const mud = (p: N, blotch: N): N => smoothstep(MANGROVE.radius + 3, MANGROVE.radius - 8, p.xz.distance(vec2(MANGROVE.x, MANGROVE.z)).add(blotch.sub(0.5).mul(16)));
 
 /** Sable que la mer vient de quitter, pour les bosses qui s'y dressent. */
 export function wetSand(tex: Textures): THREE.MeshStandardNodeMaterial {

@@ -31,20 +31,21 @@ const meanNode = (from: N, to: N, high: number): N => {
 
 /** Bancs qui dérivent : 0,45 dans une trouée, près de 1,6 au cœur d'un banc. */
 const bank = (tex: Textures, at: N): N => {
-  const wide: N = (texture(tex.noise, at.xz.mul(0.0045).add(vec2(time.mul(0.0016), time.mul(0.0007)))) as N).r;
+  const wide: N = (texture(tex.noise, at.xz.mul(0.0045).add(vec2(time.mul(0.0016), time.mul(0.0007)))) as N).level(0).r;
   return smoothstep(0.25, 0.8, wide).mul(1.15).add(0.45);
 };
 
 /**
  * Part de brume entre l'œil et chaque point dessiné. Toutes les matières la lisent : feuilles, eau et fumée comprises.
- * Sur PC, les bancs sont relevés en plusieurs endroits du trajet : on les voit passer devant soi. Sur mobile, un seul relevé suffit.
+ * Les bancs font des dizaines de mètres : ils sont lus aux sommets, jamais par pixel (toutes les matières paieraient quatre lectures).
+ * Sur PC, ils sont relevés en plusieurs endroits du trajet : on les voit passer devant soi. Sur mobile, un seul suffit.
  * `ground` : part due à la couche basse, `edge` : 1 au bout du monde.
  */
 export function mistTo(tex: Textures, q: Quality, density: N, size: number): { amount: N; ground: N; edge: N } {
   const eye: N = cameraPosition, toward: N = positionWorld.sub(cameraPosition), far: N = toward.length().toVar();
   let banks: N = float(0);
   for (let i = 0; i < q.mistSteps; i++) banks = banks.add(bank(tex, eye.add(toward.mul(q.mistSteps === 1 ? 0.7 : (i + 0.5) / q.mistSteps))));
-  const { ground, air } = LAYERS, low: N = meanNode(eye.y, positionWorld.y, ground.high).mul(ground.much).mul(banks.div(q.mistSteps)).toVar();
+  const { ground, air } = LAYERS, low: N = meanNode(eye.y, positionWorld.y, ground.high).mul(ground.much).mul((banks.div(q.mistSteps) as N).toVertexStage()).toVar();
   const high: N = meanNode(eye.y, positionWorld.y, air.high).mul(air.much), [from, to] = edgeOf(size);
   const edge: N = smoothstep(from, to, far).toVar();
   return { amount: exp(far.mul(density).mul(low.add(high)).add(edge.mul(edge).mul(6)).negate()).oneMinus(), ground: low.div(low.add(high)), edge };

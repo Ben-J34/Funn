@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, mix, select, step, texture, uv, vec3, vec4 } from 'three/tsl';
-import { filtered, gain, throughLight, toView } from './materials';
-import type { Textures } from './textures';
+import { attribute, float, fract, int, mix, positionWorld, saturation, select, smoothstep, step, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { filtered, gain, soaked, throughLight, toView } from './materials';
+import { BARKS, type Textures } from './textures';
 import type { N } from './tsl';
 import { leafing, leafy } from './year';
 
@@ -38,6 +38,7 @@ export class Sculpt {
   private readonly tex: number[] = [];
   private readonly limb: number[] = [];
   private readonly index: number[] = [];
+  private readonly wood: number[] = [];
 
   /** `heart` : centre du houppier. Les normales en partent, l'ombrage tourne autour de la plante entière. */
   constructor(private readonly heart = v(0, -0.4, 0)) {}
@@ -50,8 +51,8 @@ export class Sculpt {
     return this.pos.length / 3 - 1;
   }
 
-  /** Tronc, branche ou liane ; `dry` à 2 donne une canne verte. `radius(t)` et `flex(t)` le long du chemin. */
-  tube(path: THREE.Vector3[], radius: (t: number) => number, sides: number, dry: number, flex: (t: number) => number = () => 0, shade = 1): this {
+  /** Tronc, branche ou liane ; `dry` à 2 donne une canne verte. `radius(t, angle)` et `flex(t)` le long du chemin. */
+  tube(path: THREE.Vector3[], radius: (t: number, a: number) => number, sides: number, dry: number, flex: (t: number) => number = () => 0, shade = 1): this {
     const first = this.pos.length / 3, n = path.length - 1, side = v(), up = v(), dir = v();
     let along = 0;
     path.forEach((p, i) => {
@@ -59,15 +60,17 @@ export class Sculpt {
       side.crossVectors(dir, Math.abs(dir.y) > 0.9 ? v(1, 0, 0) : v(0, 1, 0)).normalize();
       up.crossVectors(side, dir);
       if (i) along += p.distanceTo(path[i - 1]);
-      const r = radius(i / n);
       for (let k = 0; k <= sides; k++) {
         const a = (k / sides) * Math.PI * 2, out = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a));
-        this.put(p.clone().addScaledVector(out, r), out, (k / sides) * Math.max(1, Math.round(radius(0) * 5)), along * 0.6, [flex(i / n), shade, 0, dry]);
+        const r = radius(i / n, a), bulge = (radius(i / n, a + 0.05) - radius(i / n, a - 0.05)) / 0.1 / r;
+        // La normale suit les côtes du tronc, pas seulement son rond.
+        const n0 = bulge ? out.clone().addScaledVector(side, Math.sin(a) * bulge).addScaledVector(up, -Math.cos(a) * bulge).normalize() : out;
+        this.put(p.clone().addScaledVector(out, r), n0, (k / sides) * Math.max(1, Math.round(radius(0, 0) * 5)), along * 0.6, [flex(i / n), shade, 0, dry]);
       }
     });
     for (let i = 0; i < n; i++) for (let k = 0; k < sides; k++) {
       const a = first + i * (sides + 1) + k, b = a + sides + 1;
-      this.index.push(a, a + 1, b, a + 1, b + 1, b);
+      this.wood.push(a, a + 1, b, a + 1, b + 1, b);
     }
     return this;
   }
@@ -98,13 +101,14 @@ export class Sculpt {
     return this;
   }
 
-  build(): THREE.BufferGeometry {
+  /** Toute la plante, ou séparément son bois et ses feuilles : mêmes points, triangles à part. */
+  build(part?: 'bois' | 'feuilles'): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.tex, 2));
     g.setAttribute('limb', new THREE.Float32BufferAttribute(this.limb, 4));
-    g.setIndex(this.index);
+    g.setIndex(part === 'bois' ? this.wood : part ? this.index : [...this.wood, ...this.index]);
     return g;
   }
 }
@@ -116,15 +120,52 @@ export function foliageMaterial(tex: Textures, tint: N, normal: N): THREE.MeshPh
   const limb: N = attribute('limb', 'vec4'), leaf: N = limb.z;
   // Une finesse de moins que la normale : de loin, les découpes restent nettes.
   const blade: N = (texture(tex.leaves, uv()) as N).bias(-0.12).toVar();
-  const rind: N = gain((texture(tex.photo.ecorce.c, uv()) as N).rgb);
-  const green: N = blade.rgb.mul(mix(vec3(0.6, 0.86, 0.42), vec3(1.12, 1.24, 0.56), tint));
+  // Un vert retenu : trop vif, le sous-bois a l'air peint.
+  const green: N = saturation(blade.rgb, float(0.78)).mul(mix(vec3(0.62, 0.8, 0.46), vec3(1.12, 1.16, 0.62), tint));
   // Palmes, frondes et larges feuilles restent vertes ; bouquets et cimes tournent, puis s'éclaircissent.
   const cell: N = uv(), falls: N = select(cell.y.lessThan(1 / 3).or(cell.y.greaterThan(2 / 3).and(cell.x.lessThan(0.5))), float(1), float(0)), { turned, bare } = leafing(tint, falls);
   const rust: N = vec3(blade.g).mul(vec3(0.95, 0.62, 0.34));
-  const tone: N = mix(mix(mix(vec3(0.17, 0.142, 0.108), vec3(0.27, 0.25, 0.215), limb.w), vec3(0.2, 0.23, 0.07), step(1.5, limb.w)).mul(rind), mix(leafy(green, tint, turned), rust, limb.w), leaf).mul(limb.y).toVar();
+  const tone: N = mix(mix(mix(vec3(0.17, 0.142, 0.108), vec3(0.27, 0.25, 0.215), limb.w), vec3(0.2, 0.23, 0.07), step(1.5, limb.w)), mix(leafy(green, tint, turned), rust, limb.w), leaf).mul(limb.y).toVar();
   m.colorNode = vec4(tone, mix(float(1), blade.a.mul(float(1).sub(bare)), leaf));
   m.normalNode = toView((normal as N).toVertexStage().normalize());
   m.roughness = 0.9;
   m.emissiveNode = tone.mul(filtered).mul(leaf.mul(0.45).add(0.55)).add(throughLight(tone.mul(mix(vec3(0.8, 1, 0.28), vec3(1, 0.8, 0.3), turned)), limb.y.mul(leaf).mul(0.26)));
+  return m;
+}
+
+/**
+ * Écorce des arbres de la jungle : opaque, elle cache vite ce qui est derrière elle. Trois vraies écorces selon `limb.w` : rugueuse et sombre
+ * (fougères, lianes, racines), claire et craquelée (grands arbres), annelée (palmiers) ; à 2, une canne verte et lisse.
+ * `high` : hauteur au-dessus du pied, en mètres.
+ */
+export function barkMaterial(tex: Textures, tint: N, normal: N, high: N): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
+  const limb: N = attribute('limb', 'vec4'), kind: N = limb.w, cane: N = step(1.5, kind).toVar(), palm: N = step(0.8, kind).mul(cane.oneMinus()).toVar(), pale: N = step(0.3, kind).mul(palm.oneMinus()).mul(cane.oneMinus()).toVar();
+  const layer: N = int(select(palm.greaterThan(0.5), float(BARKS.indexOf('stipe')), select(pale.greaterThan(0.5), float(BARKS.indexOf('hetre')), float(0))));
+  // Chaque arbre commence sa photo ailleurs : deux voisins n'ont pas la même tache au même endroit.
+  const at: N = (uv() as N).mul(vec2(1, select(pale.greaterThan(0.5), float(0.75), float(1)))).add(vec2(tint.mul(5.3).fract(), tint.mul(3.1).fract())).toVar();
+  const shot: N = gain((texture(tex.bark, at) as N).depth(layer).rgb).toVar(), p: N = positionWorld;
+  const patch: N = (texture(tex.noise, vec2(at.x.mul(0.31), at.y.mul(0.17)).add(tint.mul(7))) as N).r.toVar();
+  const rind: N = tex.rich ? (texture(tex.rind, at) as N).depth(layer).toVar() : vec3(0.5, 0.5, 0.6);
+  const n: N = (normal as N).toVertexStage().normalize().toVar();
+  const base: N = mix(mix(mix(vec3(0.15, 0.115, 0.083), mix(vec3(0.255, 0.24, 0.21), vec3(0.3, 0.262, 0.215), tint), pale), vec3(0.235, 0.215, 0.185), palm), vec3(0.2, 0.23, 0.07), cane);
+  // Par plaques, l'écorce d'un vieil arbre est tombée : dessous, un bois roux et fibreux.
+  const old: N = pale.mul(step(0.62, fract(tint.mul(5.7)))).toVar(), torn: N = smoothstep(0.585, 0.61, patch.add(shot.g.sub(1).mul(0.035))).mul(old).toVar();
+  const fibre: N = (texture(tex.noise, vec2(at.x.mul(2.3), at.y.mul(0.16))) as N).a;
+  const wood: N = mix(vec3(0.13, 0.062, 0.032), vec3(0.33, 0.17, 0.085), fibre);
+  // La mousse prend au pied, du côté abrité et sur le dessus des branches ; la terre tache le bas.
+  const side: N = n.x.mul(0.5).add(n.z.mul(-0.85)), foot: N = smoothstep(2.6, 0, high).toVar();
+  const moss: N = smoothstep(0.5, 0.78, patch.mul(0.55).add(side.mul(0.2)).add(foot.mul(0.32)).add(n.y.max(0).mul(0.35)).add(rind.z.sub(0.5).mul(0.24))).mul(cane.oneMinus()).mul(palm.mul(-0.75).add(1)).toVar();
+  const green: N = mix(vec3(0.035, 0.05, 0.012), vec3(0.1, 0.125, 0.03), (texture(tex.noise, p.xz.add(p.y).mul(1.9)) as N).g);
+  const cavity: N = smoothstep(0.1, 0.6, rind.z).mul(0.55).add(0.45);
+  const tone: N = mix(mix(base.mul(shot).mul(cavity), wood, torn), green, moss.mul(0.8)).mul(mix(float(1), float(0.62), smoothstep(0.45, 0, high))).mul(limb.y).mul(patch.mul(0.5).add(0.76)).toVar();
+  m.colorNode = tone.mul(soaked.mul(-0.35).add(1));
+  m.roughnessNode = mix(float(0.95), float(0.55), soaked.mul(0.7).max(cane.mul(0.6)));
+  if (tex.rich) {
+    // `u` tourne autour du tronc, `v` monte : le relief photographié s'oriente là-dessus.
+    const round: N = n.cross(vec3(0.02, 1, 0.01)).normalize().toVar(), rise: N = round.cross(n), bump: N = rind.xy.sub(0.5).mul(mix(float(2.6), float(1.2), torn.max(moss)));
+    m.normalNode = toView(n.add(round.mul(bump.x)).add(rise.mul(bump.y)).normalize());
+  } else m.normalNode = toView(n);
+  m.emissiveNode = tone.mul(filtered).mul(0.55);
   return m;
 }

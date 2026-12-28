@@ -157,7 +157,8 @@ export function createSky(tex: Textures, q: Quality) {
   const dome = new THREE.Mesh(sphere, material(true));
   dome.scale.setScalar(900);
   dome.frustumCulled = false;
-  dome.renderOrder = -10;
+  // En dernier des opaques : ni les étoiles ni les nuages ne se calculent derrière une colline ou un arbre.
+  dome.renderOrder = 10;
 
   const bakeDome = new THREE.Mesh(sphere, material(false));
   bakeDome.scale.setScalar(900);

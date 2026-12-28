@@ -9,7 +9,7 @@ Huit cases, le pied en bas au milieu (voir `HERB` dans src/world/herbs.ts) :
 """
 import os
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 from feuillage import S, bleed, cut, put
 from matieres import OUT, fetch, files
 
@@ -78,6 +78,35 @@ def clump(rand, blades, many, spread, tall, lean, wide=1.0, dark=0.5):
     return Image.fromarray(a, 'RGBA')
 
 
+def carpet(rand, blades, many, tall):
+    """Un pan de gazon : des brins fins sur toute la largeur, de hauteurs mêlées, de plus en plus rares vers les bords. Ni dôme ni bord net : une touffe ne se devine plus parmi les autres."""
+    out = Image.new('RGBA', (S, S))
+    # Le sommet ondule, sans jamais dessiner une boule.
+    wave = [rand.uniform(0, 6.28) for _ in range(3)]
+    for i in range(many):
+        t, x = i / many, rand.uniform(-1, 1)
+        if rand.uniform() < abs(x) ** 3 * 0.85: continue
+        crest = 0.8 + 0.12 * np.sin(x * 4.1 + wave[0]) + 0.1 * np.sin(x * 9.3 + wave[1]) + 0.06 * np.sin(x * 17 + wave[2])
+        long = rand.uniform(*tall) if rand.uniform() < 0.8 else rand.uniform(0.75, 1.0)
+        put(out, bend(blades[rand.integers(len(blades))], rand.normal() * 0.26 + x * 0.04), S / 2 + x * S * 0.45, S - 2, rand.normal() * 13 - x * 4, long * crest * (1 - 0.25 * t) * S, 0.46, 0.6 + 0.4 * t ** 0.6 * rand.uniform(0.8, 1.15))
+    a = np.asarray(out).copy()
+    x = np.abs(np.arange(S) - S / 2)
+    a[..., 3] = a[..., 3] * np.clip((S / 2 - 6 - x) / 10, 0, 1)[None]
+    return Image.fromarray(a, 'RGBA')
+
+
+def soften(cell, keep):
+    """Fond les brins dans leur touffe : chacun tire vers la couleur de ses voisins. Trop contrastés, ils se lisent comme des traits."""
+    a = np.asarray(cell, np.float32) / 255
+    wide = lambda k: np.asarray(Image.fromarray(np.clip(k * 255, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(46)), np.float32) / 255
+    # Le vide autour des brins ne compte pas dans la moyenne.
+    near = np.dstack([wide(a[..., i] * a[..., 3]) for i in range(3)]) / np.maximum(wide(a[..., 3]), 0.02)[..., None]
+    a[..., :3] = near + (a[..., :3] - near) * keep
+    # Un bord moins sec : la touffe se découpe en douceur.
+    a[..., 3] = np.asarray(cell.getchannel('A').filter(ImageFilter.GaussianBlur(1.1)), np.float32) / 255
+    return Image.fromarray(np.clip(a * 255 + 0.5, 0, 255).astype(np.uint8), 'RGBA')
+
+
 def lay(pieces):
     out = Image.new('RGBA', (S, S))
     for i, (leaf, angle) in enumerate(pieces):
@@ -98,8 +127,8 @@ if __name__ == '__main__':
     blond = [tint(b, *c) for b, c in zip(dry, ((1.0, 0.86, 0.56), (1.45, 1.12, 0.62), (1.0, 0.84, 0.54)))] + [tint(b, 1.35, 1.1, 0.62) for b in green[1:3]]
     ears = [ear(rand, 900, t) for t in ((176, 146, 92), (150, 118, 76), (190, 164, 112), (128, 96, 66))]
 
-    turf = clump(rand, fresh + fresh + blond[:2], 150, 330, (0.3, 0.8), 24, 0.42, 0.34)
-    wild = clump(rand, fresh + blond + blond, 80, 200, (0.5, 0.95), 15, 0.5, 0.4)
+    turf = carpet(rand, fresh * 5 + blond[:2], 400, (0.3, 0.8))
+    wild = clump(rand, fresh * 2 + blond, 150, 300, (0.4, 0.95), 14, 0.55, 0.5)
     for i in range(9):
         x = rand.normal() * 90
         put(wild, bend(ears[i % 4], rand.normal() * 0.12), S / 2 + x, S, -x * 0.13 + rand.normal() * 6, rand.uniform(0.75, 0.97) * S, 0.7)
@@ -107,7 +136,7 @@ if __name__ == '__main__':
     for i in range(15):
         x = rand.normal() * 110
         put(stalks, bend(ears[rand.integers(4)], rand.normal() * 0.14), S / 2 + x, S, -x * 0.07 + rand.normal() * 4, rand.uniform(0.6, 0.98) * S, 0.8, rand.uniform(0.7, 1.1))
-    rush = clump(rand, fresh * 3 + [tint(b, 1.15, 1.12, 0.5) for b in green] + blond[:1], 110, 120, (0.5, 1.0), 25, 0.42, 0.36)
+    rush = clump(rand, fresh * 4 + [tint(b, 1.05, 1.08, 0.5) for b in green] + blond[:1], 150, 200, (0.45, 1.0), 21, 0.46, 0.5)
 
     leaves = [piece(vine, 60, 92, 102, 165), piece(vine, 128, 316, 246, 390), piece(vine, 242, 316, 352, 390), piece(vine, 220, 262, 300, 305)]
     upright = [leaves[0].rotate(-25, expand=True), leaves[1].rotate(55, Image.BICUBIC, expand=True), leaves[2].rotate(50, Image.BICUBIC, expand=True)]
@@ -138,9 +167,11 @@ if __name__ == '__main__':
     broad = clump(rand, fresh, 30, 260, (0.2, 0.45), 40, 0.6, 0.4)
     for i in range(17):
         x = (i % 9 - 4) / 4
-        put(broad, tint(dock[3 if i % 8 == 5 else i % 3], 0.95, 1.02, 0.72), S / 2 + x * 60, S, -x * 52 + rand.normal() * 8, rand.uniform(0.5, 0.86) * S * (1 - 0.25 * abs(x)), 0.8, 0.5 + 0.5 * i / 17)
+        put(broad, tint(dock[3 if i % 8 == 5 else i % 3], 0.95, 1.02, 0.72), S / 2 + x * 60, S, -x * 52 + rand.normal() * 8, rand.uniform(0.44, 0.76) * S * (1 - 0.3 * abs(x)), 0.72, 0.5 + 0.5 * i / 17)
     dead = lay([(tint(leaves[0], 0.95, 0.72, 0.55), 10), (tint(piece(vine, 298, 58, 385, 104), 0.85, 0.62, 0.5), 35), (dock[3], 20), (piece(vine, 60, 125, 372, 330, 215, 232), 8)])
 
+    turf, wild, stalks, rush = (soften(c, k) for c, k in ((turf, 0.62), (wild, 0.6), (stalks, 0.7), (rush, 0.6)))
+    purple, yellow, broad = (soften(c, 0.75) for c in (purple, yellow, broad))
     cells = [turf, wild, stalks, rush, purple, yellow, broad, dead]
     page = Image.new('RGBA', (4 * S, 2 * S))
     for i, c in enumerate(cells):

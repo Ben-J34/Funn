@@ -1,0 +1,105 @@
+import * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mix, normalWorldGeometry, positionWorld, smoothstep, texture, vec3 } from 'three/tsl';
+import { rng } from '../core/noise';
+import { isle } from './isle';
+import { filtered } from './materials';
+import { scanMaterial, type Models } from './models';
+import { heightAt, jungle, slopeAt } from './terrain';
+import type { Textures } from './textures';
+import type { N } from './tsl';
+
+/** Bois mort de la jungle : grands troncs couchés, bûches et souches, gagnés par la mousse. On s'y cogne, on ne les ramasse pas. */
+export type Wreckage = 'chablis' | 'tronc' | 'souche' | 'chicot';
+export interface Fallen { kind: Wreckage; x: number; z: number; yaw: number; size: number }
+
+/** Demi-longueur et demi-largeur au sol, taille 1. Le modèle s'allonge selon x. */
+export const REACH: Record<Wreckage, [number, number]> = { chablis: [2, 0.42], tronc: [1.5, 0.15], souche: [0.62, 0.62], chicot: [0.62, 0.62] };
+/** Combien il y en a sur la première île, et enfoncement dans la terre. */
+const MANY: Record<Wreckage, [number, number]> = { chablis: [15, 0.12], souche: [13, 0.08], chicot: [12, 0.07], tronc: [20, 0.04] };
+
+/** Points du sol que couvre un morceau, un tous les soixante centimètres. */
+export function footprint({ kind, x, z, yaw, size }: Fallen): { x: number; z: number; radius: number }[] {
+  const [long, wide] = REACH[kind], radius = wide * size, half = Math.max(0, long * size - radius), n = Math.ceil(half / 0.3);
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const s = n ? (i / n) * 2 * half - half : 0;
+    return { x: x + Math.cos(yaw) * s, z: z - Math.sin(yaw) * s, radius };
+  });
+}
+
+interface Round { x: number; z: number; radius: number }
+/** Toujours les mêmes, dans l'ombre des grands arbres ; `taken` : troncs, rochers, ouvrages et lieux des habitants. */
+export function fallenWood(taken: readonly Round[]): Fallen[] {
+  const rand = rng(515), out: Fallen[] = [], feet: Round[] = [], wide = isle.id === 'grande' ? 2.3 : 1;
+  for (const kind of Object.keys(MANY) as Wreckage[]) {
+    for (let i = 0, tries = 0; i < MANY[kind][0] * wide && tries < 6000; tries++) {
+      const f: Fallen = { kind, x: (rand() - 0.5) * 2 * isle.reach, z: (rand() - 0.5) * 2 * isle.reach, yaw: rand() * 6.283, size: (kind === 'chablis' ? 1.05 : 0.8) + rand() * 0.45 }, h = heightAt(f.x, f.z);
+      if (h < 2 || jungle(f.x, f.z, h) < 0.5 || slopeAt(f.x, f.z) > 0.42) continue;
+      const mine = footprint(f);
+      // Il repose sur toute sa longueur, et l'on passe toujours entre lui et ce qui l'entoure.
+      if (mine.some((p) => Math.abs(heightAt(p.x, p.z) - h) > 0.25 + 0.4 * Math.hypot(p.x - f.x, p.z - f.z))) continue;
+      if (mine.some((p) => taken.some((t) => Math.hypot(t.x - p.x, t.z - p.z) < t.radius + p.radius + 0.75) || feet.some((t) => Math.hypot(t.x - p.x, t.z - p.z) < t.radius + p.radius + 1.6))) continue;
+      out.push(f);
+      feet.push(...mine);
+      i++;
+    }
+  }
+  return out;
+}
+
+export interface Deadwood {
+  pieces: { mesh: THREE.Mesh; radius: number }[];
+  /** Forme allégée, à fondre dans celle des rochers. */
+  solid: THREE.BufferGeometry[];
+  /** Cercles couverts au sol : rien n'y pousse, personne n'y passe. */
+  feet: Round[];
+  near(x: number, z: number, reach: number): boolean;
+}
+
+const up = new THREE.Vector3(0, 1, 0);
+
+/** Couleurs : le grand tronc garde son bois roux, les autres tirent vers le gris de la terre. */
+const TINT: Record<Wreckage, [number, number, number]> = { chablis: [1.5, 1.32, 1.12], tronc: [1.2, 1.08, 0.92], souche: [1.35, 1.2, 1], chicot: [1.35, 1.2, 1] };
+
+export async function createDeadwood(tex: Textures, models: Models, spots: readonly Fallen[]): Promise<Deadwood> {
+  const pieces: Deadwood['pieces'] = [], solid: THREE.BufferGeometry[] = [], feet: Round[] = [];
+  const kinds = (Object.keys(REACH) as Wreckage[]).filter((k) => models[k]);
+  if (kinds.length) {
+    const tool = (await import('meshoptimizer/simplifier')).MeshoptSimplifier;
+    await tool.ready;
+    for (const kind of kinds) {
+      const model = models[kind]!, m = scanMaterial(model, TINT[kind], 0.85, 0.95, 1.3), p: N = positionWorld, bare: N = m.colorNode as N;
+      const patch: N = (texture(tex.noise, p.xz.mul(0.23).add(p.y.mul(0.19))) as N).g, blade: N = (texture(tex.noise, p.xz.mul(1.9).add(p.y)) as N).g;
+      const moss: N = smoothstep(0.62, 0.95, (normalWorldGeometry as N).y.mul(0.5).add(patch.mul(0.85)).add(blade.sub(0.5).mul(0.4))).mul(0.85);
+      const tone: N = mix(bare, mix(vec3(0.05, 0.068, 0.018), vec3(0.135, 0.16, 0.042), blade), moss).toVar();
+      m.colorNode = tone;
+      m.emissiveNode = tone.mul(filtered).mul(0.5);
+      const from = model.geo, at = from.attributes.position.array as Float32Array, all = Uint32Array.from(from.index!.array);
+      const [index] = tool.simplify(all, at, 3, 420, 0.2), light = new THREE.BufferGeometry(), used = [...new Set(index)], rank = new Map(used.map((v, i) => [v, i]));
+      for (const name of ['position', 'normal']) {
+        const a = from.attributes[name];
+        light.setAttribute(name, new THREE.BufferAttribute(new Float32Array(used.flatMap((i) => [a.getX(i), a.getY(i), a.getZ(i)])), 3));
+      }
+      light.setIndex(Array.from(index, (i) => rank.get(i)!));
+      for (const f of spots) {
+        if (f.kind !== kind) continue;
+        const e = Math.max(0.6, REACH[kind][0] * f.size * 0.7), n = new THREE.Vector3(heightAt(f.x - e, f.z) - heightAt(f.x + e, f.z), 2 * e, heightAt(f.x, f.z - e) - heightAt(f.x, f.z + e)).normalize();
+        const mesh = new THREE.Mesh(from, m);
+        mesh.position.set(f.x, heightAt(f.x, f.z) - MANY[kind][1] * f.size, f.z);
+        mesh.quaternion.setFromUnitVectors(up, n).multiply(new THREE.Quaternion().setFromAxisAngle(up, f.yaw));
+        mesh.scale.setScalar(f.size);
+        mesh.updateMatrixWorld(true);
+        mesh.castShadow = mesh.receiveShadow = true;
+        pieces.push({ mesh, radius: REACH[kind][0] * f.size });
+        solid.push(light.clone().applyMatrix4(mesh.matrixWorld));
+        feet.push(...footprint(f));
+      }
+    }
+  }
+  return { pieces, solid, feet, near: (x, z, reach) => feet.some((f) => Math.hypot(f.x - x, f.z - z) < f.radius + reach) };
+}
+
+/** Rochers et bois mort ne font qu'un pour ce qui s'y cogne, s'y pose ou les contourne. */
+export function harden(collider: THREE.Mesh, solid: readonly THREE.BufferGeometry[]): void {
+  if (solid.length) collider.geometry = mergeGeometries([collider.geometry, ...solid]);
+}

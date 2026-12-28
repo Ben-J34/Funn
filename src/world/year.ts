@@ -17,7 +17,7 @@ export function turnYear(days: number, soaked: number): void {
   frost.value = frostAt(days) * (1 - Math.min(1, soaked * 1.5));
 }
 
-const clarity = (tone: N): N => tone.dot(vec3(0.3, 0.6, 0.1));
+export const clarity = (tone: N): N => tone.dot(vec3(0.3, 0.6, 0.1));
 /** Vient d'un pied après l'autre : `own`, de 0 à 1, dit lequel. */
 const oneByOne = (share: N, own: N): N => smoothstep(own.mul(0.6), own.mul(0.6).add(0.4), share);
 

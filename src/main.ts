@@ -44,6 +44,7 @@ import { Swarms } from './world/swarms';
 import { turnYear } from './world/year';
 import { Raft } from './world/raft';
 import { Tackle } from './world/tackle';
+import { createDeadwood, fallenWood, harden } from './world/deadwood';
 import { Forest, plantJungle } from './world/forest';
 import { createTrees, loadTrees } from './world/plants';
 import { clearOfRock, createRocks, rockGeometry } from './world/rocks';
@@ -126,6 +127,10 @@ async function boot(): Promise<void> {
   const forest = new Forest(q, tex, trunks, (x, z) => ground.at(x, z));
   scene.add(forest.group);
   if (trees) scene.add(trees.group);
+  // Le bois mort se pose après les arbres, et s'ajoute à ce que l'on contourne.
+  const dead = await createDeadwood(tex, models, fallenWood([...trunks, ...rocks.boulders.map((b) => ({ x: b.mesh.position.x, z: b.mesh.position.z, radius: b.size })), ...builtPlaces().map((b) => ({ ...b, radius: 2.6 })), ...(first ? [] : CLEARED)]));
+  harden(rocks.collider, dead.solid);
+  for (const { mesh, radius } of dead.pieces) zones.addStaged(mesh, [mesh.geometry], radius, Infinity, q.herbRange);
   const items = new Items(tex, models, rocks.collider, trunks), traces = first ? null : createTraces(items, tex);
   if (traces) scene.add(traces.group);
 
@@ -147,8 +152,10 @@ async function boot(): Promise<void> {
   const animals = new Animals(items, forest, q.smallShadows ? 16 : 9);
   const swarms = new Swarms(q, tex);
   // Le foyer des autres a, lui aussi, son sol battu.
-  const beaten = first ? [] : [{ ...HEARTH, radius: 3.4 }], camp = new Camp(items, (ground) => zones.setBare([...ground, ...beaten]));
-  zones.setBare(beaten);
+  const beaten = first ? [] : [{ ...HEARTH, radius: 3.4 }];
+  // Autour du bois mort, une clairière de feuilles : sinon les fougères le cachent.
+  const under = [...beaten, ...dead.feet.map((f) => ({ ...f, radius: f.radius + 0.55 }))], camp = new Camp(items, (ground) => zones.setBare([...ground, ...under]));
+  zones.setBare(under);
   items.planks = player.planks = (x, z) => camp.deckAt(x, z);
   camp.onJetty = (all) => player.setDecks(all.map(jettyDeck));
   if (!first) {
@@ -165,7 +172,7 @@ async function boot(): Promise<void> {
     effects.ignite(embers, 1e7, 0.4);
   }
   // Ceux qui vivent ici. Si leurs fichiers manquent, l'île se joue sans eux.
-  const people = await folkFiles, solid = (x: number, z: number, reach: number) => forest.near(x, z, reach) || camp.closed(x, z, reach), folk = people && new Folk(people, items, solid, load()?.lands.grande?.folk);
+  const people = await folkFiles, solid = (x: number, z: number, reach: number) => forest.near(x, z, reach) || dead.near(x, z, reach) || camp.closed(x, z, reach), folk = people && new Folk(people, items, solid, load()?.lands.grande?.folk);
   if (people) scene.add(...people.map((p) => p.group));
   Person.floor = (x, z) => camp.deckAt(x, z) ?? heightAt(x, z);
   // Ceux qui viendront peut-être : chargés seulement quand un grenier est debout.
@@ -211,7 +218,7 @@ async function boot(): Promise<void> {
   const eye = new THREE.Vector3();
   const clock = new THREE.Timer();
   await forge.ready;
-  rootShade(tex, [...rocks.boulders.map((b): [number, number, number] => [b.mesh.position.x, b.mesh.position.z, b.size * 0.75]), ...trunks.map((t): [number, number, number] => [t.x, t.z, t.radius * 0.4])]);
+  rootShade(tex, [...rocks.boulders.map((b): [number, number, number] => [b.mesh.position.x, b.mesh.position.z, b.size * 0.75]), ...trunks.map((t): [number, number, number] => [t.x, t.z, t.radius * 0.4]), ...dead.feet.map((f): [number, number, number] => [f.x, f.z, f.radius * 0.6])]);
   wind.update(0, climate.days, climate.sun[1], climate.clouds);
   shareWind();
   turnYear(climate.days, climate.soaked);

@@ -1,12 +1,13 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, Loop, builtinAOContext, exp, float, getViewPosition, interleavedGradientNoise, lightShadowMatrix, mix, mrt, normalView, pass, renderOutput, rtt, saturation, screenCoordinate, screenSize, screenUV, smoothstep, texture, uniform, vec2, vec3, vec4,
+  context, Fn, If, Loop, builtinAOContext, exp, float, getViewPosition, interleavedGradientNoise, lightShadowMatrix, mix, mrt, normalView, pass, renderOutput, rtt, saturation, screenCoordinate, screenSize, screenUV, smoothstep, texture, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { thick } from '../world/mist';
 import type { N } from '../world/tsl';
+import { Pace } from './pace';
 import type { Quality } from './quality';
 import { VEIL, raysAt } from './sunrays';
 
@@ -83,9 +84,11 @@ export function smoothShadow(size: number, wide: boolean): N {
 /** Calque de ce que l'occlusion ambiante ignore : herbe, feuilles, menus objets. Elle les redessinerait pour rien. */
 export const DETAIL = 1;
 
-/** Sous ce débit pendant trois secondes, on réduit la résolution, jamais en dessous du minimum. */
-const COMFORT_FPS = 45, SMOOTH_FPS = 56;
-const MIN_PIXEL_RATIO = 0.7;
+/**
+ * Pour les feuilles et les herbes (`material.contextNode`) : quatre lectures d'ombre au lieu de neuf. Elles couvrent l'écran plusieurs
+ * fois et leur ombre se perd dans leur propre détail.
+ */
+export const leafShade = (q: Quality): N => context({ shadowFilter: smoothShadow(q.shadowSize, false) } as object) as N;
 
 /** Crée le moteur de rendu. Three bascule seul en WebGL2 sans WebGPU ; ?gl=1 force ce repli. */
 export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise<View> {
@@ -102,13 +105,13 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
   renderer.toneMappingExposure = 0.9;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio, q.minPixelRatio), q.maxPixelRatio));
+  const most = Math.min(Math.max(devicePixelRatio, q.minPixelRatio), q.maxPixelRatio), pace = new Pace(devicePixelRatio, Math.min(most, Math.max(devicePixelRatio, q.startPixelRatio)), most);
+  renderer.setPixelRatio(pace.ratio);
   renderer.setSize(innerWidth, innerHeight, false);
   await renderer.init();
 
   const isWebGPU = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
   let pipeline: THREE.RenderPipeline | null = null;
-  let slow = 0;
   let finish: ((rays: N, last: boolean) => N) | null = null, dressed = false, away: ((uv: N) => N) | null = null, deepOf: N | null = null, air: N | null = null;
   /** Force des rayons : le soleil est-il dans le champ, ou tout près ? */
   const beams: N = uniform(0), gaze = new THREE.Vector3();
@@ -118,12 +121,8 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
     renderer,
     backend: isWebGPU ? 'WebGPU' : 'WebGL2',
     adapt(fps) {
-      const ratio = renderer.getPixelRatio();
-      // La finesse en plus de l'écran est un luxe : on la rend dès que l'image n'est plus tout à fait fluide.
-      slow = fps < (ratio > devicePixelRatio ? SMOOTH_FPS : COMFORT_FPS) ? slow + 1 : 0;
-      if (slow < 6 || ratio <= MIN_PIXEL_RATIO) return;
-      slow = 0;
-      renderer.setPixelRatio(Math.max(MIN_PIXEL_RATIO, ratio * 0.85));
+      const ratio = pace.measure(fps);
+      if (ratio) renderer.setPixelRatio(ratio);
     },
     render(scene, camera) {
       if (!q.post) {

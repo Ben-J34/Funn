@@ -5,8 +5,9 @@ export interface Quality {
   name: QualityName;
   /** Densité de pixels maximale. */
   maxPixelRatio: number;
-  /** Et minimale au départ : un écran ordinaire est dessiné plus fin qu'il n'est, puis réduit. Rien n'adoucit mieux les herbes. */
+  /** Un écran ordinaire est dessiné plus fin qu'il n'est (rien n'adoucit mieux les herbes) : à ce point si l'image est fluide, et à celui-ci au départ (`Pace`). */
   minPixelRatio: number;
+  startPixelRatio: number;
   msaa: boolean;
   /** Occlusion ambiante, bloom et étalonnage. */
   post: boolean;
@@ -31,15 +32,13 @@ export interface Quality {
   /** Part des triangles d'un bloc scanné, vu de près. */
   boulderShare: number;
   treeDetail: number;
-  /** Galets, touffes d'herbe et buissons par mètre carré où ils poussent, et distance où ils disparaissent. */
+  /** Galets et buissons par mètre carré où ils poussent, et distance où ils disparaissent. */
   pebbles: number;
-  grass: number;
   shrubs: number;
   detailRange: number;
-  /** Touffes d'herbes mêlées (cartes) par mètre carré de prairie, et leur portée ; portée des brins modelés, plus courte. */
+  /** Touffes d'herbes mêlées (cartes) par mètre carré de prairie, et leur portée. */
   herbs: number;
   herbRange: number;
-  bladeRange: number;
   /** Paquets de feuilles mortes par mètre carré de sous-bois. */
   litter: number;
   /** Image des nuages : son côté, les pas du rayon, et en combien de bandes on la recalcule. */
@@ -74,6 +73,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     name: 'pc',
     maxPixelRatio: 1.75,
     minPixelRatio: 1.5,
+    startPixelRatio: 1.25,
     msaa: true,
     post: true,
     shadowSize: 2560,
@@ -90,12 +90,10 @@ const QUALITIES: Record<QualityName, Quality> = {
     boulderShare: 1,
     treeDetail: 1,
     pebbles: 2.6,
-    grass: 5,
     shrubs: 0.2,
     detailRange: 58,
     herbs: 11,
     herbRange: 70,
-    bladeRange: 22,
     litter: 3.4,
     cloudSize: 1536,
     cloudSteps: 26,
@@ -116,6 +114,7 @@ const QUALITIES: Record<QualityName, Quality> = {
     name: 'mobile',
     maxPixelRatio: 1.5,
     minPixelRatio: 1,
+    startPixelRatio: 1,
     msaa: true,
     post: false,
     shadowSize: 2048,
@@ -132,12 +131,10 @@ const QUALITIES: Record<QualityName, Quality> = {
     boulderShare: 0.45,
     treeDetail: 0.45,
     pebbles: 1.3,
-    grass: 3,
     shrubs: 0.14,
     detailRange: 34,
     herbs: 6.5,
     herbRange: 40,
-    bladeRange: 16,
     litter: 1.1,
     cloudSize: 768,
     cloudSteps: 16,

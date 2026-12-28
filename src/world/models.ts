@@ -5,7 +5,7 @@ import type { N } from './tsl';
 
 /** Modèle scanné (Poly Haven, CC0), allégé par `tools/modeles.py`. */
 export interface Model { geo: THREE.BufferGeometry; map: THREE.Texture; relief: THREE.Texture }
-type Scan = 'pierre' | 'silex' | 'coquillage' | 'tronc';
+type Scan = 'pierre' | 'silex' | 'coquillage' | 'tronc' | 'chablis' | 'souche' | 'chicot';
 /** `main` (le bras du joueur) garde ses os : `HandRig` les plie ; `peau` va avec. */
 export type Models = Partial<Record<Scan, Model>> & { main?: THREE.SkinnedMesh; peau?: SkinMaps; /** Blocs scannés, forme seule. */ rochers?: THREE.BufferGeometry[] };
 

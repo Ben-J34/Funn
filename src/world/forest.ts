@@ -2,8 +2,8 @@ import * as THREE from 'three/webgpu';
 import { Fn, attribute, cos, positionGeometry, sin, time, uniform, vec3 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import { rng } from '../core/noise';
-import { DETAIL } from '../core/renderer';
-import { Sculpt, foliageMaterial } from './foliage';
+import { DETAIL, leafShade } from '../core/renderer';
+import { Sculpt, barkMaterial, foliageMaterial } from './foliage';
 import { evergreen } from './year';
 import { blown, gustAt, windForce } from './gusts';
 import { TREES, shakeTree } from './plants';
@@ -41,14 +41,20 @@ function crown(s: Sculpt, level: number, rand: () => number, clumps: Clump[], ma
 }
 
 /** Grand arbre à cime étalée : contreforts, lianes, fougères perchées. `level` : 0 de près, 2 de loin. */
-function giant(level: number): THREE.BufferGeometry {
-  const rand = rng(31), s = new Sculpt(v(0, 5.6, 0)), sides = [9, 6, 4][level];
+function giant(level: number): Sculpt {
+  const rand = rng(31), s = new Sculpt(v(0, 5.6, 0)), sides = [18, 7, 4][level], rings = [13, 5, 3][level];
   const lean = (t: number) => v(0.5 * t * t, 5.4 * t, -0.35 * t * t);
-  s.tube(Array.from({ length: [7, 5, 3][level] }, (_, i) => lean(i / ([7, 5, 3][level] - 1))), (t) => 0.2 + 0.1 * (1 - t) + 0.3 * Math.exp(-t * 11), sides, 0.35, () => 0, 0.8);
+  // Des côtes partent des racines et s'effacent en montant ; plus haut, le fût garde des méplats et des bosses.
+  const ribs = (t: number, a: number) => 1 + (0.34 * Math.exp(-t * 13) + 0.045) * Math.cos(a * 5 + t * 2.2 + 0.7) + 0.05 * Math.sin(a * 3 - t * 9) + 0.035 * Math.sin(a * 2 + t * 21);
+  // Des anneaux serrés au pied, où tout se joue.
+  s.tube(Array.from({ length: rings }, (_, i) => lean((i / (rings - 1)) ** (level ? 1 : 1.7))), (t, a) => {
+    const up = level ? t : t ** 1.7;
+    return (0.2 + 0.1 * (1 - up) + 0.3 * Math.exp(-up * 11)) * (level ? 1 : ribs(up, a));
+  }, sides, 0.35, () => 0, 0.85);
   const fork = lean(1), limbs = [6, 5, 3][level];
   for (let i = 0; i < limbs; i++) {
     const a = i * 2.4 + 0.4, out = v(Math.cos(a), 0, Math.sin(a)), long = 2.1 + rand() * 1.1;
-    s.tube((level === 2 ? [0, 1] : [0, 0.4, 1]).map((t) => fork.clone().add(v(0, -0.5 + 1.75 * t ** 0.8, 0)).addScaledVector(out, long * t)), (t) => 0.13 - 0.09 * t, level ? 3 : 5, 0.35, (t) => t * 0.1, 0.55);
+    s.tube((level === 2 ? [0, 1] : [0, 0.4, 1]).map((t) => fork.clone().add(v(0, -0.5 + 1.75 * t ** 0.8, 0)).addScaledVector(out, long * t)), (t) => 0.13 - 0.09 * t, level ? 3 : 7, 0.35, (t) => t * 0.1, 0.62);
   }
   crown(s, level, rand, [
     { at: fork.clone().add(v(0.1, 1.75, -0.1)), wide: 1.65, high: 1.05 },
@@ -69,11 +75,11 @@ function giant(level: number): THREE.BufferGeometry {
       s.frond({ at: lean(t).add(v(Math.cos(a) * 0.17, 0, Math.sin(a) * 0.17)), dir: out, long: 0.85, wide: 0.42, cell: 'fronde', steps: 3, droop: 1.9, shade: [0.4, 0.85], flex: [0, 0.5] });
     }
   }
-  return s.build();
+  return s;
 }
 
 /** Fougère arborescente : un stipe sombre et velu, une couronne de frondes, une jupe de frondes mortes. */
-function treeFern(level: number): THREE.BufferGeometry {
+function treeFern(level: number): Sculpt {
   const s = new Sculpt(v(0, 2.2, 0)), top = v(0.22, 3.05, 0.1), rand = rng(8);
   const path = (t: number) => v(top.x * t * t, top.y * t, top.z * t * t);
   s.tube(Array.from({ length: [6, 4, 2][level] }, (_, i) => path(i / ([6, 4, 2][level] - 1))), (t) => 0.1 + 0.07 * Math.exp(-t * 7) + 0.035 * t * t, [8, 5, 3][level], 0, () => 0, 0.75);
@@ -86,11 +92,11 @@ function treeFern(level: number): THREE.BufferGeometry {
     const a = i * 2.2 + 0.7;
     s.frond({ at: top.clone().add(v(Math.cos(a) * 0.1, -0.12, Math.sin(a) * 0.1)), dir: v(Math.cos(a), -0.1, Math.sin(a)), long: 1.35, wide: 0.5, cell: 'fronde', steps: 3, droop: 2.3, shade: [0.35, 0.7], flex: [0, 0.4], dry: 1 });
   }
-  return s.build();
+  return s;
 }
 
 /** Palmier penché vers la mer. */
-function palm(level: number): THREE.BufferGeometry {
+function palm(level: number): Sculpt {
   const top = v(1.25, 6.1, 0), s = new Sculpt(v(1.2, 4.9, 0)), rand = rng(17);
   const path = (t: number) => v(top.x * t ** 1.8, top.y * t, 0);
   s.tube(Array.from({ length: [9, 5, 3][level] }, (_, i) => path(i / ([9, 5, 3][level] - 1))), (t) => 0.105 + 0.03 * (1 - t) + 0.12 * Math.exp(-t * 14), [8, 5, 3][level], 0.85, () => 0, 0.85);
@@ -99,11 +105,11 @@ function palm(level: number): THREE.BufferGeometry {
     const a = i * 2.39996, rise = 1.25 - 1.5 * (i / many), long = 3.3 + rand() * 0.5;
     s.frond({ at: top.clone(), dir: v(Math.cos(a), rise, Math.sin(a)), long, wide: level === 2 ? 1.3 : 1.05, cell: 'palme', steps: [6, 3, 2][level], droop: 1.75, fold: level ? 0 : 0.55, shade: [0.42, 1], flex: [0, 1], dry: i > many - 3 ? 0.9 : 0 });
   }
-  return s.build();
+  return s;
 }
 
 /** Touffe de bambous : des cannes qui s'écartent et ploient sous leur feuillage. */
-function bamboo(level: number): THREE.BufferGeometry {
+function bamboo(level: number): Sculpt {
   const s = new Sculpt(v(0, 3.4, 0)), rand = rng(23), canes = [10, 7, 4][level], steps = [6, 4, 3][level];
   for (let i = 0; i < canes; i++) {
     const a = i * 2.39996, r = 0.1 + 0.34 * Math.sqrt(i / canes), tall = 5.2 + rand() * 2.2, bow = 0.9 + rand() * 1.3, out = v(Math.cos(a), 0, Math.sin(a));
@@ -115,11 +121,11 @@ function bamboo(level: number): THREE.BufferGeometry {
       s.frond({ at: path(t), dir: v(Math.cos(turn), 0.35 + rand() * 0.3, Math.sin(turn)).addScaledVector(out, 0.5), long, wide: long * 0.5, cell: 'palme', steps: level === 2 ? 1 : 2, droop: 1.5, shade: [0.45 + 0.25 * t, 0.7 + 0.3 * t], flex: [0.3 * t, 1.1], roll: (rand() - 0.5) * 1.2 });
     }
   }
-  return s.build();
+  return s;
 }
 
 /** Palétuvier : perché sur ses racines, les pieds dans la vase, une cime basse et étalée. */
-function mangrove(level: number): THREE.BufferGeometry {
+function mangrove(level: number): Sculpt {
   const s = new Sculpt(v(0, 3, 0)), rand = rng(29), fork = v(0.2, 2.5, 0.1), sides = [6, 4, 3][level];
   s.tube([v(0, 0.95, 0), v(0.05, 1.7, 0.03), fork], (t) => 0.16 - 0.04 * t, sides + 1, 0.5, () => 0, 0.75);
   for (let i = 0; i < [11, 8, 5][level]; i++) {
@@ -135,10 +141,10 @@ function mangrove(level: number): THREE.BufferGeometry {
     const a = i * 2.2 + 0.6, out = i ? 0.95 + 0.4 * ((i * 0.618) % 1) : 0.1;
     return { at: fork.clone().add(v(Math.cos(a) * out, 0.75 + (i ? 0.45 * ((i * 0.382) % 1) : 0.65), Math.sin(a) * out)), wide: 0.95, high: 0.55 };
   }), [50, 24, 13][level], [1.0, 1.45, 1.9][level]);
-  return s.build();
+  return s;
 }
 
-const SHAPES: Record<Species, { build(level: number): THREE.BufferGeometry; tall: number; wide: number; trunk: number }> = {
+const SHAPES: Record<Species, { build(level: number): Sculpt; tall: number; wide: number; trunk: number }> = {
   geant: { build: giant, tall: 9.2, wide: 4.6, trunk: 0.34 },
   arborescente: { build: treeFern, tall: 4.4, wide: 2.6, trunk: 0.16 },
   palmier: { build: palm, tall: 7.6, wide: 3.9, trunk: 0.17 },
@@ -156,7 +162,7 @@ export interface Trunk {
   hidden: boolean;
 }
 
-interface Batch { mesh: THREE.Mesh; geometry: THREE.InstancedBufferGeometry; spot: THREE.InstancedBufferAttribute; form: THREE.InstancedBufferAttribute; n: number; stamp: number }
+interface Batch { /** Le bois, puis les feuilles : mêmes points, mêmes arbres. */ meshes: THREE.Mesh[]; geometries: THREE.InstancedBufferGeometry[]; spot: THREE.InstancedBufferAttribute; form: THREE.InstancedBufferAttribute; n: number; stamp: number }
 
 /** Troncs rangés par carrés de 4 m : on n'interroge que les voisins. */
 export class Plots {
@@ -247,8 +253,9 @@ export class Forest {
     this.order = trunks.map((_, i) => i);
     const spot: N = attribute('spot', 'vec4'), form: N = attribute('form', 'vec4'), limb: N = attribute('limb', 'vec4');
     const c: N = cos(spot.w), s: N = sin(spot.w), spun = (p: N): N => vec3(p.x.mul(c).add(p.z.mul(s)), p.y, p.z.mul(c).sub(p.x.mul(s)));
-    const material = foliageMaterial(tex, form.z, spun(attribute('normal', 'vec3')));
-    material.positionNode = Fn(() => {
+    const facing: N = spun(attribute('normal', 'vec3')), leaves = foliageMaterial(tex, form.z, facing), bark = barkMaterial(tex, form.z, facing, (positionGeometry as N).y.mul(form.y).max(0).toVertexStage());
+    leaves.contextNode = leafShade(q);
+    leaves.positionNode = bark.positionNode = Fn(() => {
       const p: N = spun((positionGeometry as N).mul(form.xyx)).toVar(), h: N = p.y.max(0).toVar();
       // L'arbre entier plie, ses feuilles frémissent, les lianes balancent.
       const phase: N = spot.x.mul(0.35).add(spot.z.mul(0.21)), gust: N = gustAt(spot).toVar();
@@ -261,23 +268,28 @@ export class Forest {
 
     const make = (species: Species): Batch[] => [0, 1, 2].map((level) => {
       // Le mobile commence à la deuxième finesse.
-      const base = SHAPES[species].build(q.treeDetail < 1 ? Math.min(2, level + 1) : level);
-      const n = trunks.filter((t) => t.species === species).length, geometry = new THREE.InstancedBufferGeometry();
-      geometry.instanceCount = 0;
-      geometry.index = base.index;
-      for (const [name, a] of Object.entries(base.attributes)) geometry.setAttribute(name, a);
+      const shape = SHAPES[species].build(q.treeDetail < 1 ? Math.min(2, level + 1) : level), base = shape.build('bois'), crown = shape.build('feuilles');
+      const n = trunks.filter((t) => t.species === species).length;
       const buffer = () => new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, n) * 4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
-      const batch: Batch = { geometry, spot: buffer(), form: buffer(), mesh: new THREE.Mesh(geometry, material), n: 0, stamp: -1 };
-      geometry.setAttribute('spot', batch.spot);
-      geometry.setAttribute('form', batch.form);
-      // Le tri se fait ici, arbre par arbre.
-      batch.mesh.frustumCulled = false;
-      batch.mesh.castShadow = level < 2;
-      // Le lointain en dernier, derrière tout ce qui le masque déjà.
-      batch.mesh.renderOrder = level === 2 ? 1 : 0;
-      batch.mesh.receiveShadow = true;
-      batch.mesh.layers.set(DETAIL);
-      this.group.add(batch.mesh);
+      const batch: Batch = { geometries: [], spot: buffer(), form: buffer(), meshes: [], n: 0, stamp: -1 };
+      for (const [index, material] of [[base.index!, bark], [crown.index!, leaves]] as const) {
+        const geometry = new THREE.InstancedBufferGeometry(), mesh = new THREE.Mesh(geometry, material);
+        geometry.instanceCount = 0;
+        geometry.index = index;
+        for (const [name, a] of Object.entries(base.attributes)) geometry.setAttribute(name, a);
+        geometry.setAttribute('spot', batch.spot);
+        geometry.setAttribute('form', batch.form);
+        // Le tri se fait ici, arbre par arbre.
+        mesh.frustumCulled = false;
+        mesh.castShadow = level < 2;
+        // Les troncs d'abord : ils cachent ce qui est derrière. Le feuillage lointain en dernier.
+        mesh.renderOrder = material === bark ? -1 : level === 2 ? 1 : 0;
+        mesh.receiveShadow = true;
+        mesh.layers.set(DETAIL);
+        batch.geometries.push(geometry);
+        batch.meshes.push(mesh);
+        this.group.add(mesh);
+      }
       return batch;
     });
     this.batches = Object.fromEntries((Object.keys(SHAPES) as Species[]).filter((s) => trunks.some((t) => t.species === s)).map((s) => [s, make(s)]));
@@ -328,8 +340,8 @@ export class Forest {
       this.shown++;
     }
     all.forEach((b, k) => {
-      b.geometry.instanceCount = b.n;
-      b.mesh.visible = b.n > 0 || !camera;
+      for (const g of b.geometries) g.instanceCount = b.n;
+      for (const m of b.meshes) m.visible = b.n > 0 || !camera;
       // Même choix qu'à l'image précédente : rien à renvoyer à la carte graphique.
       if (b.stamp === stamps[k]) return;
       b.stamp = stamps[k];

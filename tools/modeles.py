@@ -15,6 +15,10 @@ MODELS = {
     'silex': ('rock_09', 0.03, 0.02, 256),
     'coquillage': ('lambis_shell', 0.035, 0.04, 256),
     'tronc': ('dead_tree_trunk', 0.025, 0.02, 512),
+    # Bois mort de la jungle.
+    'chablis': ('dead_tree_trunk_02', 0.02, 0.02, 512),
+    'souche': ('tree_stump_01', 0.05, 0.02, 512),
+    'chicot': ('tree_stump_02', 0.04, 0.02, 512),
     # Blocs de la côte : la forme seule, leur matière est celle des falaises.
     'rocher1': ('namaqualand_boulder_03', 0.07, 0.01, 0),
     'rocher2': ('namaqualand_boulder_04', 0.075, 0.01, 0),

@@ -13,7 +13,9 @@ Les fichiers sont préparés par `tools/matieres.py`, `tools/feuillage.py`, `too
 | `chaume` | [thatch_roof_angled](https://polyhaven.com/a/thatch_roof_angled) |
 | `torchis` | [brown_mud_dry](https://polyhaven.com/a/brown_mud_dry) |
 | `falaise` | [marble_cliff_03](https://polyhaven.com/a/marble_cliff_03) |
-| `humus` | [forest_leaves_03](https://polyhaven.com/a/forest_leaves_03) |
+| `hetre` | [tree_bark_03](https://polyhaven.com/a/tree_bark_03) |
+| `stipe` | [palm_tree_bark](https://polyhaven.com/a/palm_tree_bark) |
+| `humus` | [dry_decay_leaves](https://polyhaven.com/a/dry_decay_leaves) |
 | `litiere` | [forest_leaves_02](https://polyhaven.com/a/forest_leaves_02) |
 | `cailloutis` | [river_small_rocks](https://polyhaven.com/a/river_small_rocks) |
 | `herbes` | [grass_medium_01](https://polyhaven.com/a/grass_medium_01), [grass_medium_02](https://polyhaven.com/a/grass_medium_02), [periwinkle_plant](https://polyhaven.com/a/periwinkle_plant), [celandine_01](https://polyhaven.com/a/celandine_01), [weed_plant_02](https://polyhaven.com/a/weed_plant_02), recomposées en planche |
@@ -23,6 +25,9 @@ Les fichiers sont préparés par `tools/matieres.py`, `tools/feuillage.py`, `too
 | `silex` | [rock_09](https://polyhaven.com/a/rock_09) |
 | `coquillage` | [lambis_shell](https://polyhaven.com/a/lambis_shell) |
 | `tronc` | [dead_tree_trunk](https://polyhaven.com/a/dead_tree_trunk) |
+| `chablis` | [dead_tree_trunk_02](https://polyhaven.com/a/dead_tree_trunk_02) |
+| `souche` | [tree_stump_01](https://polyhaven.com/a/tree_stump_01) |
+| `chicot` | [tree_stump_02](https://polyhaven.com/a/tree_stump_02) |
 | `rocher1` à `rocher4` | [namaqualand_boulder_03](https://polyhaven.com/a/namaqualand_boulder_03), [namaqualand_boulder_04](https://polyhaven.com/a/namaqualand_boulder_04), [namaqualand_boulder_06](https://polyhaven.com/a/namaqualand_boulder_06), [namaqualand_boulder_02](https://polyhaven.com/a/namaqualand_boulder_02), forme seule |
 
 ## Bras du joueur

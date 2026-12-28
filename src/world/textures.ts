@@ -10,16 +10,21 @@ export interface Photo {
   d: THREE.Texture;
 }
 export const PHOTOS = ['roche', 'ecorce', 'lin', 'chaume', 'torchis', 'falaise'] as const;
+/** Écorces, réunies elles aussi : la rugueuse d'abord. */
+export const BARKS = ['ecorce', 'hetre', 'stipe'] as const;
 /** Sols photographiés, réunis dans une seule image à couches : une matière ne peut lire que seize images. */
 export const SOILS = ['sable', 'herbe', 'humus', 'litiere', 'cailloutis'] as const;
 /** Ceux dont le relief est lu ; le mobile n'a que le premier. */
-export const REEFS = ['sable', 'litiere', 'cailloutis'] as const;
+export const REEFS = ['sable', 'litiere', 'cailloutis', 'humus'] as const;
 
 export interface Textures {
   photo: Record<(typeof PHOTOS)[number], Photo>;
   /** Couleur des sols, une couche par nom de `SOILS`, et leur relief, une par nom de `REEFS`. */
   soil: THREE.DataArrayTexture;
   reef: THREE.DataArrayTexture;
+  /** Écorces : couleur, et relief (lu en qualité PC seulement). */
+  bark: THREE.DataArrayTexture;
+  rind: THREE.DataArrayTexture;
   /** Branche de pin découpée, pour les feuillages. */
   pine: THREE.Texture;
   /** Atlas des feuillages de la jungle (`tools/feuillage.py`), voir `LEAF`. */
@@ -111,7 +116,7 @@ function layers(names: readonly string[], size: number, waiting: Promise<void>[]
 export function forgeTextures(detail: number, segments: number, photoSize: number, rich: boolean): Forge {
   const loads: Promise<void>[] = [];
   const photo = Object.fromEntries(PHOTOS.map((n) => [n, { c: picture(`${n}.c`, photoSize, loads), d: picture(`${n}.d`, photoSize, loads) }])) as Textures['photo'];
-  const soil = layers(SOILS.map((n) => `${n}.c`), photoSize, loads), reef = layers((rich ? REEFS : REEFS.slice(0, 1)).map((n) => `${n}.d`), photoSize, loads), pine = picture('pin', photoSize, loads), leaves = picture('feuillage', photoSize, loads), herbs = picture('herbes', photoSize, loads);
+  const soil = layers(SOILS.map((n) => `${n}.c`), photoSize, loads), reef = layers((rich ? REEFS : REEFS.slice(0, 1)).map((n) => `${n}.d`), photoSize, loads), bark = layers(BARKS.map((n) => `${n}.c`), photoSize, loads), rind = rich ? layers(BARKS.map((n) => `${n}.d`), photoSize, loads) : bark, pine = picture('pin', photoSize, loads), leaves = picture('feuillage', photoSize, loads), herbs = picture('herbes', photoSize, loads);
   for (const t of [pine, leaves, herbs]) {
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
@@ -122,7 +127,7 @@ export function forgeTextures(detail: number, segments: number, photoSize: numbe
   // Demi-flottants : filtrables partout, y compris en WebGL2 sur mobile.
   const height = new THREE.DataTexture(new Uint16Array(DEPTH * DEPTH * 4), DEPTH, DEPTH, THREE.RGBAFormat, THREE.HalfFloatType);
   height.magFilter = height.minFilter = THREE.LinearFilter;
-  const tex: Textures = { noise: tiling(NOISE), sand: tiling(detail), height, photo, soil, reef, pine, leaves, herbs, rich };
+  const tex: Textures = { noise: tiling(NOISE), sand: tiling(detail), height, photo, soil, reef, bark, rind, pine, leaves, herbs, rich };
 
   const pour = async (t: THREE.DataTexture, data: Promise<Uint8Array | Float32Array>) => {
     (t.image.data as Uint8Array).set(await data);
