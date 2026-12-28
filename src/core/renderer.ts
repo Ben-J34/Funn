@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, Loop, builtinAOContext, exp, float, getViewPosition, interleavedGradientNoise, lightShadowMatrix, mix, mrt, normalView, pass, rtt, saturation, select, screenCoordinate, screenSize, screenUV, smoothstep, texture, uniform, vec2, vec3, vec4,
+  Fn, If, Loop, builtinAOContext, exp, float, getViewPosition, interleavedGradientNoise, lightShadowMatrix, mix, mrt, normalView, pass, rtt, saturation, screenCoordinate, screenSize, screenUV, smoothstep, texture, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -109,9 +109,7 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
 
         const main = pass(scene, camera);
         // Elle n'assombrit que la lumière indirecte : le soleil direct a déjà ses ombres.
-        // Là où rien n'a été relevé (ciel, feuillages devant lui), l'image d'occlusion n'est jamais écrite : il y reste de vieilles taches.
-        const bare: N = (pre.getTextureNode('depth') as N).sample(screenUV).r.greaterThanEqual(0.99999);
-        main.contextNode = builtinAOContext(select(bare, float(1), shade.getTextureNode().sample(screenUV).r) as N);
+        main.contextNode = builtinAOContext(shade.getTextureNode().sample(screenUV).r);
         const color: N = main.getTextureNode('output'), halo: N = (bloom(color, 0.2, 0.6, 0.95) as N).rgb;
         finish = (rays) => {
           // Netteté : chaque point s'écarte un peu de la moyenne de ses voisins, sans jamais les dépasser de beaucoup.

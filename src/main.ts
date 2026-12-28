@@ -41,7 +41,7 @@ import { Raft } from './world/raft';
 import { Tackle } from './world/tackle';
 import { Forest, plantJungle } from './world/forest';
 import { createTrees, loadTrees } from './world/plants';
-import { createRocks, rockGeometry } from './world/rocks';
+import { clearOfRock, createRocks, rockGeometry } from './world/rocks';
 import { createDebris, createWreck } from './world/wreck';
 import { forgeTextures, rootShade } from './world/textures';
 import { sprig } from './world/plot';
@@ -131,7 +131,7 @@ async function boot(): Promise<void> {
   scene.add(ocean.mesh);
 
   const place = savedPlace() ?? { x: 0, z: shoreZ(0) - 9 };
-  const spawn = new THREE.Vector3(place.x, heightAt(place.x, place.z) + 1.7, place.z);
+  const spawn = new THREE.Vector3(place.x, clearOfRock(rocks.collider, place.x, heightAt(place.x, place.z), place.z) + 1.7, place.z);
   const player = new Player(camera, isTouch);
   await player.init(scene, canvas, [soil, rocks.collider, ...(debris && wreck ? [debris, wreck.collider] : []), ...strand.collider, ...(trees?.collider ?? []), ...forest.collider, ...(traces?.collider ?? [])], spawn, !('from' in place) ? -0.25 : first ? Math.PI - 0.35 : Math.atan2(HEARTH.x - place.x, HEARTH.z - place.z));
   if (isTouch) bindTouch(player.body);

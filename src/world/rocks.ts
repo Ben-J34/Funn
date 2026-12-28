@@ -114,6 +114,8 @@ export async function createRocks(q: Quality, material: THREE.Material, scans: T
     const a = rand() * Math.PI * 2, r = 8 + rand() * (wide ? isle.reach + 6 : 54), x = Math.sin(a) * r, z = Math.cos(a) * r, h = heightAt(x, z);
     if (h < 2 || slopeAt(x, z) < 0.72 || out.some(([u, v, s]) => Math.hypot(u - x, v - z) < s * 1.1)) continue;
     const size = 0.9 + rand() ** 1.6 * 2.3;
+    // Pentue tout autour aussi : un affleurement ne déborde jamais sur un sol où l'on marche.
+    if (!steepAround(x, z, size * 1.2)) continue;
     out.push([x, z, size]);
     lean.set(heightAt(x - 1, z) - heightAt(x + 1, z), 2, heightAt(x, z - 1) - heightAt(x, z + 1)).normalize();
     spots[Math.floor(rand() * SHAPES)].push(new THREE.Matrix4().compose(
@@ -137,6 +139,20 @@ export async function createRocks(q: Quality, material: THREE.Material, scans: T
       solid.push(light.clone().applyMatrix4(m));
     }
   });
-  const collider = new THREE.Mesh(mergeGeometries(solid), new THREE.MeshBasicMaterial());
+  const collider = new THREE.Mesh(mergeGeometries(solid), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
   return { boulders, collider };
+}
+
+/** Pente assez forte sur tout un cercle pour que personne n'y passe à pied. */
+function steepAround(x: number, z: number, r: number): boolean {
+  for (let k = 0; k < 8; k++) if (slopeAt(x + Math.cos(k * 0.785) * r, z + Math.sin(k * 0.785) * r) < 0.55) return false;
+  return true;
+}
+
+/** Hauteur où poser quelqu'un qui se réveillerait dans la roche (une partie d'avant ce rocher) ; sinon, la sienne. */
+export function clearOfRock(collider: THREE.Mesh, x: number, y: number, z: number): number {
+  const ray = new THREE.Raycaster(new THREE.Vector3(x, y + 1, z), new THREE.Vector3(0, 1, 0));
+  const over = ray.intersectObject(collider, false)[0];
+  // Vue de l'intérieur, la première paroi au-dessus de la tête tourne le dos.
+  return over?.face && over.face.normal.y > 0 ? over.point.y + 0.1 : y;
 }
