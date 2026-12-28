@@ -27,7 +27,7 @@ Les fichiers sont préparés par `tools/matieres.py`, `tools/feuillage.py`, `too
 
 ## Bras du joueur
 
-`bras/` : corps et poids tirés des mêmes données CC0 de MakeHuman, par `tools/bras.py`, qui affine le maillage et peint la peau (tendons, veines, plis, poils).
+`bras/` : corps et poids tirés des mêmes données CC0 de MakeHuman, par `tools/bras.py`, qui affine et sculpte le maillage. Le détail de la peau est repris, éclairage retiré, de deux images de référence fournies par l'auteur du jeu, qui ne sont pas dans le dépôt.
 
 ## Habitants
 

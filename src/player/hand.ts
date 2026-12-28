@@ -6,7 +6,7 @@ import type { Models } from '../world/models';
 import type { Textures } from '../world/textures';
 import type { N } from '../world/tsl';
 import type { Gait } from './gait';
-import { HandRig, type Pose } from './handRig';
+import { HandRig, SKEW, type Pose } from './handRig';
 import { skinMaterial } from './skin';
 
 export type Motion = 'frapper' | 'piquer' | 'lancer' | 'ligne' | 'ferrer' | 'manger' | 'prendre' | 'poser' | 'ramer' | 'saluer';
@@ -47,22 +47,22 @@ type Vec = [number, number, number];
  * et côté où se trouve le coude. Le poing s'aligne sur l'axe : le poignet casse d'autant moins que le coude en est loin.
  */
 interface Grip { at: number; along: Vec; edge: Vec; elbow: Vec; scale: number; /** Se tient par le haut, comme une anse. */ hung?: true }
-const TOOL: Grip = { at: -0.23, along: [-0.3, 0.84, -0.44], edge: [-0.8, 0.05, -0.6], elbow: [0.19, -0.33, 1], scale: 0.62 };
-const GRIPS: Partial<Record<NonNullable<Matter['plan']>, Grip>> = {
+const TOOL: Grip = { at: -0.23, along: [-0.45, 0.8, -0.3], edge: [-0.8, 0.05, -0.6], elbow: [0.05, -0.6, 0.8], scale: 0.62 };
+export const GRIPS: Partial<Record<NonNullable<Matter['plan']>, Grip>> = {
   hache: TOOL,
   coupecoupe: { ...TOOL, at: -0.32 },
   masse: TOOL,
   cognee: TOOL,
   houe: TOOL,
-  torche: { ...TOOL, at: -0.2, along: [-0.12, 0.95, -0.28] },
-  couteau: { ...TOOL, at: -0.03, along: [-0.42, 0.82, -0.38], edge: [-0.55, -0.55, -0.63], scale: 0.72 },
-  lance: { at: -0.2, along: [-0.22, 0.24, -0.95], edge: [0, 1, 0], elbow: [0.32, -0.9, 0.42], scale: 0.62 },
-  rame: { at: -0.36, along: [-0.44, -0.3, -0.85], edge: [0.3, 0.85, -0.42], elbow: [0.32, -0.9, 0.42], scale: 0.62 },
+  torche: { ...TOOL, at: -0.2, along: [-0.26, 0.93, -0.24] },
+  couteau: { ...TOOL, at: -0.03, along: [-0.48, 0.78, -0.38], edge: [-0.55, -0.55, -0.63], scale: 0.72 },
+  lance: { at: -0.2, along: [-0.22, 0.24, -0.95], edge: [0, 1, 0], elbow: [0.25, -0.75, 0.6], scale: 0.62 },
+  rame: { at: -0.36, along: [-0.44, -0.3, -0.85], edge: [0.3, 0.85, -0.42], elbow: [0.25, -0.78, 0.55], scale: 0.62 },
   pelle: { ...TOOL, at: -0.12 },
-  fanal: { ...TOOL, at: -0.18, along: [-0.16, 0.93, -0.33] },
-  longuevue: { at: 0.06, along: [-0.3, 0.3, -0.9], edge: [0, 1, 0], elbow: [0.45, -0.85, 0.35], scale: 0.72 },
+  fanal: { ...TOOL, at: -0.18, along: [-0.24, 0.92, -0.26] },
+  longuevue: { at: 0.06, along: [-0.3, 0.3, -0.9], edge: [0, 1, 0], elbow: [0.34, -0.8, 0.5], scale: 0.72 },
   panier: { at: 0, along: [-0.85, 0.05, -0.52], edge: [0, 1, 0], elbow: [0.35, -0.4, 0.85], scale: 0.5, hung: true },
-  canne: { at: -ROD / 2 + 0.2, along: [-0.16, 0.6, -0.78], edge: [0, 0.79, 0.61], elbow: [0.8, -0.55, 0.35], scale: 0.62 },
+  canne: { at: -ROD / 2 + 0.2, along: [-0.32, 0.76, -0.56], edge: [0, 0.6, 0.8], elbow: [0.1, -0.75, 0.55], scale: 0.62 },
 };
 
 /** Rayons que les doigts savent entourer. */
@@ -99,9 +99,6 @@ function section(parts: THREE.Vector3[][], axis: number, at: number): { middle: 
 
 /** Pose du poing et de l'objet : tout ce qui change d'une prise à l'autre. */
 interface Hold { fist: THREE.Quaternion; elbow: THREE.Vector3; radius: number; sheet?: THREE.Vector3 }
-
-/** Le manche traverse la paume un peu de biais. */
-const SKEW = 0.16;
 
 /** Oriente le poing pour que l'axe `along` le traverse, le poignet tourné vers le coude. */
 function turnFist(along: THREE.Vector3, elbow: THREE.Vector3): THREE.Quaternion {
@@ -251,7 +248,7 @@ export class Hand {
     const reaching = this.move && this.empty && (this.move.motion !== 'prendre' || this.move.t < 0.36), want = !reaching && this.raised > 0.35 ? 1 : 0;
     if (this.curl === want || !this.rig) return;
     this.curl = want > this.curl ? Math.min(want, this.curl + dt * 4.5) : Math.max(want, this.curl - dt * 8);
-    this.rig.pose(HandRig.between(this.rig.open, this.closed, this.curl));
+    this.rig.pose(HandRig.between(this.rig.open, this.closed, this.curl), this.grip);
   }
 
   /** Joue un geste ; `hit` est appelé au moment du contact. */
@@ -304,7 +301,7 @@ export class Hand {
       // Le coude suit à moitié : l'avant-bras s'oriente vers lui au lieu de rester raide.
       const pull = ELBOW.set(x, y, z).multiplyScalar(-0.45).addScaledVector(this.grip.elbow, 0.36).normalize();
       pull.applyQuaternion(SWING.setFromEuler(this.wrist.rotation).multiply(this.grip.fist).invert());
-      const angle = Math.min(1.25, this.rig.fore.angleTo(pull));
+      const angle = Math.min(0.62, this.rig.fore.angleTo(pull));
       if (angle > 1e-3) (this.bend.axis.value as THREE.Vector3).crossVectors(this.rig.fore, pull).normalize();
       this.bend.angle.value = angle;
     }

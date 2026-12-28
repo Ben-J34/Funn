@@ -13,12 +13,14 @@ const Physical = THREE.PhysicalLightingModel as unknown as new () => { direct(in
 const WRAP = [0.34, 0.12, 0.06] as const;
 
 class SkinLight extends Physical {
+  constructor(private readonly glow: number) { super(); }
+
   override direct(input: Direct, builder: unknown): void {
     super.direct(input, builder);
     // Le rouge suit la forme du corps, pas le grain : c'est lui qui adoucit la peau.
     const { lightDirection, lightColor, reflectedLight } = input, facing: N = (normalViewGeometry as N).dot(lightDirection).toVar(), w: N = vec3(...WRAP);
     const spread: N = facing.add(w).div(w.add(1)).max(0).pow(1.35).sub(facing.max(0)).max(0);
-    reflectedLight.directDiffuse.addAssign(spread.mul(lightColor).mul((BRDF_Lambert as unknown as (i: object) => N)({ diffuseColor: (diffuseColor as N).rgb })));
+    reflectedLight.directDiffuse.addAssign(spread.mul(lightColor).mul(this.glow).mul((BRDF_Lambert as unknown as (i: object) => N)({ diffuseColor: (diffuseColor as N).rgb })));
   }
 }
 
@@ -44,8 +46,11 @@ class HairLight extends Physical {
 }
 
 export class SkinMaterial extends THREE.MeshStandardNodeMaterial {
+  /** Part du rouge qui file dans l'ombre. */
+  glow = 1;
+
   override setupLightingModel(): THREE.PhysicalLightingModel {
-    return new SkinLight() as unknown as THREE.PhysicalLightingModel;
+    return new SkinLight(this.glow) as unknown as THREE.PhysicalLightingModel;
   }
 }
 

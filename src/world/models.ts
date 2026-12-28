@@ -12,7 +12,7 @@ export type Models = Partial<Record<Scan, Model>> & { main?: THREE.SkinnedMesh; 
 const FILES = import.meta.glob('../assets/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 const ARM = import.meta.glob('../assets/bras/*', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
-/** Image de la peau du bras. */
+/** Image de la peau du bras : deux fois plus fine que les autres photos, elle est toujours sous les yeux. */
 async function skinMap(tag: 'c' | 'd', size: number): Promise<THREE.Texture> {
   const t = new THREE.Texture(await createImageBitmap(await (await fetch(ARM[`../assets/bras/peau.${tag}${size}.webp`])).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
   t.flipY = false;
@@ -46,7 +46,7 @@ export async function loadModels(photoSize: number): Promise<Models> {
       import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js'),
     ]);
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    const arm = Promise.all([skinMap('c', photoSize), skinMap('d', photoSize)]).then(([c, d]) => { models.peau = { c, d }; }, (e) => console.warn('Peau absente', e));
+    const arm = Promise.all([skinMap('c', photoSize * 2), skinMap('d', photoSize * 2)]).then(([c, d]) => { models.peau = { c, d }; }, (e) => console.warn('Peau absente', e));
     await Promise.all(Object.entries({ ...FILES, '../assets/main.glb': ARM['../assets/bras/bras.glb'] }).map(async ([path, url]) => {
       const name = path.match(/(\w+)\.glb$/)![1] as Scan | 'main';
       try {
