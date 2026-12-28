@@ -4,7 +4,7 @@ import { Belt } from '../craft/belt';
 import { BASES } from '../craft/matter';
 import { BRANCHES, insight, type DiscoveryId } from '../craft/plans';
 import type { BeastId, Page } from '../survival/bestiary';
-import type { Bench } from './bench';
+import type { AIDS, Bench } from './bench';
 import type { Thumbs } from './thumbs';
 
 /** Juste assez de page web pour dessiner le panneau et appuyer sur ses boutons. */
@@ -15,6 +15,8 @@ class Node {
   id = '';
   hidden = true;
   disabled = false;
+  innerHTML = '';
+  addEventListener() {}
   scrollTop = 0;
   onclick: (() => void) | null = null;
   style = { setProperty() {} };
@@ -31,19 +33,18 @@ class Node {
   querySelector(s: string): Node | null { return this.all.find((n) => (s[0] === '.' ? n.className.split(' ').includes(s.slice(1)) : n.tag === s)) ?? null; }
 }
 const root = new Node('div');
-let make: typeof Bench;
+let make: typeof Bench, aids: typeof AIDS;
 beforeAll(async () => {
   vi.stubGlobal('document', { getElementById: () => root, createElement: (t: string) => new Node(t) });
-  make = (await import('./bench')).Bench;
+  ({ Bench: make, AIDS: aids } = await import('./bench'));
 });
 
 const buttons = (text: string) => root.all.filter((n) => n.tag === 'button' && n.textContent.startsWith(text));
-function open(known: Set<DiscoveryId>, beasts = new Map<BeastId, Page>()) {
+function open(known: Set<DiscoveryId>, beasts = new Map<BeastId, Page>(), pondered = new Map<DiscoveryId, number>()) {
   const bag = new Bag(), none = () => {};
   for (const m of Object.values(BASES)) bag.add(m, 2);
-  const bench = new make(bag, new Belt(), known, { paint: none } as unknown as Thumbs, { assemble: () => null, drop: none, hold: none, eat: none, release: none, holding: () => null, stow: none, strap: none, close: none, chronicle: () => null, almanac: () => '', beasts, portray: none });
+  const bench = new make(bag, new Belt(), known, { paint: none } as unknown as Thumbs, { assemble: () => null, drop: none, hold: none, eat: none, release: none, holding: () => null, stow: none, strap: none, close: none, chronicle: () => null, almanac: () => '', beasts, pondered, portray: none });
   bench.toggle(true, 'carnet');
-  for (const b of BRANCHES) if (root.all.find((n) => n.className === 'fold' && n.textContent.startsWith(b.name))!.attributes['aria-expanded'] === 'false') buttons(b.name)[0].onclick!();
   return bench;
 }
 
@@ -62,6 +63,10 @@ it('on peut réfléchir à chaque pressentiment jusqu’au bout, et le carnet s�
       buttons(page)[0].onclick!();
       expect(root.all.find((n) => n.attributes['aria-pressed'] === 'true')!.textContent).toContain(page);
     }
+    // Tout ce qui est trouvé se retrouve à sa page, et se relit.
+    buttons('Trouvailles')[0].onclick!();
+    for (const b of BRANCHES) if (b.items.some((d) => known.has(d.id))) buttons(b.name)[0].onclick!();
+    expect(root.all.filter((n) => n.className === 'found').length).toBe(known.size);
     bench.toggle(false);
     bench.toggle(true, 'carnet');
     for (const d of felt) known.add(d.id);
@@ -70,7 +75,7 @@ it('on peut réfléchir à chaque pressentiment jusqu’au bout, et le carnet s�
 
 it('le bestiaire montre ce qu’on a vu, et ne nomme pas le reste', () => {
   open(new Set(), new Map<BeastId, Page>([['bar', { n: 2, kg: 2.3 }], ['crabe', { n: 0 }]]));
-  buttons('Bestiaire 2/')[0].onclick!();
+  buttons('Bestiaire2/')[0].onclick!();
   expect(root.textContent).not.toContain('Congre');
   buttons('Bar')[0].onclick!();
   expect(root.textContent).toContain('Le plus gros : 2,3 kg');
@@ -78,5 +83,27 @@ it('le bestiaire montre ce qu’on a vu, et ne nomme pas le reste', () => {
   buttons('Crabe')[0].onclick!();
   expect(root.textContent).toContain('Il reste à savoir ce qu’il donne.');
   buttons('Trouvailles')[0].onclick!();
-  expect(root.textContent).toContain(BRANCHES[0].name);
+  expect(root.textContent).toContain('encore blancs');
+});
+
+it('le niveau d’aide borne les indices de chaque création', () => {
+  const known = new Set<DiscoveryId>(), felt = BRANCHES.flatMap((b) => b.items).filter((d) => insight(d.id, known) === 'pressenti');
+  for (const most of aids) {
+    const pondered = new Map(felt.map((d) => [d.id, 9]));
+    open(known, undefined, pondered);
+    buttons(most === Infinity ? 'Tous' : String(most)).find((b) => b.attributes['aria-label'])!.onclick!();
+    const ideas = root.all.filter((n) => n.className.startsWith('idea'));
+    expect(ideas.length).toBe(felt.length);
+    // Avoir déjà réfléchi ne donne pas plus que ce qu'on a choisi.
+    for (const i of ideas) expect(i.all.filter((n) => n.tag === 'li' && n.className !== 'rest').length).toBeLessThanOrEqual(most);
+    if (!most) expect(buttons('Réfléchir').length).toBe(0);
+  }
+});
+
+it('d’une idée à l’atelier, les pièces se présentent l’une après l’autre', () => {
+  const pondered = new Map<DiscoveryId, number>([['eclat', 9]]);
+  open(new Set(), undefined, pondered);
+  buttons('Essayer')[0].onclick!();
+  for (let n = 0; n < 2; n++) root.all.find((x) => x.className === 'grid')!.children[0].onclick!();
+  expect(root.textContent).toContain('Les pièces s’accordent.');
 });

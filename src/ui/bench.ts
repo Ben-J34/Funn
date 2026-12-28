@@ -2,10 +2,11 @@ import { edgeState, wearOf } from '../craft/wear';
 import { MAX_PARTS, canAssemble, omen, usesOf, type Assembly, type EffectKind } from '../craft/assemble';
 import { Bag, type Stack } from '../craft/bag';
 import type { Belt } from '../craft/belt';
-import { BRANCHES, PLANS, ROLE_INFO, begins, discovery, formula, gather, insight, planOf, ponder, rolesOf, type DiscoveryId, type PlanId, type Role } from '../craft/plans';
-import { PROPERTIES, PROPERTY_LABELS, USES, type Matter, type Property, type Use } from '../craft/matter';
+import { BRANCHES, PLANS, ROLE_INFO, begins, discovery, fits, formula, gather, insight, planOf, ponder, rolesOf, type Discovery, type DiscoveryId, type PlanId, type Role } from '../craft/plans';
+import { PROPERTIES, USES, type Matter, type Property, type Use } from '../craft/matter';
 import { FAMILIES, FAMILY_LABELS, byProperty, familyOf, sorted } from '../craft/sort';
 import { REALMS, isFish, weight, type BeastId, type Page as Page_ } from '../survival/bestiary';
+import { read, write } from '../survival/save';
 import type { Thumbs } from './thumbs';
 
 const SORTS: Record<Property, string> = { durete: 'Dur', souplesse: 'Souple', inflammabilite: 'Inflammable', vivant: 'Vivant', instabilite: 'Instable' };
@@ -34,6 +35,25 @@ export const SHELVES: Partial<Record<string, Shelf>> = {
 };
 const PAGES = { coffre: 'Coffre', sac: 'Sac', atelier: 'Assembler', carnet: 'Carnet' } as const;
 export type Page = keyof typeof PAGES;
+/** Un trait par page : on les reconnaît sans lire, au bout du pouce. */
+const ICONS: Record<Page | 'fermer', string> = {
+  coffre: 'M3 10h18v9H3zM3 10c0-3 2-5 5-5h8c3 0 5 2 5 5M10 10v4h4v-4',
+  sac: 'M8 8V6a4 4 0 0 1 8 0v2M6 8h12l1.5 12h-15zM9 13h6',
+  atelier: 'M4 20l9-9M11 5l8 8M9 7l4-4 8 8-4 4',
+  carnet: 'M12 6c-2-1.6-5-2-9-2v14c4 0 7 .4 9 2 2-1.6 5-2 9-2V4c-4 0-7 .4-9 2zM12 6v14',
+  fermer: 'M6 6l12 12M18 6L6 18',
+};
+/** Les trois parts du carnet : ce qui reste à trouver, ce qui l'est, ce qui vit ici. */
+type Part = 'idees' | 'trouve' | 'vivant';
+/** Combien d'indices au plus par création, au choix du joueur ; `Infinity` les donne tous. */
+export const AIDS = [0, 1, 2, 3, Infinity];
+const AID_KEY = 'funn.aide';
+const readAid = (): number => {
+  const text = read(AID_KEY), n = text === null ? Infinity : text === 'tous' ? Infinity : Number(text);
+  return AIDS.includes(n) ? n : Infinity;
+};
+/** Ce que montre l'atelier : tout, une qualité, un rôle recherché, ou ce qu'on sait déjà refaire. */
+type View = Property | 'refaire' | `r:${Role}` | null;
 
 export interface BenchActions {
   assemble(parts: Matter[]): Assembly | null;
@@ -55,6 +75,8 @@ export interface BenchActions {
   almanac(): string;
   /** Ce qu'on a vu et pris de vivant, et de quoi en montrer le portrait. */
   beasts: ReadonlyMap<BeastId, Page_>;
+  /** Combien de fois on a réfléchi à chaque pressentiment ; gardé avec la partie. */
+  pondered: Map<DiscoveryId, number>;
   portray(el: HTMLElement, id: BeastId): void;
 }
 
@@ -69,6 +91,12 @@ function button(text: string, run: () => void, className = ''): HTMLButtonElemen
   const b = el('button', text, className);
   b.onclick = run;
   return b;
+}
+
+function icon(name: keyof typeof ICONS): HTMLElement {
+  const i = el('i', '', 'icon');
+  i.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+  return i;
 }
 
 function meter(label: string, value: number): HTMLElement {
@@ -105,23 +133,69 @@ export class Bench {
   private heap = false;
   /** Objet dont on lit le détail, par sa clé. */
   private chosen: string | null = null;
-  private sort: Property | null = null;
+  private sort: View = null;
+  /** Idée que l'on suit à l'atelier : les rôles déjà éclairés, dans l'ordre où les poser. */
+  private quest: Role[] = [];
+  private aid = readAid();
   /** Question en attente avant un mélange sans nom ; tout autre toucher l'efface. */
   private doubt = false;
-  /** Catégories et trouvailles dépliées dans le carnet. */
-  private unfolded: Set<string> | null = null;
-  private peeked = false;
-  /** Moitié du carnet ouverte : ce qu'on a fait, ou ce qui vit ici. */
-  private living = false;
-  /** Combien de fois on a réfléchi à chaque pressentiment. */
-  private readonly pondered = new Map<DiscoveryId, number>();
+  /** Catégories, trouvailles et bêtes dépliées dans le carnet. */
+  private readonly unfolded = new Set<string>();
+  private part: Part | null = null;
+  /** Idées déjà lues ; les autres sont signalées. */
+  private readonly told: Set<DiscoveryId>;
+  /** Dernière case touchée : la toucher deux fois de suite met l'objet en main. */
+  private tapped = { key: '', at: 0 };
   /** Arrivés depuis la dernière ouverture. */
   private readonly fresh = new Set<string>();
 
   constructor(
     private readonly bag: Bag, private readonly belt: Belt, private readonly known: ReadonlySet<DiscoveryId>,
     private readonly thumbs: Thumbs, private readonly actions: BenchActions,
-  ) {}
+  ) {
+    this.told = new Set(this.ideas().map((d) => d.id));
+    // Un glissement du doigt passe d'une page à l'autre.
+    let from: PointerEvent | null = null;
+    this.root.addEventListener('pointerdown', (e) => (from = e.pointerType === 'mouse' || (e.target as HTMLElement).closest('.sorter') ? null : e));
+    this.root.addEventListener('pointerup', (e) => {
+      const dx = from ? e.clientX - from.clientX : 0, dy = from ? e.clientY - from.clientY : 0;
+      from = null;
+      if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 2) this.turn(dx < 0 ? 1 : -1);
+    });
+  }
+
+  /** Les pressentiments du moment, les plus neufs d'abord. */
+  private ideas(): Discovery[] {
+    const all = BRANCHES.flatMap((b) => b.items).filter((d) => insight(d.id, this.known) === 'pressenti');
+    return this.told ? [...all.filter((d) => !this.told.has(d.id)), ...all.filter((d) => this.told.has(d.id))] : all;
+  }
+
+  /** Nombre d'idées que le carnet n'a pas encore montrées. */
+  get news(): number {
+    return this.ideas().filter((d) => !this.told.has(d.id)).length;
+  }
+
+  private get pages(): Page[] {
+    return (Object.keys(PAGES) as Page[]).filter((p) => p !== 'coffre' || this.chest);
+  }
+
+  get at(): Page {
+    return this.page;
+  }
+
+  /** Ouvre une page, du haut. */
+  go(page: Page): void {
+    this.page = page;
+    this.last = null;
+    this.render();
+    this.root.querySelector('.scroll')!.scrollTop = 0;
+  }
+
+  /** Page suivante ou précédente, sans dépasser les bouts. */
+  turn(by: number): void {
+    const next = this.pages[this.pages.indexOf(this.page) + by];
+    if (next) this.go(next);
+  }
 
   get open(): boolean {
     return !this.root.hidden;
@@ -132,12 +206,12 @@ export class Bench {
     this.root.hidden = !open;
     this.chest = chest;
     if (open) {
-      this.last = null;
-      this.page = page;
-      this.root.scrollTop = 0;
-      this.render();
+      this.part = null;
+      this.go(page);
     } else {
       this.parts = [];
+      this.quest = [];
+      if (this.sort?.startsWith('r:')) this.sort = null;
       this.fresh.clear();
     }
   }
@@ -150,19 +224,15 @@ export class Bench {
   render(): void {
     const scroll = this.root.querySelector('.scroll')?.scrollTop ?? 0;
     const head = el('header'), tabs = el('nav');
-    for (const page of Object.keys(PAGES) as Page[]) {
-      if (page === 'coffre' && !this.chest) continue;
-      const total = BRANCHES.reduce((n, x) => n + x.items.length, 0);
-      const b = button(page === 'carnet' ? `Carnet ${this.known.size}/${total}` : page === 'coffre' ? this.where.name : PAGES[page], () => {
-        this.page = page;
-        this.last = null;
-        this.render();
-        this.root.querySelector('.scroll')!.scrollTop = 0;
-      });
+    for (const page of this.pages) {
+      const b = button('', () => this.go(page)), news = page === 'carnet' ? this.news : 0;
+      b.append(icon(page), el('span', page === 'coffre' ? this.where.name : PAGES[page]));
+      if (news) b.append(el('b', String(news)));
       b.setAttribute('aria-pressed', String(this.page === page));
       tabs.append(b);
     }
-    const close = button('✕', () => this.actions.close(), 'close');
+    const close = button('', () => this.actions.close(), 'close');
+    close.append(icon('fermer'));
     close.setAttribute('aria-label', 'Fermer');
     head.append(tabs, close);
 
@@ -173,7 +243,7 @@ export class Bench {
     else if (this.page === 'atelier') {
       this.root.replaceChildren(head, this.table(), body);
       if (this.last) body.append(this.outcome(this.last));
-      body.append(this.sorter(), this.grid(this.sort ? byProperty(this.bag.list(), this.sort) : sorted(this.bag.list())));
+      body.append(this.sorter(), this.sort === 'refaire' ? this.again() : this.grid(this.shown()));
       body.scrollTop = scroll;
       return;
     } else {
@@ -273,18 +343,48 @@ export class Bench {
     return box;
   }
 
-  /** Classe les pièces selon la qualité recherchée. */
+  /** Ce que l'atelier propose, selon ce que l'on cherche. */
+  private shown(): Stack[] {
+    const all = this.bag.list(), by = this.sort;
+    if (!by || by === 'refaire') return sorted(all);
+    if (!by.startsWith('r:')) return byProperty(all, by as Property);
+    return sorted(all).filter(({ matter }) => fits(by.slice(2) as Role, matter, usesOf(matter)));
+  }
+
+  /** Choix de ce qu'on voit : les rôles de l'idée suivie d'abord, puis ce qu'on sait refaire, puis les qualités. */
   private sorter(): HTMLElement {
     const row = el('div', '', 'chips sorter');
-    for (const k of [null, ...(Object.keys(SORTS) as Property[])]) {
-      const b = button(k ? SORTS[k] : 'Tout', () => {
-        this.sort = k;
-        this.render();
-      });
-      b.setAttribute('aria-pressed', String(this.sort === k));
+    const views: [View, string][] = [
+      [null, 'Tout'],
+      ...[...new Set(this.quest)].map((r): [View, string] => [`r:${r}`, ROLE_INFO[r].name]),
+      ...(PLANS.some((p) => this.known.has(p.id)) ? [['refaire', 'Refaire'] as [View, string]] : []),
+      ...(Object.keys(SORTS) as Property[]).map((k): [View, string] => [k, SORTS[k]]),
+    ];
+    for (const [view, name] of views) {
+      const b = button(name, () => this.after(() => (this.sort = view)), view?.startsWith('r:') ? 'sought' : '');
+      b.setAttribute('aria-pressed', String(this.sort === view));
       row.append(b);
     }
     return row;
+  }
+
+  /** Les créations connues dont on a toutes les pièces : un toucher les réunit. */
+  private again(): HTMLElement {
+    const list = el('div', '', 'redo'), stacks = this.bag.list(), owned = stacks.map((s) => ({ m: s.matter, u: usesOf(s.matter) }));
+    for (const plan of PLANS) {
+      if (!this.known.has(plan.id)) continue;
+      // Un rôle que rien ne tient : inutile de chercher plus loin.
+      if (![plan.roles, plan.or].some((roles) => roles?.every((r) => owned.some(({ m, u }) => fits(r, m, u))))) continue;
+      const parts = gather(plan.id, stacks, usesOf);
+      if (!parts) continue;
+      const b = button('', () => this.after(() => (this.parts = [...parts]))), pics = el('div');
+      pics.append(...parts.map((m) => this.picture(m)));
+      b.append(pics, el('span', discovery(plan.id).name));
+      b.setAttribute('aria-pressed', String(this.parts.length === parts.length && this.parts.every((m, i) => m.key === parts[i].key)));
+      list.append(b);
+    }
+    if (!list.children.length) list.append(el('p', 'Rien de ce que tu sais faire ne peut se refaire avec ce sac.', 'none'));
+    return list;
   }
 
   private picture(matter: Matter): HTMLElement {
@@ -295,12 +395,20 @@ export class Bench {
 
   private grid(stacks: readonly Stack[]): HTMLElement {
     const list = el('div', '', 'grid'), building = this.page === 'atelier';
-    if (!stacks.length) list.append(el('p', 'Ton sac est vide.', 'none'));
+    if (!stacks.length) list.append(el('p', building && this.sort?.startsWith('r:') ? `Rien dans ton sac ne peut servir de ${ROLE_INFO[this.sort.slice(2) as Role].name}. Indice : ${ROLE_INFO[this.sort.slice(2) as Role].where}.` : 'Ton sac est vide.', 'none'));
     for (const { matter, count } of stacks) {
       const left = count - this.parts.filter((p) => p.key === matter.key).length;
       const tile = button('', () => {
-        if (building) this.parts.push(matter);
-        else this.chosen = this.chosen === matter.key ? null : matter.key;
+        if (building) {
+          this.parts.push(matter);
+          // On suit une idée : la pièce suivante se présente d'elle-même.
+          if (this.sort?.startsWith('r:')) this.sort = this.quest[this.parts.length] ? `r:${this.quest[this.parts.length]}` : null;
+        } else {
+          const twice = this.tapped.key === matter.key && performance.now() - this.tapped.at < 350;
+          this.tapped = { key: matter.key, at: performance.now() };
+          if (twice) return this.actions.hold(matter);
+          this.chosen = this.chosen === matter.key ? null : matter.key;
+        }
         this.render();
       }, 'tile');
       tile.append(this.picture(matter), el('span', matter.name));
@@ -310,15 +418,13 @@ export class Bench {
         const roles = rolesOf(matter, usesOf(matter));
         if (roles.length) tile.append(el('small', roles.map((r) => ROLE_INFO[r].name).join(', ')));
         tile.disabled = left < 1 || this.parts.length >= MAX_PARTS;
-        if (this.sort) {
+        if (this.sort && this.sort in matter.props) {
           const bar = el('em');
-          bar.style.setProperty('--v', matter.props[this.sort].toFixed(2));
+          bar.style.setProperty('--v', matter.props[this.sort as Property].toFixed(2));
           tile.append(bar);
         }
       } else {
         tile.setAttribute('aria-pressed', String(this.chosen === matter.key));
-        // Raccourci à la souris : double clic pour tenir.
-        tile.ondblclick = () => this.actions.hold(matter);
         if (this.belt.slots.includes(matter.key)) tile.classList.add('strapped');
       }
       if (this.fresh.has(matter.key)) tile.classList.add('fresh');
@@ -332,22 +438,24 @@ export class Bench {
     title.append(this.picture(matter), el('strong', matter.name), el('b', `×${count}`));
     title.append(...purpose(matter));
     const props = el('div', '', 'props');
-    for (const k of PROPERTIES) props.append(meter(PROPERTY_LABELS[k], matter.props[k]));
+    for (const k of PROPERTIES) props.append(meter(SORTS[k], matter.props[k]));
 
-    const act = el('div', '', 'actions');
-    act.append(this.actions.holding() === matter.key ? button('Libérer les mains', () => this.actions.release(), 'main') : button('Tenir', () => this.actions.hold(matter), 'main'));
-    if (familyOf(matter) === 'vivre') act.append(button('Manger', () => this.after(() => this.actions.eat(matter))));
+    const act = el('div', '', 'actions'), more = el('div', '', 'actions more'), food = familyOf(matter) === 'vivre';
+    if (food) act.append(button('Manger', () => this.after(() => this.actions.eat(matter)), 'main'));
     act.append(
+      this.actions.holding() === matter.key ? button('Libérer les mains', () => this.actions.release(), food ? '' : 'main') : button('Tenir', () => this.actions.hold(matter), food ? '' : 'main'),
       button('Assembler', () => {
-        this.page = 'atelier';
         this.parts = [matter];
-        this.render();
+        this.sort = null;
+        this.go('atelier');
       }),
+    );
+    more.append(
       button(this.belt.slots.includes(matter.key) ? 'Ôter de la ceinture' : 'À la ceinture', () => this.after(() => this.actions.strap(matter))),
       button('Poser', () => this.after(() => this.actions.drop(matter, false))),
     );
-    if (count > 1) act.append(button('Tout poser', () => this.after(() => this.actions.drop(matter, true))));
-    box.append(title, props, act);
+    if (count > 1) more.append(button('Tout poser', () => this.after(() => this.actions.drop(matter, true))));
+    box.append(title, props, act, more);
     return box;
   }
 
@@ -356,20 +464,65 @@ export class Bench {
     this.render();
   }
 
-  /** Le carnet : les trouvailles d'un côté, le bestiaire de l'autre. */
+  /** Le carnet : ce qui reste à trouver, ce qui est trouvé, ce qui vit ici. */
   private journal(): HTMLElement[] {
-    const tabs = el('div', '', 'chips halves'), total = REALMS.reduce((n, r) => n + r.beasts.length, 0);
-    for (const living of [false, true]) {
-      const b = button(living ? `Bestiaire ${this.actions.beasts.size}/${total}` : 'Trouvailles', () => this.after(() => (this.living = living)));
-      b.setAttribute('aria-pressed', String(this.living === living));
+    const tabs = el('div', '', 'chips halves'), ideas = this.ideas(), total = REALMS.reduce((n, r) => n + r.beasts.length, 0);
+    const all = BRANCHES.reduce((n, b) => n + b.items.length, 0), part = (this.part ??= ideas.length ? 'idees' : 'trouve');
+    const names: Record<Part, [string, string]> = {
+      idees: ['Idées', String(ideas.length)], trouve: ['Trouvailles', `${this.known.size}/${all}`], vivant: ['Bestiaire', `${this.actions.beasts.size}/${total}`],
+    };
+    for (const p of Object.keys(names) as Part[]) {
+      const b = button(names[p][0], () => {
+        this.part = p;
+        this.go('carnet');
+      });
+      b.append(el('small', names[p][1]));
+      b.setAttribute('aria-pressed', String(part === p));
       tabs.append(b);
     }
-    return [el('p', this.actions.almanac(), 'almanac'), tabs, ...(this.living ? this.bestiary() : this.finds())];
+    const body = part === 'vivant' ? this.bestiary() : part === 'trouve' ? this.finds() : this.musings(ideas);
+    return [tabs, ...body];
+  }
+
+  /** Coffre ouvert : ce qu'il contient compte aussi. */
+  private reach(): readonly Stack[] {
+    const both = Bag.of(this.bag.list());
+    for (const s of this.chest?.list() ?? []) both.add(s.matter, s.count);
+    return both.list();
+  }
+
+  /** Tout ce que l'on pressent, réuni : c'est là qu'on vient chercher quoi faire. */
+  private musings(ideas: Discovery[]): HTMLElement[] {
+    const out: HTMLElement[] = [el('p', this.actions.almanac(), 'almanac')], news = this.actions.chronicle(), stacks = this.reach();
+    if (news) out.push(el('p', news, 'almanac'));
+    out.push(this.helper());
+    if (!ideas.length) out.push(el('p', 'Aucune idée pour l’instant. Ramasse, assemble, observe : il en viendra.', 'none'));
+    for (const d of ideas) {
+      const box = el('section', '', this.told.has(d.id) ? 'idea' : 'idea fresh'), title = el('strong', '?');
+      box.append(el('small', BRANCHES.find((b) => b.items.includes(d))!.name), title, el('p', d.hint, 'hint'), ...this.musing(d.id, title, stacks));
+      out.push(box);
+    }
+    // Lues : elles ne seront plus signalées la prochaine fois.
+    for (const d of ideas) this.told.add(d.id);
+    return out;
+  }
+
+  /** Réglage de l'aide : combien d'indices au plus pour chaque création. */
+  private helper(): HTMLElement {
+    const row = el('div', '', 'aids');
+    row.append(el('span', 'Indices par idée, au plus'));
+    for (const n of AIDS) {
+      const b = button(n === Infinity ? 'Tous' : String(n), () => this.after(() => write(AID_KEY, (this.aid = n) === Infinity ? 'tous' : String(n))));
+      b.setAttribute('aria-label', n ? (n === Infinity ? 'Tous les indices' : `${n} indice${n > 1 ? 's' : ''} au plus`) : 'Aucun indice');
+      b.setAttribute('aria-pressed', String(this.aid === n));
+      row.append(b);
+    }
+    return row;
   }
 
   /** Ce qui vit ici : une page s'ouvre quand on l'a vu, se complète quand on l'a pris. */
   private bestiary(): HTMLElement[] {
-    const { beasts } = this.actions, open = (this.unfolded ??= new Set());
+    const { beasts } = this.actions, open = this.unfolded;
     return REALMS.map((realm) => {
       const box = el('section', '', 'branch realm'), seen = realm.beasts.filter((b) => beasts.has(b.id)), title = el('h3', realm.name);
       title.append(el('b', `${seen.length}/${realm.beasts.length}`));
@@ -398,38 +551,27 @@ export class Bench {
     });
   }
 
-  /** Arbre des découvertes : trouvé, pressenti, ou encore muet. */
+  /** Ce qu'on a trouvé, par catégorie ; le reste ne fait qu'une ligne. */
   private finds(): HTMLElement[] {
-    // Coffre ouvert : ce qu'il contient compte aussi.
-    const both = Bag.of(this.bag.list());
-    for (const s of this.chest?.list() ?? []) both.add(s.matter, s.count);
-    const stacks = both.list();
-    const felt = (b: (typeof BRANCHES)[number]) => b.items.filter((d) => insight(d.id, this.known) === 'pressenti').length;
-    // Au premier regard, la première catégorie où il reste une idée à creuser.
-    if (!this.unfolded || !this.peeked) (this.unfolded ??= new Set()).add((BRANCHES.find(felt) ?? BRANCHES[0]).name);
-    this.peeked = true;
-    const branches = BRANCHES.map((branch) => {
-      const box = el('section', '', 'branch'), found = branch.items.filter((d) => this.known.has(d.id)).length, ideas = felt(branch);
-      const head = this.fold(branch.name, branch.name, 'fold');
-      if (ideas) head.append(el('em', ideas > 1 ? `${ideas} idées` : '1 idée'));
-      head.append(el('b', `${found}/${branch.items.length}`));
+    const stacks = this.reach(), out: HTMLElement[] = [];
+    let silent = 0;
+    for (const branch of BRANCHES) {
+      const found = branch.items.filter((d) => this.known.has(d.id));
+      if (!found.length) {
+        silent++;
+        continue;
+      }
+      const box = el('section', '', 'branch'), head = this.fold(branch.name, branch.name, 'fold');
+      head.append(el('b', `${found.length}/${branch.items.length}`));
       box.append(head);
-      if (!this.unfolded!.has(branch.name)) return box;
-      const news = branch.items[0].id === 'eveil' ? this.actions.chronicle() : null;
-      if (news) box.append(el('p', news, 'news'));
-      for (const d of branch.items) {
-        const state = insight(d.id, this.known);
-        if (state === 'inconnu') continue;
-        const node = el('div', '', `node ${state}`);
+      out.push(box);
+      if (!this.unfolded.has(branch.name)) continue;
+      for (const d of found) {
+        const node = el('div', '', 'node trouve');
         box.append(node);
-        if (state === 'pressenti') {
-          const title = el('strong', '?');
-          node.append(title, el('p', d.hint), ...this.musing(d.id, title, stacks));
-          continue;
-        }
         // Ce qui est trouvé tient sur une ligne ; on l'ouvre pour le relire ou le refaire.
         node.append(this.fold(d.id, d.name, 'found'));
-        if (!this.unfolded!.has(d.id)) continue;
+        if (!this.unfolded.has(d.id)) continue;
         node.append(el('p', d.note));
         const plan = PLANS.find((p) => p.id === d.id);
         if (!plan) continue;
@@ -439,23 +581,21 @@ export class Bench {
         const again = button(parts ? 'Réunir les pièces' : 'Il manque une pièce', () => {
           for (const p of new Set(parts)) this.actions.stow(p, parts!.filter((x) => x === p).length - this.bag.count(p.key), false);
           this.parts = parts!;
-          this.page = 'atelier';
-          this.last = null;
-          this.render();
+          this.go('atelier');
         }, 'again');
         again.disabled = !parts;
         node.append(again);
       }
-      const dark = branch.items.length - found - ideas;
-      if (dark) box.append(el('p', dark > 1 ? `${dark} autres, encore dans l’ombre` : 'Une autre, encore dans l’ombre', 'dark'));
-      return box;
-    });
-    return branches;
+      const dark = branch.items.length - found.length;
+      if (dark) box.append(el('p', dark > 1 ? `${dark} autres à trouver` : 'Une autre à trouver', 'dark'));
+    }
+    if (silent) out.push(el('p', silent > 1 ? `${silent} autres chapitres, encore blancs` : 'Un autre chapitre, encore blanc', 'none'));
+    return out;
   }
 
   /** Titre qui déplie ou replie ce qui le suit. */
   private fold(key: string, label: string, className: string): HTMLButtonElement {
-    const open = this.unfolded!, b = button('', () => this.after(() => open.delete(key) || open.add(key)), className);
+    const open = this.unfolded, b = button('', () => this.after(() => open.delete(key) || open.add(key)), className);
     b.append(el('span', label));
     b.setAttribute('aria-expanded', String(open.has(key)));
     return b;
@@ -463,7 +603,8 @@ export class Bench {
 
   /** Un pressentiment, éclairé pas à pas : à chaque réflexion, une pièce de plus, et où la chercher. */
   private musing(id: DiscoveryId, title: HTMLElement, stacks: readonly Stack[]): HTMLElement[] {
-    const steps = this.pondered.get(id) ?? 0, { thoughts, left, aid } = ponder(id, steps, stacks.map((s) => s.matter), usesOf), out: HTMLElement[] = [];
+    const { pondered } = this.actions, steps = Math.min(pondered.get(id) ?? 0, this.aid);
+    const { thoughts, left, aid } = ponder(id, steps, stacks.map((s) => s.matter), usesOf), out: HTMLElement[] = [];
     if (aid) out.push(el('p', aid, 'aid'));
     if (thoughts.length) {
       const list = el('ul', '', 'recipe');
@@ -476,8 +617,19 @@ export class Bench {
       if (left) list.append(el('li', left > 1 ? `… et ${left} autres pièces` : '… et une autre pièce', 'rest'));
       out.push(list);
     }
-    if (steps && !left) title.textContent = discovery(id).name;
-    if (!steps || left) out.push(button(steps ? 'Réfléchir encore' : 'Réfléchir', () => this.after(() => this.pondered.set(id, steps + 1)), 'again'));
+    const act = el('div', '', 'actions'), done = steps > 0 && !left;
+    if (done) title.textContent = discovery(id).name;
+    if (!done && steps < this.aid) act.append(button(steps ? 'Réfléchir encore' : 'Réfléchir', () => this.after(() => pondered.set(id, steps + 1)), 'again'));
+    // De l'idée à l'atelier : les pièces éclairées y deviennent un choix, l'une après l'autre.
+    if (thoughts.length) {
+      act.append(button('Essayer', () => {
+        this.quest = thoughts.flatMap((t) => Array<Role>(t.count).fill(t.role));
+        this.sort = `r:${this.quest[0]}`;
+        this.parts = [];
+        this.go('atelier');
+      }, 'again'));
+    }
+    if (act.children.length) out.push(act);
     return out;
   }
 
@@ -501,7 +653,7 @@ export class Bench {
     if (r.effect) box.append(el('p', EFFECT_TEXT[r.effect.kind], 'effect'));
     const props = el('div', '', 'props');
     props.append(meter('Tenue', r.cohesion));
-    for (const k of PROPERTIES) props.append(meter(PROPERTY_LABELS[k], r.item.props[k]));
+    for (const k of PROPERTIES) props.append(meter(SORTS[k], r.item.props[k]));
     box.append(props);
     if (this.bag.count(r.item.key)) {
       const act = el('div', '', 'actions');

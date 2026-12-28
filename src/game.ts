@@ -276,6 +276,7 @@ export class Game {
       chronicle: () => (this.known.has('pierres') && this.world.awakening ? chronicle(this.world.awakening.circle, this.climate.days) : null),
       almanac: () => almanac(this.climate.days),
       beasts: this.beasts.pages,
+      pondered: this.pondered,
       portray: (el, id) => (isFish(id) ? world.thumbs.paint(el, fishOf({ id })) : world.thumbs.portray(el, id, () => this.animals.portrait(id))),
     });
     this.syncBag();
@@ -306,6 +307,9 @@ export class Game {
     });
     this.pickButton.addEventListener('click', () => this.pick());
     document.getElementById('open-bench')!.addEventListener('click', () => this.toggleBench(true));
+    document.getElementById('open-book')!.addEventListener('click', () => this.toggleBench(true, 'carnet'));
+    // Toucher le monde referme le panneau.
+    document.getElementById('shade')!.addEventListener('click', () => this.toggleBench(false));
     addEventListener('keydown', (e) => {
       if (!this.started || this.gone || e.repeat) return;
       if (e.code === 'Tab') {
@@ -328,7 +332,11 @@ export class Game {
         // Par position : les chiffres d'un clavier AZERTY marchent sans Maj.
         if (Number(e.code[5]) <= this.belt.slots.length) this.draw(Number(e.code[5]) - 1);
       } else if (e.code === 'KeyC') {
-        this.toggleBench(!this.bench.open, 'carnet');
+        // D'une autre page, on y passe ; du carnet, on referme.
+        if (this.bench.open && this.bench.at !== 'carnet') this.bench.go('carnet');
+        else this.toggleBench(!this.bench.open, 'carnet');
+      } else if (this.bench.open && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+        this.bench.turn(e.code === 'ArrowRight' ? 1 : -1);
       }
     });
     // Un clic dans la scène reprend la souris ; pendant l'atelier, il ne doit rien capturer.
@@ -397,6 +405,9 @@ export class Game {
     this.player.setActive(!open);
     document.getElementById('belt')!.hidden = open;
     document.getElementById('bag')!.hidden = open;
+    document.getElementById('shade')!.hidden = !open;
+    this.tellNews();
+    if (!open) this.saveState();
     if (!open && !this.touch) document.getElementById('view')!.requestPointerLock()?.catch?.(() => {});
   }
 
@@ -1101,11 +1112,21 @@ export class Game {
     const d = discovery(id);
     this.toast(`Découverte : ${d.name}. ${d.note}`);
     this.sound.play('decouverte');
+    this.tellNews();
     this.saveState();
+  }
+
+  /** Le bouton du carnet dit combien d'idées nouvelles y attendent. */
+  private tellNews(): void {
+    const book = document.getElementById('open-book')!, n = this.bench.news;
+    book.classList.toggle('news', n > 0);
+    book.lastElementChild!.textContent = n ? String(n) : '';
   }
 
   /** Coups déjà donnés depuis le dernier cran d'usure, en part de ce que le fil tient. */
   private strain = new Map<string, number>();
+  /** Combien de fois on a réfléchi à chaque idée. */
+  private readonly pondered = new Map<DiscoveryId, number>();
 
   /** Un outil change d'état sans quitter la main ni sa place à la ceinture. */
   private refit(old: Matter, next: Matter): void {
@@ -1927,7 +1948,7 @@ export class Game {
     const { warmth, food } = this.vitals, { home, parts } = this.raft;
     return {
       isle: isle.id, ...(!this.started && this.from && { from: this.from }),
-      warmth, food, belt: this.belt.slots, held: this.held?.key ?? null, ...(this.strain.size && { strain: Object.fromEntries([...this.strain].map(([k, n]) => [k, +n.toFixed(3)])) }), oil: Math.round(this.oil), days: this.climate.days, looted: [...this.looted], ...(this.beasts.pages.size && { beasts: this.beasts.toJSON() }), known: [...this.known],
+      warmth, food, belt: this.belt.slots, held: this.held?.key ?? null, ...(this.strain.size && { strain: Object.fromEntries([...this.strain].map(([k, n]) => [k, +n.toFixed(3)])) }), oil: Math.round(this.oil), days: this.climate.days, looted: [...this.looted], ...(this.beasts.pages.size && { beasts: this.beasts.toJSON() }), known: [...this.known], ...(this.pondered.size && { thoughts: Object.fromEntries(this.pondered) }),
       raft: { x: home.x, z: home.y, parts },
       lands: {
         ...this.lands,
@@ -1958,6 +1979,7 @@ export class Game {
     for (const { id } of SPOTS) if (s.looted.includes(id)) this.looted.add(id);
     const ids = new Set(BRANCHES.flatMap((b) => b.items.map((d) => d.id)));
     for (const id of s.known) if (ids.has(id)) this.known.add(id);
+    for (const [id, n] of Object.entries(s.thoughts ?? {})) if (ids.has(id as DiscoveryId)) this.pondered.set(id as DiscoveryId, n);
     // Un ouvrage illisible ne doit pas emporter les autres.
     const each = <T>(list: readonly T[], run: (o: T) => void) => list.forEach((o) => {
       try {

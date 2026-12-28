@@ -383,7 +383,7 @@ export function insight(id: DiscoveryId, known: ReadonlySet<DiscoveryId>): 'trou
 }
 
 /** Une pièce à laquelle on pense : ce qu'il en faut, ce qu'on y cherche, et où, s'il n'y en a pas dans le sac. */
-export interface Thought { count: number; name: string; sense: string; where: string | null }
+export interface Thought { role: Role; count: number; name: string; sense: string; where: string | null }
 
 /**
  * Réfléchir à un pressentiment : à chaque pas, une pièce de plus se précise, jamais une matière.
@@ -395,7 +395,7 @@ export function ponder(id: DiscoveryId, steps: number, owned: readonly Matter[],
   const kinds = [...new Set(plan.roles)], seen = kinds.slice(0, steps);
   const thoughts = seen.map((r) => {
     const count = plan.roles.filter((x) => x === r).length, info = ROLE_INFO[r];
-    return { count, name: count > 1 ? info.many : info.name, sense: info.sense, where: owned.some((m) => fits(r, m, usesOf(m))) ? null : info.where };
+    return { role: r, count, name: count > 1 ? info.many : info.name, sense: info.sense, where: owned.some((m) => fits(r, m, usesOf(m))) ? null : info.where };
   });
   return { thoughts, left: plan.roles.length - thoughts.reduce((n, t) => n + t.count, 0), aid: null };
 }
