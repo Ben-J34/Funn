@@ -9,6 +9,7 @@ import { WORLD_SIZE, heightAt, shoreZ } from './terrain';
 import type { Textures } from './textures';
 import type { N } from './tsl';
 import { walker } from './crop';
+import { ebb } from './tide';
 
 /**
  * Petite vie sans règles : papillons le jour, lucioles la nuit, bancs de poissons dans les hauts-fonds.
@@ -118,7 +119,9 @@ export class Swarms {
       const off: N = at.xz.sub(walker.xz), d: N = off.length().max(0.05).toVar();
       at.addAssign(vec3(off.x, 0, off.y).div(d).mul(smoothstep(2.6, 0.4, d)).mul(1.7));
       // Le corps ondule de plus en plus vers la queue ; cap le long du cercle.
-      const wag: N = sin(time.mul(11).add(seed.x.mul(30)).add(p.z.mul(26))).mul(float(0.1).sub(p.z)).mul(0.13), size: N = seed.y.mul(0.7).add(0.8);
+      const wag: N = sin(time.mul(11).add(seed.x.mul(30)).add(p.z.mul(26))).mul(float(0.1).sub(p.z)).mul(0.13), size: N = seed.y.mul(0.7).add(0.8)
+        // La mer retirée, ils sont partis avec elle.
+        .mul(smoothstep(0.12, 0.3, ebb.negate().sub(home.y)));
       const x: N = p.x.add(wag).mul(size), z: N = p.z.mul(size), dir: N = vec2(sin(a).mul(-1.5), cos(a)).normalize();
       return at.add(vec3(dir.y.mul(x).add(dir.x.mul(z)), p.y.mul(size), dir.y.mul(z).sub(dir.x.mul(x))));
     })() as N;

@@ -9,6 +9,7 @@ import { ASH, LAGOON, MANGROVE, RUINS, VOLCANO } from './grande';
 import { isle } from './isle';
 import { WORLD_SIZE } from './terrain';
 import { REEFS, SOILS, type Textures } from './textures';
+import { ebb } from './tide';
 import type { N } from './tsl';
 import { grassy, rime, rousse } from './year';
 
@@ -76,9 +77,9 @@ export function throughLight(tone: N, tip: N): N {
 
 /** Réseau de lumière dansant au fond de l'eau : deux dentelles qui se croisent, effacées avec la profondeur. */
 function caustics(p: N, tex: Textures): N {
-  const drift: N = time.mul(0.018), lace = (at: N): N => texture(tex.noise, at).g;
+  const y: N = p.y.add(ebb), drift: N = time.mul(0.018), lace = (at: N): N => texture(tex.noise, at).g;
   const net: N = lace(p.xz.mul(0.16).add(vec2(drift, drift.mul(0.6)))).sub(lace(p.zx.mul(0.13).sub(vec2(drift.mul(0.7), drift)))).abs();
-  return smoothstep(0.17, 0, net).pow(2.4).mul(smoothstep(-0.02, -0.3, p.y)).mul(smoothstep(-4.5, -0.6, p.y)).mul(daylight);
+  return smoothstep(0.17, 0, net).pow(2.4).mul(smoothstep(-0.02, -0.3, y)).mul(smoothstep(-4.5, -0.6, y)).mul(daylight);
 }
 
 /** Noircit et lustre ce que la mer mouille ; renvoie 1 au ras de l'eau, 0 au sec. */
@@ -211,6 +212,15 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   // Les creux restent mats, les grains lavés accrochent un peu la lumière.
   m.roughnessNode = mix(float(0.99).sub(grain.b.mul(0.13)), float(0.17), wet.max(runs.mul(float(1).sub(steep)).mul(0.42).mul(float(1).sub(deep))).mul(mix(float(0.8), float(1), steep)).mul(float(1).sub(deep.mul(0.45))));
   m.normalNode = toView(n.add(mix(bump, softBump, steep)).normalize());
+  return m;
+}
+
+/** Sable que la mer vient de quitter, pour les bosses qui s'y dressent. */
+export function wetSand(tex: Textures): THREE.MeshStandardNodeMaterial {
+  const p: N = positionWorld, m = new THREE.MeshStandardNodeMaterial({ roughness: 0.42 });
+  const shot: N = gain((texture(tex.soil, p.xz.mul(0.4)) as N).depth(SOILS.indexOf('sable')).rgb), blotch: N = (texture(tex.noise, p.xz.mul(0.045)) as N).r;
+  const shore: N = mix(vec3(0.24, 0.205, 0.16), vec3(0.4, 0.345, 0.27), blotch);
+  m.colorNode = (isle.id === 'grande' ? vec3(0.5, 0.46, 0.38) as N : shore).mul(shot).mul(0.44);
   return m;
 }
 

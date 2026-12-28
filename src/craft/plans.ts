@@ -5,14 +5,14 @@ import type { Matter, Use } from './matter';
  * Un plan décrit des rôles (un manche, une lame, un lien…) et un rôle se lit dans les propriétés :
  * toute matière qui convient fait l'affaire, y compris un objet déjà fabriqué.
  */
-export const ROLES = ['lame', 'dur', 'manche', 'lien', 'nappe', 'poix', 'terre', 'crochet', 'tige', 'verre', 'perle', 'cristal', 'vivre', 'metal', 'eau', 'moule', 'fonte', 'claie', 'torchis', 'toit', 'toitepais'] as const;
+export const ROLES = ['lame', 'dur', 'manche', 'lien', 'nappe', 'poix', 'terre', 'crochet', 'tige', 'verre', 'perle', 'cristal', 'vivre', 'metal', 'eau', 'moule', 'fonte', 'claie', 'torchis', 'toit', 'toitepais', 'lentille'] as const;
 export type Role = (typeof ROLES)[number];
 
 type Uses = Record<Use, number>;
 
 /** Pièces d'ouvrage : elles ne valent plus que pour ce qu'elles sont, jamais comme simple lien ou simple nappe. */
 const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri', 'porte', 'coffre', 'gouvernail', 'balancier', 'nasse', 'salaison', 'parure',
-  'four', 'potcru', 'pot', 'eau', 'potage', 'moulecru', 'moule', 'coulee', 'parcelle', 'grenier', 'atelier', 'puits', 'ponton'];
+  'four', 'potcru', 'pot', 'eau', 'potage', 'moulecru', 'moule', 'coulee', 'parcelle', 'grenier', 'atelier', 'puits', 'ponton', 'fumoir', 'panier', 'fanal', 'bottes', 'longuevue'];
 
 /** Comment un rôle s'appelle, ce qu'on y cherche, et où. */
 export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string; where: string }> = {
@@ -37,6 +37,7 @@ export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string
   torchis: { name: 'torchis', many: 'torchis', sense: 'ce qui garnit un mur', where: 'tu sais déjà le faire' },
   toit: { name: 'toit', many: 'toits', sense: 'ce qui abrite', where: 'tu sais déjà le faire' },
   toitepais: { name: 'toit épais', many: 'toits épais', sense: 'ce qui abrite mieux', where: 'tu sais déjà le faire' },
+  lentille: { name: 'verre poli', many: 'verres polis', sense: 'clair, dur et bombé : ce qui rapproche', where: 'dans une caisse que la tempête a laissée sur la plage' },
 };
 
 const NONE: Uses = { frapper: 0, trancher: 0, lier: 0, bruler: 0, eclairer: 0, nourrir: 0 };
@@ -65,6 +66,8 @@ const FITS: Record<Role, (m: Matter, u: Uses) => boolean> = {
   torchis: (m) => m.plan === 'torchis',
   toit: (m) => m.plan === 'toit',
   toitepais: (m) => m.plan === 'toitepais',
+  // Taillé et poli : dur sans la moindre souplesse, léger, et bien moins dur que ce que la terre donne brut.
+  lentille: (m) => !m.plan && m.props.durete >= 0.65 && m.props.durete < 0.9 && m.props.souplesse <= 0.01 && m.mass <= 0.3 && m.props.vivant < 0.05,
 };
 const PIECE_ROLES: Role[] = ['eau', 'moule', 'fonte', 'claie', 'torchis', 'toit', 'toitepais'];
 
@@ -82,12 +85,13 @@ export type PlanId =
   | 'claie' | 'torchis' | 'mur' | 'toit' | 'toitepais' | 'toitetanche' | 'ossature' | 'litiere' | 'porte' | 'coffre' | 'rame' | 'gouvernail'
   | 'balancier' | 'nasse' | 'salaison' | 'coupecoupe' | 'parure'
   | 'grenier' | 'atelier' | 'puits' | 'ponton'
+  | 'pelle' | 'panier' | 'fanal' | 'fumoir' | 'bottes' | 'longuevue'
   | 'four' | 'potcru' | 'potage' | 'moulecru' | 'coulee' | 'cognee' | 'houe'
   // Ceux-là ne s'assemblent pas : le four, l'eau ou la houe les donnent.
   | 'pot' | 'eau' | 'moule' | 'fonte' | 'parcelle';
 
 /** Découvertes qui ne sont pas des objets, mais des gestes. */
-export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte' | 'voisin' | 'village' | 'eveil' | 'age' | 'variete' | 'sauvage';
+export type DiscoveryId = PlanId | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte' | 'voisin' | 'village' | 'eveil' | 'age' | 'variete' | 'sauvage' | 'echouage' | 'maree' | 'banc' | 'etoiles';
 
 export interface Plan {
   id: PlanId;
@@ -113,6 +117,10 @@ export const PLANS: Plan[] = [
   { id: 'grenier', name: 'Grenier', roles: ['claie', 'claie', 'toit', 'manche'], structure: true },
   { id: 'atelier', name: 'Établi', roles: ['claie', 'dur', 'manche', 'manche'], structure: true },
   { id: 'ponton', name: 'Ponton', roles: ['claie', 'claie', 'manche', 'manche'], structure: true },
+  { id: 'pelle', name: 'Pelle', roles: ['dur', 'manche', 'manche', 'lien'] },
+  { id: 'panier', name: 'Panier', roles: ['manche', 'lien', 'lien', 'lien'] },
+  { id: 'longuevue', name: 'Longue-vue', roles: ['lentille', 'lentille', 'nappe', 'lien'] },
+  { id: 'bottes', name: 'Bottes', roles: ['nappe', 'nappe', 'lien', 'lien'] },
   { id: 'balancier', name: 'Flotteur creux', roles: ['tige', 'tige', 'tige', 'lien'] },
   { id: 'flotteur', name: 'Flotteur', roles: ['manche', 'manche', 'manche', 'lien'] },
   { id: 'abri', name: 'Tente', roles: ['nappe', 'manche', 'manche', 'lien'], or: ['toit', 'manche'], structure: true },
@@ -135,6 +143,8 @@ export const PLANS: Plan[] = [
   { id: 'salaison', name: 'Salaison', roles: ['vivre', 'vivre', 'cristal'], portions: 3 },
   { id: 'manteau', name: 'Manteau', roles: ['nappe', 'nappe', 'lien'] },
   { id: 'foyer', name: 'Foyer', roles: ['dur', 'dur', 'terre'], structure: true },
+  { id: 'fanal', name: 'Lanterne', roles: ['claie', 'nappe', 'poix'] },
+  { id: 'fumoir', name: 'Fumoir', roles: ['claie', 'toit'], structure: true },
   { id: 'toitepais', name: 'Toit épais', roles: ['toit', 'nappe'], structure: true },
   { id: 'toitetanche', name: 'Toit étanche', roles: ['toitepais', 'poix'], structure: true },
   { id: 'mur', name: 'Mur de torchis', roles: ['claie', 'torchis'] },
@@ -220,6 +230,7 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'couteau', name: 'Couteau', after: ['eclat'], hint: 'L’éclat entaille aussi la main. Il lui faudrait une prise souple.', note: 'Un éclat gainé d’un lien. Il dépouille le gibier.' },
       { id: 'hache', name: 'Hache', after: ['eclat'], hint: 'Au bout d’un bras de levier bien lié, l’éclat mordrait le bois.', note: 'Une lame au bout d’une perche. Les arbres cèdent vite.' },
       { id: 'masse', name: 'Masse', after: ['corde'], hint: 'Lourd au bout d’un manche, solidement attaché.', note: 'Du lourd au bout d’une perche. Elle assomme et brise.' },
+      { id: 'panier', name: 'Panier', after: ['corde'], hint: 'Deux mains ne suffisent pas. Des brins croisés sur un arceau en feraient une troisième.', note: 'Une perche courbée, trois liens. Dans le sac, il offre deux places de plus à la ceinture, et l’on ramasse d’un geste tout ce qui se ressemble alentour.' },
     ],
   },
   {
@@ -240,6 +251,8 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'torche', name: 'Torche', after: ['feu'], hint: 'Certains pins pleurent une matière qui brûle longtemps.', note: 'Une perche enduite de poix. Elle réchauffe et allume sans étincelle.' },
       { id: 'foyer', name: 'Foyer', after: ['feu'], hint: 'Le vent dévore les flammes. De la pierre jointoyée les protégerait.', note: 'Deux pierres et de la terre. Le feu y dure trois fois plus.' },
       { id: 'manteau', name: 'Manteau', after: ['corde'], hint: 'Deux épaisseurs cousues garderaient la chaleur.', note: 'Deux nappes, un lien. Porté dans le sac, il retient la chaleur.' },
+      { id: 'bottes', name: 'Bottes', after: ['manteau'], hint: 'Le froid monte aussi par le sol. Deux enveloppes, chacune serrée à la cheville.', note: 'Deux nappes, deux liens. Dans le sac, elles suffisent : l’eau et le froid des brumes ne mordent presque plus.' },
+      { id: 'fanal', name: 'Lanterne', after: ['torche', 'claie'], hint: 'La pluie mange la torche. Une petite cage, tendue de quelque chose de mince, garderait la flamme au sec.', note: 'Une claie roulée, une nappe, de la poix. La pluie n’y peut rien ; elle brûle longtemps et reprend de la poix dans le sac.' },
     ],
   },
   {
@@ -290,6 +303,18 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'nasse', name: 'Nasse', after: ['braises'], hint: 'Près du foyer, deux panneaux roulés l’un dans l’autre sur une tige creuse. L’entrée est large, la sortie introuvable.', note: 'Deux claies, une tige creuse. Posée en eau basse, elle pêche sans toi.' },
       { id: 'parure', name: 'Parure', after: ['braises'], hint: 'Un fil est resté près du foyer, avec deux éclats clairs, percés. Ils ne servent à rien. On y tenait pourtant.', note: 'Deux perles, un lien. Belle, et bonne à rien. Sauf, peut-être, à être offerte.' },
       { id: 'coupecoupe', name: 'Coupe-coupe', after: ['cratere'], hint: 'Un seul éclat noir se brise. Deux, sertis côte à côte le long d’un manche, feraient un long tranchant.', note: 'Deux verres noirs, un manche, un lien. Aucun arbre ne lui résiste longtemps.' },
+    ],
+  },
+  {
+    name: 'Ce que l’île amène',
+    items: [
+      { id: 'echouage', name: 'L’échouage', after: ['corde'], hint: 'Le gros temps brise ce qui flotte, au large. Les morceaux vont bien quelque part.', aid: 'Quand la tempête s’éloigne, longe la plage : ce que la mer y pousse se fouille. Elle le reprend au bout de deux jours.', note: 'La mer rend, après chaque gros temps. Jamais tout à fait la même chose.' },
+      { id: 'longuevue', name: 'Longue-vue', after: ['echouage'], hint: 'Un rond de verre grossit le grain du sable. Deux, l’un derrière l’autre au bout d’un étui, rapprocheraient le large.', note: 'Deux verres polis, une nappe roulée, un lien. En main, elle montre de près ce qui est loin.' },
+      { id: 'maree', name: 'La grande marée', after: ['feu'], hint: 'Certains jours, le bruit du ressac s’éloigne.', aid: 'Quand la mer se retire, descends sur le sable découvert : il y reste des coquillages. Un grondement annonce qu’elle revient.', note: 'Pendant quelques minutes, le fond de la mer est un pays où l’on marche.' },
+      { id: 'pelle', name: 'Pelle', after: ['maree'], hint: 'Le sable découvert est bosselé par endroits. Les mains n’y suffisent pas : il faudrait du dur, et un long manche.', note: 'Une pièce dure, deux perches, un lien. Elle déterre ce que le sable cache quand la mer s’est retirée.' },
+      { id: 'banc', name: 'Le banc', after: ['canne'], hint: 'Les oiseaux de mer savent avant toi où est le poisson.', aid: 'Quand ils tournent au-dessus de l’eau, toujours au même endroit, va sur la rive en face et lance ta ligne.', note: 'L’eau bout de poissons, et cela mord presque aussitôt. Cela ne dure pas.' },
+      { id: 'fumoir', name: 'Fumoir', after: ['banc', 'toit', 'claie'], hint: 'Trop de prises d’un coup, et rien ne se garde. La fumée sèche tout, si elle reste sous un couvert.', note: 'Une claie sous un toit, un feu dessous. Ce qu’on y pend pèse moitié moins et nourrit davantage : de quoi prendre la mer.' },
+      { id: 'etoiles', name: 'La pierre tombée', after: ['feu'], hint: 'Certaines nuits claires, le ciel laisse échapper des choses.', aid: 'Une nuit où des lueurs filent dans le ciel, guette celle qui descend tout droit. Là où elle touche, il reste une clarté jusqu’au lendemain.', note: 'Elle est lourde, froide, et vibre dans la paume. Rien, sur l’île, ne lui ressemble.' },
     ],
   },
   {

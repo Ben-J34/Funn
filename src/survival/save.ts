@@ -20,6 +20,8 @@ export interface Ground {
   /** Où l'on se réveille, et où l'on se tenait. */
   wake?: [number, number];
   at?: [number, number];
+  /** Ce que les événements en cours ont déjà donné. */
+  found?: string[];
   /** Où l'on en est avec ceux qui vivent là. */
   folk?: Bond;
   /** Ceux qui se sont installés chez toi, et leur travail en cours. */
@@ -35,6 +37,8 @@ export interface Save {
   warmth: number;
   food: number;
   belt?: unknown;
+  /** Secondes de lumière qui restent dans la lanterne. */
+  oil?: number;
   held?: string | null;
   days: number;
   looted: string[];
@@ -62,11 +66,11 @@ function bond(b: Partial<Bond> | undefined): { folk?: Bond } {
 }
 
 function ground(g: Partial<Ground> | undefined): Ground {
-  const village = readVillage(g?.village), waking = readWaking(g?.waking);
+  const village = readVillage(g?.village), waking = readWaking(g?.waking), found = list(g?.found, (id: string) => typeof id === 'string').slice(-60);
   return {
     camp: list(g?.camp, (s) => num(s.x, -1e3, 1e3) && num(s.z, -1e3, 1e3)),
     left: list(g?.left, (o: Ground['left'][number]) => Array.isArray(o) && isMatter(o[0]) && num(o[1], -1e3, 1e3) && num(o[2], -1e3, 1e3)),
-    ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk), ...(village && { village }), ...(waking && { waking }),
+    ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk), ...(village && { village }), ...(waking && { waking }), ...(found.length && { found }),
   };
 }
 
@@ -82,6 +86,7 @@ export function parse(text: string | null): Save | null {
       warmth: num(s.warmth, 0.001, 1) ? Math.max(0.3, s.warmth) : 0.7,
       food: num(s.food, 0, 1) ? s.food : 0.65,
       belt: s.belt,
+      ...(num(s.oil, 0, 1e4) && { oil: s.oil }),
       held: typeof s.held === 'string' ? s.held : null,
       days: num(s.days, DAWN, 1e6) ? s.days : DAWN,
       looted: list(s.looted, (id) => typeof id === 'string'),

@@ -4,6 +4,7 @@ import { FLOATS_NEEDED, isFloat, paceUnder, raftState, type RaftState } from '..
 import { isle } from './isle';
 import type { Items } from './items';
 import { beachMask, heightAt } from './terrain';
+import { seaAt } from './tide';
 import { wind } from './wind';
 import { WRECK, WRECKED } from './wreck';
 
@@ -124,7 +125,7 @@ export class Raft {
   }
 
   /** Avance selon la commande (repère monde), puis épouse la vague. */
-  update(dt: number, push: THREE.Vector2 | null, now: number, rowing = false, aboard = false): void {
+  update(dt: number, push: THREE.Vector2 | null, now: number, rowing = false, aboard = false, left = false): void {
     if (!this.exists) return;
     const p = this.group.position, v = this.velocity;
     const k = 1 - Math.exp(-dt * (this.state.helm ? 1.3 : 0.9)), [ax, az] = wind.at(p.x, p.z);
@@ -132,6 +133,12 @@ export class Raft {
     const speed = paceUnder(this.state, along, wind.force) + (rowing ? ROWING : 0), slip = aboard ? LEEWAY : 0;
     v.x += ((push?.x ?? 0) * speed + ax * slip - v.x) * k;
     v.y += ((push?.y ?? 0) * speed + az * slip - v.y) * k;
+    if (left && this.depth > 0.95) {
+      // Laissé en eau devenue trop profonde pour qu'on le rejoigne : le ressac le ramène.
+      const gx = heightAt(p.x + 1, p.z) - heightAt(p.x - 1, p.z), gz = heightAt(p.x, p.z + 1) - heightAt(p.x, p.z - 1), l = Math.hypot(gx, gz) || 1;
+      v.x += ((gx / l) * 0.5 - v.x) * k;
+      v.y += ((gz / l) * 0.5 - v.y) * k;
+    }
     const r = Math.hypot(p.x, p.z);
     if (r > isle.bar && !this.open) {
       // De plus en plus fort : aucune vitesse ne suffit à passer outre.
@@ -160,18 +167,20 @@ export class Raft {
     const n = this.sea(p.x - d, p.z - c), s = this.sea(p.x + d, p.z + c), w = this.sea(p.x - c, p.z + d), o = this.sea(p.x + c, p.z - d);
     const sink = Math.max(0, 1 - this.state.floats / FLOATS_NEEDED) * 0.12;
     const float = this.state.hover * (1 + 0.15 * Math.sin(now * 1.3));
-    p.y = (n + s + w + o) / 4 + 0.16 - sink + float;
+    // La mer retirée, il repose sur le sable.
+    p.y = Math.max((n + s + w + o) / 4 + 0.16 - sink, heightAt(p.x, p.z) + 0.14) + float;
     const ease = 1 - Math.exp(-dt * 5);
     this.group.rotation.x += (Math.atan2(n - s, 2 * e) - this.group.rotation.x) * ease;
     this.group.rotation.z += (Math.atan2(o - w, 2 * e) - this.group.rotation.z) * ease;
   }
 
   get depth(): number {
-    return -heightAt(this.group.position.x, this.group.position.z);
+    const { x, z } = this.group.position;
+    return seaAt(x, z) - heightAt(x, z);
   }
 
   private blocked(x: number, z: number): boolean {
-    if (this.items.groundAt(x, z, 5) > -MIN_DEPTH) return true;
+    if (this.items.groundAt(x, z, 5) > seaAt(x, z) - MIN_DEPTH) return true;
     if (!WRECKED) return false;
     const dx = x - WRECK.x, dz = z - WRECK.z, c = Math.cos(WRECK.yaw), s = Math.sin(WRECK.yaw);
     return ((dx * c - dz * s - HULL.lean) / HULL.side) ** 2 + ((dx * s + dz * c) / HULL.length) ** 2 < 1;

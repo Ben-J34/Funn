@@ -42,5 +42,24 @@ function cast(m: Matter, name: string): Matter {
   };
 }
 
+/** Part d'un jour que demande la fumée, bien plus lente que le four. */
+export const SMOKING = 0.09;
+/** Ce que la fumée fait d'un vivre, cru ou cuit : il sèche, s'allège et nourrit davantage. Null pour tout le reste. */
+export function smoke(m: Matter): Matter | null {
+  const uses = usesOf(m);
+  if (m.smoked || m.plan || !fits('vivre', m, uses)) return null;
+  const plain = m.name.replace(/ (crue?|cuite?s?)$/, '');
+  return {
+    ...m, key: `fume(${m.key})`, name: `${plain} fumé${m.masculine ? '' : 'e'}${/s$/.test(plain) ? 's' : ''}`, mass: m.mass * 0.5, cooked: true, smoked: true,
+    props: { ...m.props, vivant: m.props.vivant * (m.cooked ? 0.8 : 0.35), instabilite: m.props.instabilite * 0.1 },
+    uses: { ...uses, nourrir: Math.min(1, uses.nourrir * (m.cooked ? 1 : 1.9)), eclairer: 0 },
+  };
+}
+/** Ce que chaque ouvrage à feu fait des pièces qu'on y met, en combien de temps, et combien il en tient. */
+export const OVENS: Partial<Record<PlanId, { turn: (m: Matter) => Matter | null; time: number; room: number }>> = {
+  four: { turn: bake, time: FIRING, room: OVEN_ROOM },
+  fumoir: { turn: smoke, time: SMOKING, room: 6 },
+};
+
 /** Un pot plein d'eau douce ; vidé, il redevient ce qu'il était. */
 export const filled = (pot: Matter): Matter => ({ ...pot, key: `plein(${pot.key})`, name: 'Pot d’eau', plan: 'eau', mass: pot.mass + 1, keeps: pot });

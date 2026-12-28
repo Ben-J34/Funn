@@ -1,0 +1,126 @@
+import type { BaseId } from '../craft/matter';
+import { STORMS, stormAt, stormOf } from './climate';
+import { seasonOf, type Season } from './seasons';
+
+/**
+ * Ce que l'île amène sans qu'on le demande : un échouage après la tempête, un banc de poissons, une grande marée,
+ * une pluie d'étoiles. Comme le reste du temps, tout se déduit de `days` : même jour, même surprise.
+ * Chacun s'annonce par un signe, et aucun ne prend rien à personne. Sans Three.js.
+ */
+export const EVENTS = ['echouage', 'banc', 'maree', 'etoiles'] as const;
+export type EventId = (typeof EVENTS)[number];
+
+/** `n` le distingue des autres du même genre ; le signe paraît à `omen`, l'événement va de `from` à `to`. */
+export interface Happening { id: EventId; n: number; omen: number; from: number; to: number }
+
+/** Chances, par dépression pour l'échouage, par jour ou par nuit pour les autres. */
+const ODDS: Record<EventId, Record<Season, number>> = {
+  echouage: { claire: 0.65, rousse: 0.6, brumes: 0.6, pluies: 0.38 },
+  banc: { claire: 0.45, rousse: 0.6, brumes: 0.95, pluies: 0.6 },
+  maree: { claire: 0.6, rousse: 0.5, brumes: 0.45, pluies: 0.65 },
+  etoiles: { claire: 0.55, rousse: 0.8, brumes: 0.25, pluies: 0.6 },
+};
+/** Chaque chose arrive une première fois de bonne heure, pour qu'on la connaisse. */
+const FIRST: Record<EventId, number> = { echouage: 1, banc: 1, maree: 2, etoiles: 0 };
+
+/** Durées, en jours. */
+const LEFT_ASHORE = 1.8, SHOAL = 0.14, FALL = 0.045, LOW = 0.16, RISE = 0.06, SHOWER = 0.12, STONE = 0.95;
+
+const chance = (n: number, salt: number) => {
+  const s = Math.sin(n * 91.7 + salt * 37.3 + 4.1) * 24634.6345;
+  return s - Math.floor(s);
+};
+const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
+/** Jamais deux jours de suite : ce qui revient tous les matins ne surprend plus. */
+const comes = (id: EventId, n: number, days: number): boolean =>
+  n === FIRST[id] || (n > FIRST[id] && chance(n, EVENTS.indexOf(id)) < ODDS[id][seasonOf(days)] && (id === 'echouage' || !comes(id, n - 1, days - 1)));
+
+/** L'échouage que laisse la dépression de rang `i`. */
+function wreckage(i: number): Happening | null {
+  const s = stormOf(i);
+  if (!s || !comes('echouage', i, s.center)) return null;
+  const from = s.center + s.width * 0.7;
+  return { id: 'echouage', n: i, omen: s.center, from, to: from + LEFT_ASHORE };
+}
+
+function springTide(day: number): Happening | null {
+  if (!comes('maree', day, day)) return null;
+  const omen = day + 0.1 + 0.24 * chance(day, 11);
+  return { id: 'maree', n: day, omen, from: omen + FALL, to: omen + FALL + LOW + RISE };
+}
+
+/** Par temps calme seulement, et jamais quand la mer se retire. */
+function shoal(day: number): Happening | null {
+  if (!comes('banc', day, day)) return null;
+  const from = day + 0.14 + 0.32 * chance(day, 13), tide = springTide(day);
+  if (stormAt(from) > 0.3 && day !== FIRST.banc) return null;
+  if (tide && from < tide.to + 0.03 && from + SHOAL > tide.omen) return null;
+  return { id: 'banc', n: day, omen: from - 0.04, from, to: from + SHOAL };
+}
+
+const DUSK = 0.76;
+const clear = (day: number) => stormAt(day + DUSK) < 0.25 && stormAt(day + DUSK + SHOWER) < 0.25;
+// La première nuit dégagée, la toute première mise à part.
+while (!FIRST.etoiles || !clear(FIRST.etoiles)) FIRST.etoiles++;
+/** Il faut un ciel dégagé. La pierre, elle, reste au sol presque un jour. */
+function shower(day: number): Happening | null {
+  const from = day + DUSK;
+  return comes('etoiles', day, day) && clear(day) ? { id: 'etoiles', n: day, omen: from - 0.03, from, to: from + STONE } : null;
+}
+
+/** L'événement d'un genre en cours ou qui s'annonce ; le plus récent s'il y en a deux. */
+export function eventAt(id: EventId, days: number): Happening | null {
+  const day = Math.floor(days), make = { echouage: wreckage, banc: shoal, maree: springTide, etoiles: shower }[id];
+  const last = id === 'echouage' ? Math.floor(days * STORMS) + 1 : day + 1;
+  for (let n = last; n >= 0 && n > last - 7; n--) {
+    const h = make(n);
+    if (h && days >= h.omen && days < h.to) return h;
+  }
+  return null;
+}
+
+/** De combien la mer s'est retirée, de 0 à 1. */
+export function ebbAt(days: number): number {
+  const h = eventAt('maree', days);
+  return h ? smooth((days - h.omen) / FALL) * smooth((h.to - days) / RISE) : 0;
+}
+/** La mer remonte-t-elle ? */
+export const flowing = (h: Happening, days: number): boolean => days > h.to - RISE;
+
+/** Densité des étoiles filantes, de 0 à 1 : quelques-unes d'abord. */
+export function showerAt(days: number): number {
+  const h = eventAt('etoiles', days);
+  if (!h || days > h.from + SHOWER) return 0;
+  return days < h.from ? 0.18 : 0.35 + 0.65 * smooth((days - h.from) / 0.02) * smooth((h.from + SHOWER - days) / 0.03);
+}
+/** Instant où l'une d'elles touche terre. */
+export const landing = (h: Happening): number => h.from + 0.05;
+
+/** Un tirage propre à un événement : le même à chaque fois. */
+export const lot = (h: Happening, salt: number): number => chance(h.n * 3 + EVENTS.indexOf(h.id) * 101, 50 + salt);
+
+export type Haul = [BaseId, number][];
+export type WreckId = 'caisse' | 'tonneau' | 'voile';
+/** Ce que la mer rend. Le verre poli ne vient que de là. */
+export function washedUp(h: Happening, what: WreckId): Haul {
+  if (what === 'voile') return [['toile', 3]];
+  const r = lot(h, what === 'caisse' ? 1 : 2);
+  if (what === 'caisse') return [['loupe', 1], r < 0.5 ? ['fer', 3] : ['cuivre', 2]];
+  return r < 0.5 ? [['resine', 3], ['fer', 1]] : [['sel', 3], ['fer', 1]];
+}
+
+/** Trous que la mer découvre, et ce qu'il y a dessous. */
+export const HOLES = 5;
+export function buried(h: Happening, i: number): Haul {
+  const all: Haul[] = [[['nacre', 2]], [['palourde', 4]], [['cuivre', 2]], [['fer', 3]], [['os', 2], ['nacre', 1]], [['loupe', 1]], [['palourde', 3], ['argile', 1]]];
+  return all[Math.floor(lot(h, 20) * all.length + i * 2) % all.length];
+}
+
+/** Ce qu'on remarque : le signe, l'arrivée, le retour. */
+export const OMENS: Record<EventId, string> = {
+  echouage: 'Au large, des choses sombres flottent, que le vent pousse vers l’île.',
+  banc: 'Des oiseaux tournent au-dessus de l’eau, toujours au même endroit.',
+  maree: 'Le ressac s’éloigne. La mer se retire, bien plus loin que d’ordinaire.',
+  etoiles: 'Une lueur file au-dessus de la mer, sans un bruit. Puis une autre.',
+};
+export const FLOOD = 'Un grondement, au large. La mer revient.';

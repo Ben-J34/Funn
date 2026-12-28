@@ -4,7 +4,7 @@ import { rng } from '../core/noise';
 import { Bag, type Stack } from '../craft/bag';
 import type { BaseId, Matter } from '../craft/matter';
 import { kindOf, placeFor, shelterState, slotOf, type Part, type ShelterKind, type ShelterState, type Slot } from '../craft/shelter';
-import { FIRING, OVEN_ROOM, bake } from '../craft/kiln';
+import { OVENS } from '../craft/kiln';
 import { PLOT, damp, growth, readCrop, type Crop } from '../survival/garden';
 import { daub, lattice, type Items } from './items';
 import { plotGroup } from './plot';
@@ -51,6 +51,8 @@ const GAP = 0.52;
 /** Four : son encombrement, et le fond de sa gueule, où l'on pose les pièces. */
 const KILN = 0.62, HOB = 0.3;
 const KILN_SHAPE = kilnGeometry();
+/** Fumoir : demi-largeur et demi-profondeur entre ses perches, hauteur de sa claie. */
+const SMOKER = { w: 0.52, d: 0.42, rack: 1.02 };
 /** Paliers de croissance : une plante est redessinée quand elle en passe un. */
 const STAGES = 14;
 
@@ -130,7 +132,7 @@ export class Camp {
   }
 
   private settle(): void {
-    this.clear(this.built.map((s) => ({ x: s.x, z: s.z, radius: kindOf(s.matter) ? 1.75 : s.matter.plan === 'parcelle' ? 1.15 : s.matter.plan === 'four' ? 0.95 : (s.matter.plan && STEADS[s.matter.plan]) ?? 0.7 })));
+    this.clear(this.built.map((s) => ({ x: s.x, z: s.z, radius: kindOf(s.matter) ? 1.75 : s.matter.plan === 'parcelle' ? 1.15 : s.matter.plan === 'four' || s.matter.plan === 'fumoir' ? 0.95 : (s.matter.plan && STEADS[s.matter.plan]) ?? 0.7 })));
     this.jetties = this.built.filter((s) => s.matter.plan === 'ponton');
     this.onJetty(this.jetties);
   }
@@ -138,7 +140,7 @@ export class Camp {
   /** (Re)construit l'image d'un ouvrage. */
   private raise(s: Structure): void {
     this.fell(s);
-    const o = kindOf(s.matter) ? this.shelter(s) : s.matter.plan && STEADS[s.matter.plan] ? this.stead(s) : s.stash ? this.chest(s) : s.matter.plan === 'nasse' ? this.items.mesh(s.matter) : s.matter.plan === 'parcelle' ? this.plot(s) : s.matter.plan === 'four' ? this.kiln(s) : this.hearth(s.matter);
+    const o = kindOf(s.matter) ? this.shelter(s) : s.matter.plan && STEADS[s.matter.plan] ? this.stead(s) : s.stash ? this.chest(s) : s.matter.plan === 'nasse' ? this.items.mesh(s.matter) : s.matter.plan === 'parcelle' ? this.plot(s) : s.matter.plan === 'four' ? this.kiln(s) : s.matter.plan === 'fumoir' ? this.smoker(s) : this.hearth(s.matter);
     o.position.set(s.x, heightAt(s.x, s.z), s.z);
     o.rotation.y = s.yaw;
     o.traverse((c) => (c.castShadow = c.receiveShadow = true));
@@ -158,9 +160,9 @@ export class Camp {
     this.shown.delete(s);
   }
 
-  /** Foyer ou four : ce qui protège une flamme. */
+  /** Foyer, four ou fumoir : ce qui protège une flamme. */
   hearthNear(x: number, z: number, reach: number): Structure | null {
-    return this.built.find((s) => (s.matter.plan === 'foyer' || s.matter.plan === 'four') && Math.hypot(s.x - x, s.z - z) < reach) ?? null;
+    return this.built.find((s) => (s.matter.plan === 'foyer' || s.matter.plan === 'four' || s.matter.plan === 'fumoir') && Math.hypot(s.x - x, s.z - z) < reach) ?? null;
   }
 
   /** Abri le plus proche, même inachevé. */
@@ -203,14 +205,15 @@ export class Camp {
     return [s.x + Math.sin(s.yaw) * 0.06, s.z + Math.cos(s.yaw) * 0.06];
   }
 
-  /** Pièces dont la fournée est finie. */
+  /** Pièces que la chaleur ou la fumée a fini de changer. */
   baked(s: Structure, days: number): Matter[] {
-    return (s.batch ?? []).filter((b) => days - b.since >= FIRING).map((b) => b.matter);
+    const { time } = OVENS[s.matter.plan!]!;
+    return (s.batch ?? []).filter((b) => days - b.since >= time).map((b) => b.matter);
   }
 
-  /** Enfourne une pièce ; faux si le four est plein. */
+  /** Enfourne ou suspend une pièce ; faux s'il n'y a plus de place. */
   load(s: Structure, m: Matter, days: number): boolean {
-    if ((s.batch?.length ?? 0) >= OVEN_ROOM) return false;
+    if ((s.batch?.length ?? 0) >= OVENS[s.matter.plan!]!.room) return false;
     (s.batch ??= []).push({ matter: m, since: days });
     this.raise(s);
     return true;
@@ -218,10 +221,10 @@ export class Camp {
 
   /** Sort ce qui est cuit, avec ce que le feu a libéré : un moule, une lame. */
   unload(s: Structure, days: number): Matter[] {
-    const out = this.baked(s, days);
-    s.batch = s.batch?.filter((b) => days - b.since < FIRING);
+    const out = this.baked(s, days), { time, turn } = OVENS[s.matter.plan!]!;
+    s.batch = s.batch?.filter((b) => days - b.since < time);
     this.raise(s);
-    return out.flatMap((m) => [bake(m) ?? m, ...(m.keeps ? [m.keeps] : [])]);
+    return out.flatMap((m) => [turn(m) ?? m, ...(m.keeps ? [m.keeps] : [])]);
   }
 
   /** Croissance de ce qui pousse là, de 0 à 1 ; -1 si rien n'est planté. */
@@ -266,6 +269,37 @@ export class Camp {
       o.position.set((i % 2 ? 1 : -1) * (0.13 + 0.05 * (i >> 1)), 0.03, HOB - (i >> 1) * 0.22);
       o.rotation.y = i * 1.3;
       o.scale.setScalar(0.72);
+      g.add(o);
+    });
+    return g;
+  }
+
+  /** Quatre perches, un toit penché, et la claie où l'on suspend, juste au-dessus de la fumée. */
+  private smoker(s: Structure): THREE.Group {
+    const g = new THREE.Group(), { w, d, rack } = SMOKER, wood: THREE.BufferGeometry[] = [], cords: THREE.BufferGeometry[] = [];
+    for (const x of [-1, 1]) {
+      for (const z of [-1, 1]) {
+        wood.push(perch(v(x * (w + 0.04), -0.5, z * (d + 0.03)), v(x * w, z > 0 ? 1.76 : 1.46, z * d), 0.034));
+        cords.push(new THREE.TorusGeometry(0.043, 0.01, 5, 12).rotateX(Math.PI / 2).translate(x * (w + 0.01), rack - 0.02, z * (d + 0.01)));
+      }
+      wood.push(perch(v(x * (w + 0.02), 1.48, -d - 0.12), v(x * (w + 0.02), 1.78, d + 0.12), 0.024), perch(v(x * (w + 0.02), rack - 0.03, -d - 0.1), v(x * (w + 0.02), rack - 0.03, d + 0.1), 0.022));
+    }
+    wood.push(lattice(w * 2 + 0.16, d * 2, 10, 8, 0.011).rotateX(-Math.PI / 2).translate(0, rack, d));
+    g.add(this.own(mergeGeometries(wood), 'bois'), this.own(mergeGeometries(cords), this.pick(s.matter, ['liane', 'peau', 'toile'])));
+    this.cover(g, { ...s.matter, plan: 'toit' }, v(0, 1.82, d + 0.2), v(0, 1.47, -d - 0.2), w * 2 + 0.42);
+    // Un lit de cendres et quelques pierres, pour que le feu ne coure pas.
+    const stone = this.items.looks.pierre, ring = Array.from({ length: 8 }, (_, i) => {
+      const a = (i / 8) * Math.PI * 2, k = 0.8 + (i % 3) * 0.14;
+      return stone.geo.clone().scale(k, k, k).rotateY(i * 2.3).translate(Math.sin(a) * 0.36, -0.03, Math.cos(a) * 0.33);
+    });
+    const base = new THREE.Mesh(mergeGeometries(ring), stone.mat);
+    base.userData.own = true;
+    g.add(base);
+    s.batch?.forEach((b, i) => {
+      const o = this.items.mesh(b.matter);
+      o.position.set(((i % 3) - 1) * 0.34, rack + 0.015, i < 3 ? 0.18 : -0.2);
+      o.rotation.y = i * 1.3 + 0.4;
+      o.scale.setScalar(0.8);
       g.add(o);
     });
     return g;
@@ -380,7 +414,11 @@ export class Camp {
     if (s.matter.plan && STEADS[s.matter.plan]) out.push(...steadingSolids(s.matter.plan));
     else if (s.stash) out.push(board([0, 0, 0], [0, 0.44, 0], [1, 0, 0], 0.88, 0.58));
     else if (s.matter.plan === 'four') out.push(rod([0, 0, 0], [0, 0.35, 0], KILN));
-    else if (s.matter.plan === 'foyer') out.push(rod([0, 0, 0], [0, 0.1, 0], 0.3));
+    else if (s.matter.plan === 'fumoir') {
+      const { w, d, rack } = SMOKER;
+      for (const x of [-1, 1]) for (const z of [-1, 1]) out.push(rod([x * (w + 0.04), -0.5, z * d], [x * w, z > 0 ? 1.76 : 1.46, z * d], 0.034));
+      out.push(board([0, rack, -d], [0, rack, d], [1, 0, 0], w * 2 + 0.16, 0.06), rod([0, 0, 0], [0, 0.3, 0], 0.36));
+    } else if (s.matter.plan === 'foyer') out.push(rod([0, 0, 0], [0, 0.1, 0], 0.3));
     else if (s.matter.plan === 'nasse') out.push(rod([0, 0.1, 0], [0, 0.2, 0], 0.22));
     if (kind) {
       const [w, d, h] = SIZE[kind], high = s.high ?? 2.05, roof = kind !== 'cabane' || parts.some((p) => slotOf(p.matter) === 'toit');
@@ -415,12 +453,12 @@ export class Camp {
     return placed;
   }
 
-  /** Meubles du décor, autour d'un point : seul ce que l'on lance les y heurte, le joueur a déjà leur maillage. */
-  aside: { x: number; z: number; solids: Solid[] } = { x: 1e9, z: 0, solids: [] };
+  /** Corps durs du décor, par lieu : meubles d'un foyer, épaves échouées. */
+  readonly asides: { x: number; z: number; solids: Solid[] }[] = [];
 
   /** Corps durs à portée d'un point. */
   around(x: number, z: number, reach = 0): Solid[] {
-    const near = Math.hypot(this.aside.x - x, this.aside.z - z) < 6 ? this.aside.solids : [];
+    const near = this.asides.flatMap((s) => (Math.hypot(s.x - x, s.z - z) < 6 ? s.solids : []));
     return [...near, ...[...this.built, ...this.fixtures].flatMap((s) => (Math.hypot(s.x - x, s.z - z) < (kindOf(s.matter) ? 2.6 : s.matter.plan && STEADS[s.matter.plan] ? 1.5 : 0.8) + reach ? this.solids(s) : []))];
   }
 

@@ -10,20 +10,28 @@ export class BeltBar {
   private readonly release = document.getElementById('release') as HTMLButtonElement;
   private readonly tiles: HTMLButtonElement[] = [];
 
-  constructor(private readonly bag: Bag, private readonly belt: Belt, private readonly thumbs: Thumbs, onPick: (slot: number) => void, onRelease: () => void) {
+  constructor(private readonly bag: Bag, private readonly belt: Belt, private readonly thumbs: Thumbs, private readonly onPick: (slot: number) => void, onRelease: () => void) {
     this.release.onclick = onRelease;
-    const open = document.getElementById('open-bench')!;
-    for (let i = 0; i < BELT_SIZE; i++) {
+    this.fit();
+  }
+
+  /** Autant de cases que de places : un panier en ajoute. */
+  private fit(): void {
+    const n = this.belt.slots.length, open = document.getElementById('open-bench')!;
+    while (this.tiles.length > n) this.tiles.pop()!.remove();
+    for (let i = this.tiles.length; i < n; i++) {
       const b = document.createElement('button');
       b.className = 'slot';
       b.innerHTML = `<i class="thumb"></i><kbd>${i + 1}</kbd><b></b>`;
-      b.onclick = () => onPick(i);
+      b.onclick = () => this.onPick(i);
       this.root.insertBefore(b, open);
       this.tiles.push(b);
     }
+    this.root.classList.toggle('wide', n > BELT_SIZE);
   }
 
   show(held: Matter | null): void {
+    if (this.tiles.length !== this.belt.slots.length) this.fit();
     this.release.hidden = !held;
     if (held) this.release.lastElementChild!.textContent = `Ranger : ${held.name}`;
     const byKey = new Map(this.bag.list().map((s) => [s.matter.key, s]));

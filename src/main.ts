@@ -48,6 +48,7 @@ import { createDebris, createWreck } from './world/wreck';
 import { forgeTextures, rootShade } from './world/textures';
 import { sprig } from './world/plot';
 import { Awakening } from './world/awakening';
+import { Arrivals } from './world/arrivals';
 import { Circle } from './survival/stones';
 import { Ground, Zones, groundMesh } from './world/zones';
 
@@ -152,7 +153,7 @@ async function boot(): Promise<void> {
   camp.onJetty = (all) => player.setDecks(all.map(jettyDeck));
   if (!first) {
     const roof = assemble([BASES.fougere, BASES.bois, BASES.liane]).item, tent = assemble([roof, BASES.bois]).item;
-    camp.aside = { x: HEARTH.x, z: HEARTH.z, solids: hearthSolids() };
+    camp.asides.push({ x: HEARTH.x, z: HEARTH.z, solids: hearthSolids() });
     camp.scenery({ matter: tent, x: HEARTH.x - 3.7, z: HEARTH.z - 2.4, yaw: 1, parts: [{ matter: assemble([roof, BASES.fougere]).item }, { matter: assemble([BASES.fougere, BASES.fougere]).item }] });
   }
   animals.wall = (x, z) => camp.closed(x, z, 0.12, 0.3);
@@ -180,10 +181,12 @@ async function boot(): Promise<void> {
   scene.add(raft.group, animals.group, swarms.group, camp.group, tackle.group);
   const awakening = first ? null : new Awakening(new Circle(load()?.lands.grande?.waking, load()?.days ?? climate.days), items, q);
   if (awakening) scene.add(awakening.group);
+  const arrivals = new Arrivals(q, tex, items, effects, camp, forest);
+  scene.add(arrivals.group);
   const thumbs = new Thumbs(renderer, items, view.backend === 'WebGL2');
   const hand = new Hand(tex, models, isTouch);
   hand.aspect = camera.aspect;
-  const game = new Game({ folk, settlers, awakening, thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
+  const game = new Game({ folk, settlers, awakening, arrivals, thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
 
   bindFullscreen(isTouch, (text) => game.toast(text));
   onResize(() => {
@@ -219,7 +222,7 @@ async function boot(): Promise<void> {
   await step('Tu ouvres les yeux', 0.9);
   scene.updateMatrixWorld(true);
   ocean.update(renderer, camera, camera.getWorldPosition(eye), 0);
-  warmUp(scene, items, effects.samples(), [...(people ?? []), ...(settlers?.guests ?? [])].map((p) => p.group), () => view.render(scene, camera));
+  warmUp(scene, items, effects.samples(), [...(people ?? []), ...(settlers?.guests ?? [])].map((p) => p.group).concat(arrivals.shy as THREE.Group[]), () => view.render(scene, camera));
   let frame = 0;
   renderer.setAnimationLoop((t) => {
     clock.update(t);
@@ -249,7 +252,7 @@ async function boot(): Promise<void> {
     hud.tick();
   });
 
-  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, wind, awakening, people, folk, settlers, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
+  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, wind, awakening, arrivals, people, folk, settlers, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
 
   start.disabled = false;
   start.style.removeProperty('--p');
@@ -262,7 +265,7 @@ async function boot(): Promise<void> {
   offerCopies();
   document.getElementById('keys')!.textContent = isTouch
     ? 'Pouce gauche : marcher (pousser loin pour courir). Pouce droit : regarder.'
-    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser · 1 à 5 ou molette : changer d’objet · X : mains vides · G : poser · Tab : sac · C : carnet · M : son · P : plein écran';
+    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser · 1 à 7 ou molette : changer d’objet · X : mains vides · G : poser · Tab : sac · C : carnet · M : son · P : plein écran';
   start.onclick = () => {
     document.getElementById('intro')!.classList.add('gone');
     document.getElementById('game')!.hidden = false;

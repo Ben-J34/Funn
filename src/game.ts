@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { assemble, canAssemble, cook, portionsOf, usesOf, type Assembly, type Effect } from './craft/assemble';
 import { Bag } from './craft/bag';
-import { Belt } from './craft/belt';
+import { BELT_SIZE, BELT_WIDE, Belt } from './craft/belt';
 import { BASES, type BaseId, type Matter } from './craft/matter';
-import { BRANCHES, discovery, type DiscoveryId } from './craft/plans';
-import { bake, filled } from './craft/kiln';
+import { BRANCHES, discovery, fits, type DiscoveryId } from './craft/plans';
+import { bake, filled, smoke } from './craft/kiln';
 import { FLOATS_NEEDED, fitsRaft, isFloat, isRaftPart, raftSpot } from './craft/raft';
 import { advice, kindOf, placeFor, slotOf, type ShelterState } from './craft/shelter';
 import { familyOf, isTool } from './craft/sort';
@@ -12,13 +12,14 @@ import type { Ground, Sound } from './audio/sound';
 import { REFUSALS, eatenOnTheWay, epilogue, obstacle, passage, rations, tooHeavy, weigh } from './survival/voyage';
 import { SAVE_KEY, STATE_KEY, crossTo, leaveWith, load, read, write, type Save } from './survival/save';
 import type { Climate } from './survival/climate';
+import { FLOOD, OMENS, buried, washedUp, type Haul } from './survival/events';
 import { DRIFT, PLOT, mingle, reap, sprouts, type Crop } from './survival/garden';
 import { chronicle, murmur, hear } from './survival/stones';
 import { isVariety } from './craft/breed';
 import type { Property } from './craft/matter';
 import type { Awakening } from './world/awakening';
 import { ageHue } from './world/awake';
-import { ASTIR, TURNS, almanac, gloom, seasonOf, shoals, vigour, yearAt, type Season } from './survival/seasons';
+import { ASTIR, TURNS, almanac, bite as frost, gloom, seasonOf, shoals, vigour, yearAt, type Season } from './survival/seasons';
 import { Line, abundance, speciesAt } from './survival/fishing';
 import { Vitals } from './survival/vitals';
 import { Gait } from './player/gait';
@@ -29,7 +30,10 @@ import { Bench, SHELVES, type Page } from './ui/bench';
 import { keepFullscreen } from './ui/screen';
 import type { Thumbs } from './ui/thumbs';
 import { FALL, type Animal, type Animals } from './world/animals';
+import { SHOAL, WRECKAGE, type Arrivals } from './world/arrivals';
 import type { Camp, Structure } from './world/camp';
+import { lampLit } from './world/finds';
+import { EBB, ebb, seaAt } from './world/tide';
 import type { Settlers } from './world/hamlet';
 import { JETTY } from './world/steading';
 import { stores } from './survival/village';
@@ -70,6 +74,13 @@ const MAX_LEFT = 120;
 const FIRE_REACH = 3.6;
 const HEARTH = 3;
 const TORCH_SECONDS = 240;
+/** Ce que brûle une lanterne avec une poix. */
+const LAMP_SECONDS = 900;
+/** Champ de vision, à l'œil nu puis dans la longue-vue, et portée d'un ramassage au panier. */
+const [WIDE, NARROW] = [68, 13];
+const SWEEP = 2.8;
+/** Coups de pelle pour vider une marque. */
+const DIGS = 2;
 /** Un toit protège le joueur, et un feu juste devant. */
 const ROOF = 2.2;
 const ROOF_FIRE = 3.6;
@@ -107,6 +118,8 @@ interface World {
   folk: Folk | null;
   /** Ceux qui s'installent autour de ton grenier. */
   settlers: Settlers | null;
+  /** Ce que l'île amène certains jours. */
+  arrivals: Arrivals;
   /** Le cercle de pierres et ce que l'île devient. */
   awakening: Awakening | null;
 }
@@ -182,6 +195,13 @@ export class Game {
   private lands: Save['lands'] = {};
   private from?: IsleId;
   private torchLeft = TORCH_SECONDS;
+  /** Lumière qui reste dans la lanterne, en secondes. */
+  private oil = LAMP_SECONDS;
+  /** Longue-vue à l'œil, et de combien l'image s'est resserrée. */
+  private spying = false;
+  private zoom = 0;
+  /** Marque entamée à la pelle, et coups donnés. */
+  private pit = { key: '', n: 0 };
   private gainTimer = 0;
   private held: Matter | null = null;
   /** Mains vides par choix : ramasser ne les remplit plus. */
@@ -272,9 +292,9 @@ export class Game {
         this.letGo();
       } else if (e.code === 'KeyG' && !this.bench.open && this.held) {
         this.drop(this.held, 1);
-      } else if (/^Digit[1-5]$/.test(e.code) && !this.bench.open) {
+      } else if (/^Digit[1-7]$/.test(e.code) && !this.bench.open) {
         // Par position : les chiffres d'un clavier AZERTY marchent sans Maj.
-        this.draw(Number(e.code[5]) - 1);
+        if (Number(e.code[5]) <= this.belt.slots.length) this.draw(Number(e.code[5]) - 1);
       } else if (e.code === 'KeyC') {
         this.toggleBench(!this.bench.open, 'carnet');
       }
@@ -286,6 +306,21 @@ export class Game {
       if (w !== 'vient') return this.discover(w);
       this.toast('Des pas, derrière toi. Quelqu’un marche vers le grenier, sans se cacher.');
       this.saveState();
+    };
+    const { arrivals } = world;
+    arrivals.onOmen = (id) => {
+      if (!this.started) return;
+      if (id === 'maree') this.sound.play('reflux');
+      this.toast(OMENS[id]);
+    };
+    arrivals.onFlood = () => {
+      this.sound.play('flot');
+      this.toast(FLOOD);
+    };
+    arrivals.onHigh = () => this.washIn();
+    arrivals.onFall = (x, z) => {
+      this.sound.play('meteore');
+      this.later(1.9, () => this.toast(`Le sol a tremblé. Une clarté monte, ${this.bearing(x, z)}.`));
     };
     if (world.folk) world.folk.onNews = (n) => (n === 'prendre' ? this.sound.play('prendre') : this.discover(n));
     this.animals.onFlush = (at) => this.started && this.sound.flush(1 - Math.min(0.7, at.distanceTo(this.eye) / 30));
@@ -338,7 +373,7 @@ export class Game {
     const steering = this.player.aboard && this.started && !this.bench.open;
     const push = steering ? this.player.heading(this.push) : null, rowing = this.held?.plan === 'rame' && !!push && push.length() > 0.3;
     if (rowing && !this.hand.busy) this.hand.play('ramer', () => this.stroke());
-    this.raft.update(dt, push, now, rowing, this.player.aboard);
+    this.raft.update(dt, push, now, rowing, this.player.aboard, !this.player.aboard && !this.player.perched);
     if (steering) this.cross();
   }
 
@@ -421,7 +456,10 @@ export class Game {
       this.world.folk?.block(this.player.position);
       this.world.settlers?.block(this.player.position);
     }
+    this.world.arrivals.update(dt, now, this.climate.days, this.eye, this.forward);
+    this.animals.lure = this.world.arrivals.shoal;
     this.camp.update(dt, this.chest, this.climate.days);
+    this.focus(dt);
     this.walk(dt, now);
     this.hand.update(dt, now, this.gait, this.forward);
     settleTrees(dt);
@@ -466,21 +504,21 @@ export class Game {
 
     const h = heightAt(p.x, p.z);
     if (!perched && h > 0.3 && floor < h + 0.1) this.foot.set(p.x, p.z);
-    const wet = !perched && h < -0.05 && floor < h + 0.1;
+    const sea = seaAt(p.x, p.z), wet = !perched && h < sea - 0.05 && floor < h + 0.1;
     const planks = !aboard && this.camp.deckAt(p.x, p.z) !== null && floor > h + 0.1;
     const ground: Ground = perched || planks ? 'bois' : wet ? 'eau' : floor > h + 0.1 || slopeAt(p.x, p.z) > 0.7 ? 'roche' : h > 2.6 ? 'herbe' : 'sable';
     const landed = gait.dip < -0.03 && falling >= -0.03;
     if (!step && !landed) return;
     this.sound.step(ground, running || landed);
-    const foot = new THREE.Vector3(p.x, wet ? 0.05 : floor + 0.04, p.z).addScaledVector(this.forward, 0.25);
-    if (ground === 'sable' && h > 0.12 && this.climate.rain < 0.3) this.effects.tracks.press(p.x, p.z, Math.atan2(this.forward.x, this.forward.z), now);
+    const foot = new THREE.Vector3(p.x, wet ? sea + 0.05 : floor + 0.04, p.z).addScaledVector(this.forward, 0.25);
+    if (ground === 'sable' && h > sea + 0.12 && this.climate.rain < 0.3) this.effects.tracks.press(p.x, p.z, Math.atan2(this.forward.x, this.forward.z), now);
     if (wet) this.effects.particles.burst('embrun', foot, running || landed ? 12 : 5);
     else if (ground === 'sable' && (running || landed) && this.climate.soaked < 0.4) this.effects.particles.burst('sable', foot, landed ? 6 : 3);
   }
 
   /** Un feu à découvert se consume bien plus vite sous la pluie ; un toit proche l'en protège. */
   private wear(x: number, z: number): number {
-    return this.camp.roofOver(x, z, ROOF_FIRE) || this.camp.hearthNear(x, z, 0.4)?.matter.plan === 'four' ? 1 : 1 + 3 * this.climate.rain;
+    return this.camp.roofOver(x, z, ROOF_FIRE) || (this.camp.hearthNear(x, z, 0.4)?.matter.plan ?? 'foyer') !== 'foyer' ? 1 : 1 + 3 * this.climate.rain;
   }
 
   /** Fait passer le temps, et prévient sobrement quand le ciel tourne. */
@@ -515,7 +553,7 @@ export class Game {
     const fire = this.effects.fireNear(p, 14), at = fire?.mesh.position;
     sound.update({
       // Le feuillage étouffe le ressac.
-      sea: (1 - 0.45 * jungle(p.x, p.z, h)) / (1 + Math.max(0, h - 0.6) * 0.3),
+      sea: (1 - 0.45 * jungle(p.x, p.z, h)) * (1 - (0.45 * ebb.value) / EBB) / (1 + Math.max(0, h - 0.6) * 0.3),
       seaPan: side(p.x, p.z),
       wind: 0.35 + Math.min(0.35, Math.max(0, h) * 0.03) + 0.6 * climate.clouds,
       gust: wind.gust(p.x, p.z) * Math.min(1.2, wind.force),
@@ -531,10 +569,10 @@ export class Game {
   /** Froid, faim, et ce qu'on en voit. */
   private live(dt: number): void {
     const p = this.player.position;
-    const { depth } = this.player;
+    const boots = this.owns('bottes'), depth = this.player.depth * (boots ? 0.25 : 1);
     const v = this.vitals;
-    const torch = this.held?.plan === 'torche';
-    const exposure = this.climate.chill * (1 - 0.35 * this.gift('inflammabilite')) * (this.shelter?.exposure ?? 1) * (this.owns('manteau') ? 0.45 : 1) * (torch ? 0.5 : 1);
+    const torch = this.held?.plan === 'torche', lamp = this.burn(dt);
+    const exposure = (this.climate.chill - (boots ? 0.85 * frost(this.climate.days) : 0)) * (1 - 0.35 * this.gift('inflammabilite')) * (this.shelter?.exposure ?? 1) * (this.owns('manteau') ? 0.45 : 1) * (torch ? 0.5 : lamp ? 0.7 : 1);
     const fainted = v.update(dt, { depth, exposure, nearFire: !!this.effects.fireNear(p, FIRE_REACH) });
     if (torch && (this.torchLeft -= dt * (this.sheltered ? 1 : 1 + 2 * this.climate.rain)) <= 0) {
       this.torchLeft = TORCH_SECONDS;
@@ -557,6 +595,7 @@ export class Game {
     }
     if (WRECKED && this.player.aboard && Math.hypot(p.x - WRECK.x, p.z - WRECK.z) < 27) this.discover('epave');
     if (isle.id === 'grande') for (const s of SIGHTS) if (Math.hypot(p.x - s.x, p.z - s.z) < s.radius) this.discover(s.id);
+    if (seaAt(p.x, p.z) < -0.4 && heightAt(p.x, p.z) < -0.15 && depth < 0.05) this.discover('maree');
     // On entend la voûte craquer quand la fournée est faite.
     const four = this.camp.near('four', this.eye, 14), done = four ? this.camp.baked(four, this.climate.days).length : 0;
     if (done > this.ready) {
@@ -565,6 +604,64 @@ export class Game {
     }
     this.ready = done;
     if ((this.saveIn -= dt) <= 0) this.saveState();
+  }
+
+  /** La lanterne se vide quand on la tient, et reprend de la poix dans le sac. Vrai si elle éclaire. */
+  private burn(dt: number): boolean {
+    if (this.held?.plan !== 'fanal') return false;
+    const was = this.oil > 0;
+    if ((this.oil = Math.max(0, this.oil - dt)) > 0) return true;
+    const pitch = this.bag.list().map((s) => s.matter).find((m) => !m.plan && fits('poix', m, usesOf(m)));
+    if (pitch && this.spend(pitch)) {
+      this.oil = LAMP_SECONDS;
+      this.announce(`− 1 ${pitch.name}`);
+    } else if (was) this.toast('La lanterne s’éteint. Il lui faut de la poix.');
+    if (was !== this.oil > 0) this.kindle();
+    return this.oil > 0;
+  }
+
+  /** Allume ou éteint la lanterne tenue, selon ce qui lui reste. */
+  private kindle(): void {
+    if (this.lamp) this.effects.unglow(this.lamp);
+    lampLit.value = this.oil > 0 ? 1 : 0;
+    if (this.lamp && this.oil > 0) this.effects.glow(this.lamp, 0xffa24e, 5, Infinity, 0.06);
+  }
+  private lamp: THREE.Object3D | null = null;
+
+  /** L'image se resserre dans la longue-vue, et le regard ralentit d'autant. */
+  private focus(dt: number): void {
+    if (this.spying && (this.held?.plan !== 'longuevue' || this.bench.open || this.player.running || this.gone)) this.spying = false;
+    const to = this.spying ? 1 : 0;
+    if (this.zoom === to) return;
+    this.zoom = to > this.zoom ? Math.min(1, this.zoom + dt * 3) : Math.max(0, this.zoom - dt * 4);
+    const { camera } = this.world, k = this.zoom * this.zoom * (3 - 2 * this.zoom);
+    camera.fov = WIDE * (NARROW / WIDE) ** k;
+    camera.updateProjectionMatrix();
+    this.player.body.setMouseSensitivity(4 * (camera.fov / WIDE));
+    this.hand.group.visible = this.zoom < 0.35;
+    document.getElementById('spy')!.style.opacity = String(Math.max(0, k * 1.6 - 0.6).toFixed(2));
+  }
+
+  /** De quel côté se trouve un point, dit comme on le dirait. */
+  private bearing(x: number, z: number): string {
+    const dx = x - this.eye.x, dz = z - this.eye.z, front = this.forward.x * dx + this.forward.z * dz, right = this.forward.x * dz - this.forward.z * dx;
+    return Math.abs(front) > Math.abs(right) ? (front > 0 ? 'droit devant toi' : 'derrière toi') : right > 0 ? 'sur ta droite' : 'sur ta gauche';
+  }
+
+  /** La mer remonte : ce qu'on avait laissé sur les fonds découverts revient au bord. */
+  private washIn(): void {
+    for (const p of [...this.items.pickups]) {
+      if (p.natural || p.tag || p.afloat || heightAt(p.home.x, p.home.z) > -0.55) continue;
+      this.items.collect(p);
+      this.items.drop(p.matter, ...this.ashore(p.home.x, p.home.z));
+    }
+  }
+
+  /** Met au sac ce qu'une épave ou le sable gardait. */
+  private haul(found: Haul): void {
+    for (const [id, n] of found) this.receive(BASES[id], n);
+    this.announce(found.map(([id, n]) => `+ ${n} ${BASES[id].name}`).join('   '));
+    this.saveState();
   }
 
   /** Embarquer, débarquer, monter à l'épave ou en redescendre, si c'est possible ici. */
@@ -628,7 +725,7 @@ export class Game {
   private waterAhead(): [number, number] | null {
     for (const d of CASTS) {
       const [x, z] = this.ahead(d);
-      if (this.items.groundAt(x, z) < -FLOAT_DEPTH) return [x, z];
+      if (this.items.groundAt(x, z) < seaAt(x, z) - FLOAT_DEPTH) return [x, z];
     }
     return null;
   }
@@ -636,9 +733,16 @@ export class Game {
   private castLine(x: number, z: number): void {
     const pool = this.pool, c = this.climate;
     if (Math.hypot(pool.x - x, pool.z - z) > 12) Object.assign(pool, { x, z, tired: 0 });
-    this.line = new Line(abundance({ depth: -heightAt(x, z), sun: c.sun[1], rain: c.rain, tired: pool.tired, shoals: shoals(c.days) }) * (1 + 0.7 * this.gift('souplesse')));
+    // Au milieu du banc, le bouchon n'a pas le temps de se poser.
+    const rush = this.inShoal(x, z) ? 5 : 1;
+    this.line = new Line(rush * abundance({ depth: seaAt(x, z) - heightAt(x, z), sun: c.sun[1], rain: c.rain, tired: rush > 1 ? 0 : pool.tired, shoals: shoals(c.days) }) * (1 + 0.7 * this.gift('souplesse')));
     this.tackle.cast(x, z);
     this.sound.play('lancer');
+  }
+
+  private inShoal(x: number, z: number): boolean {
+    const s = this.world.arrivals.shoal;
+    return !!s && s.strong > 0.3 && Math.hypot(s.x - x, s.z - z) < SHOAL;
   }
 
   private strike(): void {
@@ -647,18 +751,27 @@ export class Game {
     this.reel();
     if (result === 'effarouche') return this.toast('Trop tôt. Ce n’était qu’un frémissement.');
     if (result === 'rien') return;
-    const m = BASES[speciesAt(-heightAt(x, z), this.climate.night ? 1 : gloom(this.climate.days), Math.random())];
+    const m = BASES[speciesAt(seaAt(x, z) - heightAt(x, z), this.climate.night ? 1 : gloom(this.climate.days), Math.random())];
     this.pool.tired++;
     this.sound.play('eau');
     this.effects.particles.burst('embrun', this.tackle.at.clone().setY(this.world.sea(x, z) + 0.1), 18);
     this.tackle.land(m);
     this.gain(m);
     this.discover('peche');
+    if (this.inShoal(x, z)) this.discover('banc');
   }
 
-  /** Coffre ou porte devant soi. */
+  /** Coffre, porte, épave échouée : ce qui s'ouvre ou se vide devant soi. */
   private homeStep(): { label: string; run: () => void } | null {
     if (this.player.aboard || this.player.perched) return null;
+    const wreck = this.world.arrivals.facing(this.eye, this.forward);
+    if (wreck) return { label: WRECKAGE[wreck.what], run: () => {
+      this.sound.play('fouiller');
+      if (!this.hand.busy) this.hand.play('prendre');
+      this.world.arrivals.empty(wreck.what);
+      this.haul(washedUp(wreck.from, wreck.what));
+      this.discover('echouage');
+    } };
     const chest = this.camp.chestNear(this.eye, 2.3, this.forward);
     const shelf = { coffre: 'le coffre', grenier: 'le grenier', atelier: 'l’établi' }[chest?.matter.plan as 'coffre'];
     if (chest) return { label: chest.matter.plan === 'atelier' ? 'Voir l’établi' : `Ouvrir ${shelf}`, run: () => {
@@ -668,8 +781,11 @@ export class Game {
     } };
     const trap = this.camp.trapNear(this.eye, 2.4, this.forward), caught = trap ? this.camp.caught(trap, this.climate.days) : 0;
     if (trap && caught) return { label: `Relever la nasse (${caught})`, run: () => this.lift(trap, caught) };
-    const { days } = this.climate, four = this.camp.near('four', this.eye, 2.5, this.forward), done = four ? this.camp.baked(four, days).length : 0;
-    if (four && done) return { label: `Défourner (${done})`, run: () => this.unload(four) };
+    const { days } = this.climate;
+    for (const plan of ['four', 'fumoir'] as const) {
+      const oven = this.camp.near(plan, this.eye, 2.5, this.forward), done = oven ? this.camp.baked(oven, days).length : 0;
+      if (oven && done) return { label: `${plan === 'four' ? 'Défourner' : 'Décrocher'} (${done})`, run: () => this.unload(oven) };
+    }
     const plot = this.camp.near('parcelle', this.eye, 2.2, this.forward);
     if (plot?.crop && this.camp.ripe(plot, days) >= 1) return { label: `Récolter : ${plot.crop.matter.name}`, run: () => this.harvest(plot) };
     const door = this.camp.doorNear(this.eye, this.forward);
@@ -683,7 +799,7 @@ export class Game {
   /** Sort la fournée, et ce que le feu a rendu avec elle. */
   private unload(four: Structure): void {
     const out = this.camp.unload(four, this.climate.days);
-    this.sound.play('defourner');
+    this.sound.play(four.matter.plan === 'four' ? 'defourner' : 'prendre');
     if (!this.hand.busy) this.hand.play('prendre');
     for (const m of out) this.receive(m);
     this.announce(out.map((m) => `+ ${m.name}`).join('   '));
@@ -711,6 +827,18 @@ export class Game {
 
   /** Devant un four : enfourner ce que sa chaleur changerait. Devant un feu ouvert, comprendre qu'il ne suffit pas. */
   private kilnGesture(m: Matter): Gesture | null {
+    const rack = this.camp.near('fumoir', this.eye, 2.5, this.forward);
+    if (rack && smoke(m)) {
+      if (!this.burning(rack)) return { label: 'Suspendre', run: () => this.toast('Pas de fumée, rien ne sèche. Tiens d’abord ce qui brûle, et allume dessous.') };
+      return { label: 'Suspendre', motion: 'poser', run: () => {
+        if (!this.bag.count(m.key)) return;
+        if (!this.camp.load(rack, m, this.climate.days)) return this.toast('La claie est pleine. Laisse faire la fumée.');
+        this.spend(m);
+        this.sound.play('cuire');
+        this.announce('Il faut laisser faire la fumée');
+        this.saveState();
+      } };
+    }
     if (!bake(m)) return null;
     const four = this.camp.near('four', this.eye, 2.5, this.forward);
     if (!four) return (m.plan || m.melts) && this.effects.fireNear(this.eye, 2.6)
@@ -744,7 +872,7 @@ export class Game {
       if (this.camp.near('puits', this.eye, 2.2, this.forward)) return { label: 'Puiser', motion: 'poser', run: pour('Le pot remonte en cognant la pierre. L’eau est noire, glacée, et douce.') };
       if (spots.some(([x, z]) => freshAt(x, z))) return { label: 'Puiser', motion: 'poser', run: pour('L’eau vient de la montagne. Elle est froide, et douce.') };
       if (rain > 0.3 && !this.sheltered) return { label: 'Recueillir la pluie', motion: 'poser', run: pour('Le ciel remplit le pot.') };
-      return spots.some(([x, z]) => heightAt(x, z) < -0.05) ? { label: 'Puiser', run: () => this.toast('De l’eau salée. Rien n’y pousse, rien n’y cuit.') } : null;
+      return spots.some(([x, z]) => heightAt(x, z) < seaAt(x, z) - 0.05) ? { label: 'Puiser', run: () => this.toast('De l’eau salée. Rien n’y pousse, rien n’y cuit.') } : null;
     }
     if (!plot) return null;
     if (m.plan === 'eau') {
@@ -797,7 +925,7 @@ export class Game {
   private lift(trap: Structure, n: number): void {
     trap.since = this.climate.days;
     this.sound.play('eau');
-    this.effects.particles.burst('embrun', new THREE.Vector3(trap.x, 0.1, trap.z), 14);
+    this.effects.particles.burst('embrun', new THREE.Vector3(trap.x, seaAt(trap.x, trap.z) + 0.1, trap.z), 14);
     if (!this.hand.busy) this.hand.play('prendre');
     const fish = BASES[this.climate.night ? 'lanterne' : 'poisson'];
     this.receive(fish, n);
@@ -807,7 +935,7 @@ export class Game {
 
   private setTrap(m: Matter): void {
     const [x, z] = this.ahead(1.7), h = heightAt(x, z);
-    if (h > -0.3) return this.toast('Il lui faut assez d’eau pour la couvrir à moitié.');
+    if (h > seaAt(x, z) - 0.3) return this.toast('Il lui faut assez d’eau pour la couvrir à moitié.');
     if (h < -1.15) return this.toast('Trop profond : tu ne pourrais plus la relever.');
     if (this.camp.trapNear(new THREE.Vector3(x, 0, z), 5)) return this.toast('Trop près de l’autre : elles se voleraient la prise.');
     if (!this.spend(m)) return;
@@ -881,11 +1009,19 @@ export class Game {
 
   private pick(): void {
     if (this.target) {
-      this.effects.unglow(this.target.object);
-      const matter = this.items.fetch(this.target);
+      const { target } = this, { matter, home } = target;
+      // Un panier au bras : on prend d'un geste tout ce qui se ressemble alentour.
+      const like = this.owns('panier') ? this.items.pickups.filter((p) => p !== target && p.away <= 0 && p.matter.key === matter.key && Math.hypot(p.home.x - home.x, p.home.z - home.z) < SWEEP).slice(0, 7) : [];
+      for (const p of [target, ...like]) {
+        this.effects.unglow(p.object);
+        if (p.tag) this.world.arrivals.found.add(p.tag);
+        this.items.fetch(p);
+      }
       this.target = null;
       if (!this.hand.busy) this.hand.play('prendre');
+      if (like.length) this.receive(matter, like.length);
       this.gain(matter);
+      if (matter === BASES.etoile) this.discover('etoiles');
       if (!this.held && !this.free) this.hold(matter);
       return;
     }
@@ -914,7 +1050,8 @@ export class Game {
       return;
     }
     if (this.lit) this.effects.unglow(this.lit);
-    this.lit = null;
+    if (this.lamp) this.effects.unglow(this.lamp);
+    this.lit = this.lamp = null;
     this.held = matter;
     if (matter) this.free = false;
     if (matter) this.belt.place(matter.key, (k) => this.isToolKey(k));
@@ -927,6 +1064,9 @@ export class Game {
       this.hand.upright(flame, o);
       this.effects.glow(flame, 0xff8a3c, 3.2, Infinity, 0.3);
       this.lit = flame;
+    } else if (matter.plan === 'fanal') {
+      this.lamp = o;
+      this.kindle();
     } else if (light > ABLE) {
       this.effects.glow(o, 0x4fe0c4, 7 * light);
       this.lit = o;
@@ -964,11 +1104,13 @@ export class Game {
       return top[0] && { label: `Prendre : ${top[0].name}`, run: () => this.hold(top[0]) };
     };
     if (this.player.aboard) return this.held?.plan === 'rame' ? null : best((m) => (m.plan === 'rame' ? 1 : 0));
+    if (this.world.arrivals.mark(this.eye, this.forward)) return best((m) => (m.plan === 'pelle' ? 1 : 0)) ?? this.barehanded();
     const bite = (m: Matter) => Math.max(usesOf(m).trancher, usesOf(m).frapper * 0.6);
     if (this.animals.within(this.eye, this.forward, 2.6)) return best((m) => bite(m) * (m.plan === 'lance' ? 2 : 1));
     if (this.world.forest.at(this.eye, this.forward) >= 0) return best((m) => bite(m) * (EDGE[m.plan ?? ''] ?? 1));
-    const four = this.camp.near('four', this.eye, 2.5, this.forward), plot = this.camp.near('parcelle', this.eye, 2.2, this.forward);
-    const useful = four && this.burning(four) ? best((m) => (bake(m) && (m.plan || m.melts) ? 1 : 0))
+    const four = this.camp.near('four', this.eye, 2.5, this.forward), rack = this.camp.near('fumoir', this.eye, 2.5, this.forward), plot = this.camp.near('parcelle', this.eye, 2.2, this.forward);
+    const useful = rack && this.burning(rack) ? best((m) => (smoke(m) ? usesOf(m).nourrir : 0))
+      : four && this.burning(four) ? best((m) => (bake(m) && (m.plan || m.melts) ? 1 : 0))
       : plot && !plot.crop ? best((m) => (sprouts(m) ? 1 + usesOf(m).nourrir : 0))
       : plot && !this.camp.moist(plot, this.climate.days) && this.camp.ripe(plot, this.climate.days) < 1 ? best((m) => (m.plan === 'eau' ? 1 : 0)) : null;
     if (useful) return useful;
@@ -982,6 +1124,33 @@ export class Game {
   /** Le geste découle des aptitudes de l'objet et de ce qui est devant le joueur. */
   private findGesture(): Gesture | null {
     return this.folkGesture() ?? this.stoneGesture() ?? this.ownGesture() ?? (this.held ? null : this.undoGesture(false)) ?? this.suggest() ?? this.undoGesture();
+  }
+
+  private barehanded(): Gesture {
+    return { label: 'Creuser', motion: 'poser', run: () => {
+      this.sound.play('creuser');
+      this.toast('Le sable mouillé se referme à mesure. Il faudrait du dur et du large, au bout d’un long manche.');
+    } };
+  }
+
+  /** Ce que la mer cachait : deux coups de pelle, et le sable le rend. */
+  private digGesture(): Gesture | null {
+    const mark = this.world.arrivals.mark(this.eye, this.forward);
+    if (!mark) return { label: 'Creuser', motion: 'frapper', run: () => {
+      const [x, z] = this.ahead(1.3), rock = this.items.groundAt(x, z) > heightAt(x, z) + 0.1;
+      this.sound.play(rock ? 'frapper' : 'creuser');
+      if (!rock) this.effects.particles.burst(heightAt(x, z) > 2.6 ? 'motte' : 'sable', new THREE.Vector3(x, heightAt(x, z) + 0.1, z), 9);
+      this.toast(rock ? 'La lame sonne sur la pierre.' : heightAt(x, z) > 2.6 ? 'De la terre, des racines. Rien n’a été caché ici.' : 'Du sable, encore du sable. C’est plus bas, là où la mer couvre d’ordinaire, qu’il y aurait à chercher.');
+    } };
+    return { label: 'Creuser', motion: 'frapper', run: () => {
+      const { x, z } = mark;
+      this.sound.play('creuser');
+      this.effects.particles.burst('motte', new THREE.Vector3(x, heightAt(x, z) + 0.1, z), 16);
+      this.pit = { key: mark.key, n: this.pit.key === mark.key ? this.pit.n + 1 : 1 };
+      if (this.pit.n < DIGS) return;
+      this.pit.n = 0;
+      this.haul(buried(this.world.arrivals.dig(mark), mark.rank));
+    } };
   }
 
   /** Avec ceux qui vivent ici : laisser une offrande, saluer, ou tendre ce qu'on tient. */
@@ -1082,8 +1251,8 @@ export class Game {
       } else this.camp.undo(plot, -1);
       this.saveState();
     } };
-    const hearth = ground && (this.camp.near('four', this.eye, 2.3, this.forward) ?? this.camp.near('foyer', this.eye, 2, this.forward) ?? this.camp.near('puits', this.eye, 2, this.forward) ?? this.camp.near('ponton', this.eye, 2, this.forward));
-    if (hearth && !this.effects.fireNear(new THREE.Vector3(hearth.x, 0, hearth.z), 0.6)) return { label: `Démonter : ${hearth.matter.name}`, motion: 'prendre', run: () => (hearth.batch?.length ? this.toast('Une fournée est encore dedans.') : this.dismantle(hearth, -1)) };
+    const hearth = ground && (this.camp.near('four', this.eye, 2.3, this.forward) ?? this.camp.near('fumoir', this.eye, 2.3, this.forward) ?? this.camp.near('foyer', this.eye, 2, this.forward) ?? this.camp.near('puits', this.eye, 2, this.forward) ?? this.camp.near('ponton', this.eye, 2, this.forward));
+    if (hearth && !this.effects.fireNear(new THREE.Vector3(hearth.x, 0, hearth.z), 0.6)) return { label: `Démonter : ${hearth.matter.name}`, motion: 'prendre', run: () => (hearth.batch?.length ? this.toast(hearth.matter.plan === 'fumoir' ? 'La claie est encore chargée.' : 'Une fournée est encore dedans.') : this.dismantle(hearth, -1)) };
     const s = this.camp.shelterNear(this.eye.x, this.eye.z, 2.8);
     if (!s) return null;
     const i = this.camp.aimed(s, this.eye, this.forward), name = (s.parts?.[i]?.matter ?? s.matter).name;
@@ -1101,6 +1270,9 @@ export class Game {
       const water = this.waterAhead();
       return water && { label: 'Lancer la ligne', motion: 'ligne', run: () => this.castLine(...water) };
     }
+
+    if (m.plan === 'longuevue') return { label: this.spying ? 'Baisser la longue-vue' : 'Regarder au loin', run: () => void (this.spying = !this.spying) };
+    if (m.plan === 'pelle' && ashore) return this.digGesture();
 
     // Ce qui doit être bâti n'est pas une arme : un crabe de passage ne doit pas voler le geste.
     const bite = familyOf(m) === 'camp' ? 0 : Math.max(uses.trancher, uses.frapper * 0.6);
@@ -1127,12 +1299,12 @@ export class Game {
       if (work) return work;
       if (m.plan === 'nasse') return { label: 'Poser la nasse', motion: 'poser', run: () => this.setTrap(m) };
       if (m.plan === 'ponton') return { label: 'Bâtir : Ponton', motion: 'poser', run: () => this.moor(m) };
-      if (m.plan === 'foyer' || m.plan === 'four' || m.plan === 'coffre' || m.plan === 'grenier' || m.plan === 'atelier' || m.plan === 'puits') return { label: `Bâtir : ${m.name}`, motion: 'poser', run: () => this.build(m) };
+      if (m.plan === 'foyer' || m.plan === 'four' || m.plan === 'fumoir' || m.plan === 'coffre' || m.plan === 'grenier' || m.plan === 'atelier' || m.plan === 'puits') return { label: `Bâtir : ${m.name}`, motion: 'poser', run: () => this.build(m) };
     }
     const rig = this.player.perched ? null : this.raftGesture(m);
     if (rig) return rig;
     if (m.plan ? portionsOf(m) > 0 : uses.nourrir > ABLE && uses.nourrir >= uses.bruler) return { label: 'Manger', motion: 'manger', run: () => this.eat(m, portionsOf(m)) };
-    if (ashore && m.plan === 'torche') return { label: 'Allumer un feu', motion: 'poser', run: () => this.light(this.bag.list().map((s) => s.matter).find((k) => !k.plan && usesOf(k).bruler > 0.35) ?? null, true) };
+    if (ashore && (m.plan === 'torche' || (m.plan === 'fanal' && this.oil > 0))) return { label: 'Allumer un feu', motion: 'poser', run: () => this.light(this.bag.list().map((s) => s.matter).find((k) => !k.plan && usesOf(k).bruler > 0.35) ?? null, true) };
     if (ashore && uses.bruler > 0.35 && !m.plan) return { label: 'Allumer un feu', motion: 'poser', run: () => this.light(m, false) };
     if (m.plan === 'lance') return { label: 'Lancer', motion: 'lancer', run: () => this.hurl(m, 1.1, 14) };
     if (m.props.durete >= 0.65 && !m.plan) return { label: 'Lancer', motion: 'lancer', run: () => this.hurl(m, 0.5, 11) };
@@ -1158,9 +1330,7 @@ export class Game {
     }
     // Trop loin pour le voir : on dit de quel côté il attend.
     return made ? { label: 'Où est le radeau ?', run: () => {
-      const front = this.forward.x * dx + this.forward.z * dz, right = this.forward.x * dz - this.forward.z * dx;
-      const side = Math.abs(front) > Math.abs(right) ? (front > 0 ? 'droit devant toi' : 'derrière toi') : right > 0 ? 'sur ta droite' : 'sur ta gauche';
-      this.toast(`Cela se fixe au radeau, qui attend au bord de l’eau : à ${Math.round(away / 0.7)} pas, ${side}.`);
+      this.toast(`Cela se fixe au radeau, qui attend au bord de l’eau : à ${Math.round(away / 0.7)} pas, ${this.bearing(raft.group.position.x, raft.group.position.z)}.`);
     } } : null;
   }
 
@@ -1250,6 +1420,7 @@ export class Game {
     if (wall) this.discover('roche');
     if (kind) this.toast(advice(m, []));
     else if (m.plan === 'four') this.toast('La gueule te regarde. Allume un feu dedans, et la voûte gardera la chaleur.');
+    else if (m.plan === 'fumoir') this.toast('Le toit retiendra la fumée. Allume un feu dessous, puis suspends ce qui se mange.');
     else if (m.plan === 'grenier') this.toast(isle.id === 'grande' ? 'Il tient. Ce que l’on bâtira autour ne sera plus tout à fait un campement.' : 'Il tient. Mais personne, ici, ne viendra y manger avec toi.');
     else if (m.plan === 'puits') this.toast('La pierre sue, puis l’eau monte, noire et douce. Tends-lui un pot.');
     else if (m.plan === 'atelier') this.toast('Le plateau sonne plein. Le bruit d’un outil porterait loin, d’ici.');
@@ -1371,9 +1542,9 @@ export class Game {
       t.age += dt;
       let landed = false;
       const solids = this.camp.around(p.x, p.z, 1 + v.length() * dt);
-      const bed = heightAt(p.x, p.z), air = wind.at(p.x, p.z, p.y - bed, jungle(p.x, p.z, bed));
+      const bed = heightAt(p.x, p.z), level = seaAt(p.x, p.z), air = wind.at(p.x, p.z, p.y - bed, jungle(p.x, p.z, bed));
       // L'eau : sa surface ici, et le sens où le fond remonte.
-      const afloat = bed < -0.05, sea = afloat ? this.world.sea(p.x, p.z) : -9;
+      const afloat = bed < level - 0.05, sea = afloat ? this.world.sea(p.x, p.z) : -9;
       const gx = afloat ? heightAt(p.x + 1.5, p.z) - heightAt(p.x - 1.5, p.z) : 0, gz = afloat ? heightAt(p.x, p.z + 1.5) - heightAt(p.x, p.z - 1.5) : 0, slope = Math.hypot(gx, gz);
       const up: [number, number] = slope > 0.02 ? [gx / slope, gz / slope] : [-p.x / (Math.hypot(p.x, p.z) || 1), -p.z / (Math.hypot(p.x, p.z) || 1)];
       const wet = p.y < sea + 0.06;
@@ -1429,7 +1600,7 @@ export class Game {
       }
       const speed = v.length();
       // Ce qui flotte ne se pose qu'une fois échoué.
-      const adrift = wet && body.floats && bed < -0.12;
+      const adrift = wet && body.floats && bed < level - 0.12;
       t.rest = speed < 0.45 && !adrift ? t.rest + dt : 0;
       const lie = Math.min(1, t.rest / 0.25);
       if (long && speed > 2 && !t.spent) t.object.rotation.set(0, Math.atan2(v.x, v.z) - Math.PI / 2, Math.atan2(v.y, Math.hypot(v.x, v.z)), 'YXZ');
@@ -1446,13 +1617,13 @@ export class Game {
         t.object.rotation.x = wrap(t.object.rotation.x) * Math.exp(-dt * 14);
       } else t.object.rotation.x += dt * Math.min(9, speed * 3);
       // À portée de main, il attend qu'on le reprenne.
-      const near = adrift && t.wet > 1 && bed > -1.05 && Math.hypot(p.x - this.eye.x, p.z - this.eye.z) < 2;
+      const near = adrift && t.wet > 1 && bed > level - 1.05 && Math.hypot(p.x - this.eye.x, p.z - this.eye.z) < 2;
       if (near || t.rest > 0.35 || (t.wet ? t.wet > 30 : t.age > 9)) landed = true;
       if (!landed) continue;
       this.effects.group.remove(t.object);
       this.thrown.splice(i, 1);
       // En eau peu profonde, on le reprend là où il a coulé.
-      const lain = this.items.drop(t.matter, ...(near ? [p.x, p.z] as const : this.ashore(p.x, p.z, body.floats ? 0.03 : -0.55)));
+      const lain = this.items.drop(t.matter, ...(near || bed > level - 0.05 ? [p.x, p.z] as const : this.ashore(p.x, p.z, level + (body.floats ? 0.03 : -0.55))));
       if (near) {
         lain.afloat = true;
         lain.home.y = 0;
@@ -1509,12 +1680,12 @@ export class Game {
     if (!m) return this.toast('Rien à enflammer dans le sac.');
     let [x, z] = this.ahead(1.6);
     const hearth = this.camp.hearthNear(x, z, 1.4);
-    const four = hearth?.matter.plan === 'four' ? hearth : null;
+    const four = hearth?.matter.plan === 'four' ? hearth : null, roofed = !!hearth && hearth.matter.plan !== 'foyer';
     if (four) [x, z] = this.camp.mouth(four);
     else if (hearth) ({ x, z } = hearth);
     if (this.camp.deckAt(x, z) !== null) return this.toast('Pas sur les planches.');
     if (heightAt(x, z) < 0.35) return this.toast('Trop humide. La braise se noie.');
-    if (!four && this.climate.rain > 0.3 && !this.camp.roofOver(x, z, ROOF_FIRE)) return this.toast('La pluie noie la braise. Il faudrait un toit.');
+    if (!roofed && this.climate.rain > 0.3 && !this.camp.roofOver(x, z, ROOF_FIRE)) return this.toast('La pluie noie la braise. Il faudrait un toit.');
     // Une étincelle naît de deux choses dures ; le sac en contient-il ?
     const hard = this.bag.list().flatMap((s) => (s.count > 1 ? [s.matter, s.matter] : [s.matter])).map((k) => k.props.durete).sort((a, b) => b - a);
     if (!lit && (hard[0] ?? 0) * (hard[1] ?? 0) < 0.5) return this.toast('Rien à faire jaillir : il manque une étincelle.');
@@ -1523,7 +1694,7 @@ export class Game {
     const p = this.items.drop(m, x, z);
     this.items.collect(p);
     this.effects.particles.burst('etincelle', p.home.clone().setY(p.home.y + 0.25), 16);
-    this.effects.ignite(p.object, burnTime(m) * (1 + this.gift('inflammabilite')) * this.shielded(x, z), four ? 0.34 : 0.55 + 0.3 * m.props.inflammabilite);
+    this.effects.ignite(p.object, burnTime(m) * (1 + this.gift('inflammabilite')) * this.shielded(x, z), four ? 0.34 : roofed ? 0.42 : 0.55 + 0.3 * m.props.inflammabilite);
     // Dans le four, seules les bûches du feu se voient.
     if (four) p.object.visible = false;
     this.discover('feu');
@@ -1539,6 +1710,7 @@ export class Game {
   }
 
   private extendRaft(m: Matter): void {
+    if (!this.raft.exists && ebb.value > 0.2) return this.toast('La mer est trop loin. Attends qu’elle revienne.');
     if (!this.raft.exists && !this.raft.launch(...this.ahead(1.5))) return this.toast('La mer brise trop fort ici.');
     if (!this.spend(m)) return;
     this.sound.play('eau');
@@ -1565,14 +1737,14 @@ export class Game {
     const { warmth, food } = this.vitals, { home, parts } = this.raft;
     return {
       isle: isle.id, ...(!this.started && this.from && { from: this.from }),
-      warmth, food, belt: this.belt.slots, held: this.held?.key ?? null, days: this.climate.days, looted: [...this.looted], known: [...this.known],
+      warmth, food, belt: this.belt.slots, held: this.held?.key ?? null, oil: Math.round(this.oil), days: this.climate.days, looted: [...this.looted], known: [...this.known],
       raft: { x: home.x, z: home.y, parts },
       lands: {
         ...this.lands,
         [isle.id]: {
-          ...(this.world.awakening && { waking: this.world.awakening.circle.toJSON() }), ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), ...(this.world.settlers?.rules.folk.length && { village: this.world.settlers.rules.toJSON() }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
+          ...(this.world.arrivals.found.size && { found: [...this.world.arrivals.found] }), ...(this.world.awakening && { waking: this.world.awakening.circle.toJSON() }), ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), ...(this.world.settlers?.rules.folk.length && { village: this.world.settlers.rules.toJSON() }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
           // Ce qui vole ou flotte encore est gardé là où il finira.
-          left: [...this.items.pickups.filter((p) => !p.natural).map(({ matter, home }) => [matter, home.x, home.z] as const), ...this.thrown.map((t) => [t.matter, ...this.ashore(t.object.position.x, t.object.position.z)] as const)]
+          left: [...this.items.pickups.filter((p) => !p.natural && !p.tag).map(({ matter, home }) => [matter, home.x, home.z] as const), ...this.thrown.map((t) => [t.matter, ...this.ashore(t.object.position.x, t.object.position.z)] as const)]
             .slice(-MAX_LEFT).map(([m, x, z]) => [m, +x.toFixed(2), +z.toFixed(2)] as [Matter, number, number]),
         },
       },
@@ -1588,6 +1760,8 @@ export class Game {
     this.recall = s.held ?? null;
     this.climate.days = s.days;
     this.from = s.from;
+    this.oil = s.oil ?? LAMP_SECONDS;
+    for (const id of land?.found ?? []) this.world.arrivals.found.add(id);
     this.lands = s.lands;
     for (const { id } of SPOTS) if (s.looted.includes(id)) this.looted.add(id);
     const ids = new Set(BRANCHES.flatMap((b) => b.items.map((d) => d.id)));
@@ -1609,6 +1783,8 @@ export class Game {
 
   private syncBag(): void {
     write(SAVE_KEY, this.bag.serialize());
+    const room = this.owns('panier') ? BELT_WIDE : BELT_SIZE;
+    if (room !== this.belt.slots.length) this.belt.resize(room);
     this.belt.prune((k) => this.bag.count(k) > 0);
     if (this.held && !this.bag.count(this.held.key)) {
       // Le dernier vient de partir (lancé, mangé, posé) : la main est déjà vide.
@@ -1641,6 +1817,7 @@ export class Game {
     this.sound.play(result.effect ? CUES[result.effect.kind] : 'assembler');
     if (!result.effect) this.receive(result.item);
     else this.unleash(result.item, result.effect, parts);
+    if (result.plan?.id === 'fanal') this.oil = LAMP_SECONDS;
     if (result.plan) this.discover(result.plan.id);
     return result;
   }

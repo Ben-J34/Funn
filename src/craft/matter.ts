@@ -15,7 +15,8 @@ export const PROPERTY_LABELS: Record<Property, string> = {
 
 export type BaseId = 'pierre' | 'bois' | 'liane' | 'algue' | 'silex' | 'fougere' | 'resine' | 'argile' | 'baies'
   | 'chair' | 'peau' | 'os' | 'toile' | 'cuivre' | 'fer' | 'poisson' | 'lanterne'
-  | 'bambou' | 'sel' | 'nacre' | 'obsidienne' | 'igname' | 'minerai';
+  | 'bambou' | 'sel' | 'nacre' | 'obsidienne' | 'igname' | 'minerai'
+  | 'palourde' | 'loupe' | 'etoile';
 
 export interface Matter {
   /** Identité d'empilement : deux matières de même clé sont interchangeables. */
@@ -31,6 +32,8 @@ export interface Matter {
   /** Plan reconnu à la fabrication (voir plans.ts). */
   plan?: PlanId;
   cooked?: boolean;
+  /** Séché à la fumée : plus léger, et plus nourrissant. */
+  smoked?: boolean;
   /** Passé au four : plus rien n'y change. */
   fired?: boolean;
   /** Matière que cette pierre rend quand elle fond. */
@@ -122,6 +125,16 @@ export const BASES: Record<BaseId, Matter> = {
   minerai: { ...base('minerai', 'Pierre verte', 1.3, {
     durete: 0.74, inflammabilite: 0, souplesse: 0.04, vivant: 0, instabilite: 0.28,
   }), melts: 'cuivre' },
+  // Ce que l'île n'amène que certains jours : la grande marée, l'échouage, la pluie d'étoiles.
+  palourde: base('palourde', 'Palourde', 0.12, {
+    durete: 0.32, inflammabilite: 0.02, souplesse: 0.45, vivant: 0.74, instabilite: 0.06,
+  }),
+  loupe: { ...base('loupe', 'Verre poli', 0.15, {
+    durete: 0.7, inflammabilite: 0, souplesse: 0, vivant: 0, instabilite: 0.02,
+  }), masculine: true },
+  etoile: base('etoile', 'Pierre tombée', 0.9, {
+    durete: 0.93, inflammabilite: 0, souplesse: 0.02, vivant: 0, instabilite: 0.92,
+  }),
 };
 
 export function pieceCount(m: Matter): number {

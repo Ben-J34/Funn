@@ -242,7 +242,7 @@ const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Mat
 export class Animals {
   readonly group = new THREE.Group();
   readonly list: Animal[] = [];
-  private readonly gulls: { object: THREE.Mesh; phase: number; radius: number; height: number; x: number; z: number }[] = [];
+  private readonly gulls: { object: THREE.Mesh; phase: number; radius: number; height: number; x: number; z: number; /** Cercle du moment : centre, rayon, hauteur ; et place dessus. */ ring: number[]; turn: number }[] = [];
   private readonly flocks: Flock[] = [];
   private readonly rand = rng(909);
   /** Une volée part : l'oreille l'apprend avant l'œil. */
@@ -303,7 +303,8 @@ export class Animals {
     for (let i = 0; i < 5; i++) {
       const object = posed(bird, feather);
       this.group.add(object);
-      this.gulls.push({ object, phase: i * 1.7, radius: 14 + i * 5, height: 13 + i * 2.5, x: (i - 2) * 12, z: (isle.id === 'grande' ? 84 : 52) + i * 9 });
+      const radius = 14 + i * 5, height = 13 + i * 2.5, x = (i - 2) * 12, z = (isle.id === 'grande' ? 84 : 52) + i * 9;
+      this.gulls.push({ object, phase: i * 1.7, radius, height, x, z, ring: [x, z, radius, height], turn: i * 1.7 });
     }
   }
 
@@ -380,6 +381,9 @@ export class Animals {
     return true;
   }
 
+  /** Banc qui attire les mouettes, s'il y en a un. */
+  lure: { x: number; z: number } | null = null;
+
   update(dt: number, now: number, eye: THREE.Vector3, running: boolean, gullsOut: boolean, days: number): void {
     // Après un somme ou une traversée, chacune est déjà à sa place.
     this.leapt = Math.abs(days - this.days) > 0.03;
@@ -389,9 +393,12 @@ export class Animals {
     for (const g of this.gulls) {
       g.object.visible = gullsOut;
       if (!gullsOut) continue;
-      const t = now * 0.16 + g.phase, wide = g.radius;
-      const x = g.x + Math.cos(t) * wide * 1.6, z = g.z + Math.sin(t) * wide;
-      g.object.position.set(x, g.height + Math.sin(now * 0.4 + g.phase) * 1.5, z);
+      // Vers le banc, elles descendent et resserrent leurs cercles, l'une après l'autre.
+      const { lure } = this, rank = g.phase / 1.7, to = lure ? [lure.x, lure.z, 2.6 + rank * 0.9, 4.2 + rank * 1.1] : [g.x, g.z, g.radius, g.height], k = this.leapt ? 1 : 1 - Math.exp(-dt * (0.34 - rank * 0.03));
+      to.forEach((v, i) => (g.ring[i] += (v - g.ring[i]) * k));
+      const [cx, cz, wide, high] = g.ring, t = (g.turn += dt * 0.16 * (1 + 1.6 * Math.max(0, 1 - wide / 12)));
+      const x = cx + Math.cos(t) * wide * 1.6, z = cz + Math.sin(t) * wide;
+      g.object.position.set(x, high + Math.sin(now * 0.4 + g.phase) * 1.5, z);
       g.object.rotation.set(-0.12 * Math.cos(now * 0.4 + g.phase), Math.atan2(-Math.sin(t) * 1.6, Math.cos(t)), -0.32 + 0.1 * Math.sin(now * 0.7 + g.phase), 'YXZ');
       // Longs planés, coupés de quelques battements ; le bout de l'aile traîne derrière le bras.
       const beat = Math.max(0, Math.sin(now * 0.5 + g.phase * 2)) ** 3, t8 = now * 8 + g.phase;

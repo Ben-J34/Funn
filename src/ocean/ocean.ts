@@ -7,9 +7,9 @@ import type { Quality } from '../core/quality';
 import type { Textures } from '../world/textures';
 import { force, hue } from '../world/awake';
 import { dark, daylight, hazeColor, sunColor, sunDir, zenith } from '../world/sky';
-import { LAGOON } from '../world/grande';
 import { isle } from '../world/isle';
 import { WORLD_SIZE, calm, heightAt } from '../world/terrain';
+import { clean, seaAt, seaLevel } from '../world/tide';
 import type { N as Node } from '../world/tsl';
 import { SHOAL_DEPTH, SHOAL_MIN, WaveProbe } from './probe';
 import { cpuSimulation, gpuSimulation } from './simulation';
@@ -27,9 +27,6 @@ function seabed(tex: Textures, xz: Node): Node {
 const SHELTERED = isle.id === 'grande';
 const shelter = (tex: Textures, xz: Node): Node =>
   SHELTERED ? (texture(tex.height, xz.div(WORLD_SIZE).add(0.5)) as Node).level(0).g.negate().clamp(0, 1) : float(0);
-
-/** 1 dans le lagon, 0 dans la rivière et la mangrove, où l'eau est chargée de vase. */
-const clean = (xz: Node): Node => smoothstep(1.5, 1.15, xz.sub(vec2(LAGOON.x, LAGOON.z)).div(vec2(LAGOON.wide, LAGOON.deep)).length());
 
 /** La houle s'écrase sur les hauts-fonds, les longues vagues d'abord. */
 const shoaling = (depth: Node, index: number): Node =>
@@ -83,7 +80,10 @@ export class Ocean {
   }
 
   /** Hauteur de l'eau en un point du monde, à l'instant de la dernière image. */
-  readonly surface = (x: number, z: number): number => this.probe.height(x, z, this.now, Math.max(0, -heightAt(x, z))) * (1 - LULL * calm(x, z));
+  readonly surface = (x: number, z: number): number => {
+    const level = seaAt(x, z);
+    return level + this.probe.height(x, z, this.now, Math.max(0, level - heightAt(x, z))) * (1 - LULL * calm(x, z));
+  };
 
   update(renderer: THREE.WebGPURenderer, camera: THREE.PerspectiveCamera, eye: THREE.Vector3, elapsed: number): void {
     this.now = elapsed;
@@ -122,17 +122,18 @@ export class Ocean {
     const material = new THREE.MeshBasicNodeMaterial({ transparent: true, side: THREE.DoubleSide });
     material.positionNode = Fn(() => {
       const xz: Node = rest.xy;
-      const depth: Node = max(seabed(tex, xz).negate(), 0).toVar();
+      const cover: Node = shelter(tex, xz).toVar(), level: Node = seaLevel(xz, cover).toVar();
+      const depth: Node = max(level.sub(seabed(tex, xz)), 0).toVar();
       const drift: Node = driftAt(xz).toVar();
       const move: Node = vec3(0).toVar();
       cascades.forEach((c, i) => {
         const lod: Node = log2(max(rest.z.mul(c.N / c.L), 1)).add(0.4);
         move.addAssign((texture(c.displacement, xz.div(c.L)) as Node).level(lod).xyz.mul(shoaling(depth, i)));
       });
-      const lee: Node = float(1).sub(shelter(tex, xz)).toVar(), swell: Node = mix(float(1 - LULL), float(1), lee);
+      const lee: Node = float(1).sub(cover).toVar(), swell: Node = mix(float(1 - LULL), float(1), lee);
       move.mulAssign(swell);
       const shore: Node = smoothstep(3, 0.2, depth).mul(lee.mul(0.7).add(0.3));
-      const y: Node = move.y.add(breaker(depth, drift).height.mul(lee).mul(smoothstep(1.5, 4.5, xz.distance(this.calm)))).add(swash(drift).mul(shore));
+      const y: Node = move.y.add(breaker(depth, drift).height.mul(lee).mul(smoothstep(1.5, 4.5, xz.distance(this.calm)))).add(swash(drift).mul(shore)).add(level);
       return vec3(xz.x.add(move.x), y, xz.y.add(move.z));
     })() as Node;
 
@@ -143,8 +144,9 @@ export class Ocean {
       const toEye: Node = cameraPosition.sub(p).toVar();
       const dist: Node = toEye.length().toVar();
       const V: Node = toEye.div(dist).toVar();
-      const depth: Node = max(seabed(tex, xz).negate(), 0).toVar();
-      const drift: Node = driftAt(xz).toVar(), lee: Node = float(1).sub(shelter(tex, xz)).toVar();
+      const lee: Node = float(1).sub(shelter(tex, xz)).toVar(), level: Node = seaLevel(xz, lee.oneMinus()).toVar();
+      const depth: Node = max(level.sub(seabed(tex, xz)), 0).toVar();
+      const drift: Node = driftAt(xz).toVar();
 
       const slope: Node = vec2(0).toVar();
       const jac: Node = vec3(0).toVar(); // dDx/dx, dDz/dz, dDx/dz
@@ -200,7 +202,7 @@ export class Ocean {
       const shallow: Node = exp(depth.mul(-0.55));
       const water: Node = mix(vec3(0.012, 0.04, 0.047), SHELTERED ? mix(mix(vec3(0.075, 0.078, 0.034), vec3(0.05, 0.19, 0.18), clean(xz)), vec3(0.075, 0.1, 0.085), lee) : vec3(0.075, 0.1, 0.085), shallow);
       const against: Node = pow(clamp(sunDir.dot(V.negate()), 0, 1), 3);
-      const lift: Node = clamp(p.y.sub(0.2).div(1.8), 0, 1);
+      const lift: Node = clamp(p.y.sub(level).sub(0.2).div(1.8), 0, 1);
       const body: Node = water.mul(1.25).add(vec3(0.05, 0.13, 0.1).mul(lift.mul(against.mul(1.2).add(0.25)))).mul(daylight);
 
       const surface: Node = body.mul(float(1).sub(fresnel)).add(sky.mul(fresnel)).add(spec).toVar();

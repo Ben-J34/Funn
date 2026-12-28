@@ -8,7 +8,7 @@ import { fitsRaft, raftState } from './raft';
 import { shelterBeds } from './shelter';
 import { REACH, WELCOME } from '../survival/village';
 
-const { pierre, silex, bois, os, liane, fougere, peau, toile, resine, argile, algue, chair, cuivre, baies, fer, poisson, lanterne, bambou, sel, nacre, obsidienne, igname, minerai } = BASES;
+const { pierre, silex, bois, os, liane, fougere, peau, toile, resine, argile, algue, chair, cuivre, baies, fer, poisson, lanterne, bambou, sel, nacre, obsidienne, igname, minerai, loupe, palourde } = BASES;
 const make = (...p: Matter[]) => assemble(p);
 const eclat = make(pierre, silex).item;
 const corde = make(liane, liane).item;
@@ -31,6 +31,7 @@ it('mène des matières brutes à la lance et au radeau, étape par étape', () 
     ['parure', [nacre, nacre, liane]], ['coupecoupe', [obsidienne, bois, corde, obsidienne]], ['eclat', [obsidienne, pierre]], ['rame', [claie, bambou, liane]],
     ['houe', [eclat, eclat, bois, liane]], ['houe', [fonte, eclat, os, corde]], ['four', [pierre, bake(argile)!, argile, argile]], ['potcru', [argile, argile]], ['moulecru', [argile, eclat]],
     ['coulee', [moule, cuivre, fer]], ['cognee', [fonte, bois, liane]], ['grenier', [claie, bois, toit, claie]], ['atelier', [claie, pierre, bois, bambou]], ['puits', [pierre, silex, bois, corde]], ['ponton', [claie, bois, claie, bambou]], ['potage', [eau, chair, baies]],
+    ['pelle', [pierre, bois, os, corde]], ['panier', [bois, liane, corde, liane]], ['fanal', [claie, toile, resine]], ['fumoir', [toit, claie]], ['bottes', [peau, peau, liane, corde]], ['longuevue', [loupe, loupe, peau, corde]],
   ];
   for (const [id, parts] of cases) {
     const r = make(...parts);
@@ -41,8 +42,8 @@ it('mène des matières brutes à la lance et au radeau, étape par étape', () 
 
 it('explique les rôles par ce que chaque matière sait faire', () => {
   const roles = (m: Matter) => rolesOf(m, usesOf(m));
-  expect([bois, liane, corde, fougere, toile, pierre, eclat, resine, argile, baies, sel, bambou, nacre, minerai, cuivre, fonte].map(roles)).toEqual(
-    [['manche'], ['lien'], ['lien'], ['nappe'], ['nappe'], ['dur'], ['lame'], ['poix'], ['terre'], ['vivre'], ['cristal'], ['manche', 'tige'], ['dur', 'perle'], ['dur'], ['dur', 'metal'], ['lame']]);
+  expect([bois, liane, corde, fougere, toile, pierre, eclat, resine, argile, baies, sel, bambou, nacre, minerai, cuivre, fonte, loupe, palourde].map(roles)).toEqual(
+    [['manche'], ['lien'], ['lien'], ['nappe'], ['nappe'], ['dur'], ['lame'], ['poix'], ['terre'], ['vivre'], ['cristal'], ['manche', 'tige'], ['dur', 'perle'], ['dur'], ['dur', 'metal'], ['lame'], ['dur', 'perle', 'lentille'], ['vivre']]);
   // Un toit ne redevient pas une nappe, une claie ne redevient pas une perche.
   for (const m of [claie, toit, epais, torchis, moule, eau]) expect(roles(m)).toEqual([]);
   const plan = PLANS.find((p) => p.id === 'flotteur')!;

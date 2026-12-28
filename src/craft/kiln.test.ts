@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { assemble, cook, portionsOf, usesOf } from './assemble';
-import { bake, filled } from './kiln';
+import { bake, filled, smoke } from './kiln';
 import { BASES, type Matter } from './matter';
 import { fits } from './plans';
 
@@ -43,6 +43,14 @@ it('rend le pot une fois le potage mangé, et le chaud nourrit double', () => {
   expect(cook(make(igname, chair, sel))).toBeNull();
   // Sans eau, pas de potage.
   expect(assemble([pot, igname, baies]).plan).toBeNull();
+});
+
+it('fume ce qui se mange, cru ou cuit, et rien d’autre', () => {
+  const f = smoke(BASES.poisson)!;
+  expect([f.name, f.mass, smoke(BASES.baies)!.name, smoke(cook(BASES.chair)!)!.name]).toEqual(['Poisson fumé', BASES.poisson.mass / 2, 'Baies fumées', 'Chair fumée']);
+  expect(portionsOf(f)).toBeGreaterThan(portionsOf(cook(BASES.poisson)!));
+  for (const m of [f, BASES.bois, BASES.liane, BASES.argile, BASES.pierre]) expect(smoke(m)).toBeNull();
+  expect(cook(f)).toBeNull();
 });
 
 it('ne nomme aucune matière', () => {

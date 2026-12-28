@@ -12,6 +12,8 @@ import { heightAt, shoreZ, slopeAt } from './terrain';
 import type { Trunk } from './forest';
 import { TREES } from './plants';
 import { HEARTH, LAGOON, MANGROVE, PLAIN, RUINS, VOLCANO, river } from './grande';
+import { BANDS, BOOTS, EYES, HANDLE, LACES, LANTERN, PANNIER, SHADE, TUBE, findLooks } from './finds';
+import { seaAt } from './tide';
 import { WRECK, WRECKED, deckAt } from './wreck';
 import { scanMaterial, type Model, type Models } from './models';
 import type { Photo, Textures } from './textures';
@@ -33,6 +35,8 @@ export interface Pickup {
   away: number;
   /** Trop loin pour projeter une ombre. */
   dim: boolean;
+  /** Amené par un événement : ce nom le distingue, et l'on ne le retrouve qu'une fois. */
+  tag?: string;
   /** Chute en cours : d'où il part, et avancée de 0 à 1. */
   fall: { from: THREE.Vector3; t: number; seconds: number } | null;
 }
@@ -224,6 +228,7 @@ function buildLooks(tex: Textures, models: Models): Record<BaseId, Look> {
   ore.colorNode = mix(vec3(0.2, 0.17, 0.14), mix(vec3(0.03, 0.2, 0.13), vec3(0.16, 0.5, 0.36), vein.r), smoothstep(0.4, 0.56, vein.g));
 
   return {
+    ...findLooks(tex),
     minerai: { geo: rockGeometry(15, 5).scale(0.13, 0.1, 0.11).translate(0, 0.06, 0), mat: ore },
     bambou: { geo: mergeGeometries([CANE.clone().scale(0.95, 1, 1), ...[0.3, 0.62, 0.9].map((k) => CANE.clone().scale(0.16, 0.22, 0.22).rotateY(k * 3).translate(0.2 + k * 0.2, 0.035, 0.05 * Math.sin(k * 9)))]), mat: reed },
     sel: { geo: grains, mat: salt },
@@ -412,7 +417,7 @@ export class Items {
       return group;
     }
     if (matter.plan && this.shape(matter, add)) return group;
-    for (const id of ['silex', 'os', 'argile', 'resine', 'fougere', 'peau', 'chair', 'poisson', 'lanterne', 'fer', 'baies', 'igname', 'obsidienne', 'nacre', 'sel'] as BaseId[]) {
+    for (const id of ['silex', 'os', 'argile', 'resine', 'fougere', 'peau', 'chair', 'poisson', 'lanterne', 'fer', 'baies', 'igname', 'obsidienne', 'nacre', 'sel', 'palourde', 'loupe', 'etoile'] as BaseId[]) {
       for (let i = 0; i < count(id); i++) {
         const m = add(id);
         m.position.set((rand() - 0.5) * 0.4, 0.02 + rand() * 0.06, (rand() - 0.5) * 0.2);
@@ -695,6 +700,46 @@ export class Items {
         wrap(0.38, 0.2);
         return true;
       }
+      case 'pelle': {
+        shaft(0.62, -0.38);
+        shaft(0.62, 0.08);
+        // Un fer large et plat, dans l'axe du manche.
+        const blade = head(0.5, 1.5, 0.42, 1.55);
+        blade.position.y = 0.022;
+        wrap(0.33, 0.2);
+        wrap(-0.18, 0.16);
+        return true;
+      }
+      case 'panier': {
+        add(pick('liane', 'peau')).geometry = PANNIER;
+        add(pick('bois', 'bambou', 'os')).geometry = HANDLE;
+        return true;
+      }
+      case 'fanal': {
+        add(pick('bois', 'bambou', 'os')).geometry = LANTERN;
+        const shade = add(pick('toile', 'peau', 'fougere'));
+        [shade.geometry, shade.material] = [SHADE, this.works.lampe];
+        return true;
+      }
+      case 'fumoir': {
+        const rack = add(pick('bois', 'bambou', 'os'));
+        rack.geometry = SMALL_LATTICE;
+        for (let i = 0; i < 2; i++) {
+          const c = add(pick('fougere', 'peau', 'toile'));
+          c.position.set(i * 0.5 - 0.25, 0.07, 0);
+          c.rotation.y = i * 1.4;
+        }
+        return true;
+      }
+      case 'bottes':
+        add(pick('peau', 'toile', 'fougere')).geometry = BOOTS;
+        add(pick('liane', 'peau')).geometry = LACES;
+        return true;
+      case 'longuevue':
+        add(pick('peau', 'toile', 'fougere')).geometry = TUBE;
+        add(pick('liane', 'peau')).geometry = BANDS;
+        add('loupe').geometry = EYES;
+        return true;
       case 'nasse':
         add(pick('bambou', 'bois')).geometry = BASKET;
         return true;
@@ -961,7 +1006,7 @@ export class Items {
       p.grow = Math.min(1, p.grow + dt * 0.7);
       p.lift = Math.max(0, p.lift - dt);
       const hover = Math.min(1, p.lift / 2);
-      p.object.position.y = (p.afloat && p.home.distanceTo(eye) < 60 ? sea(p.home.x, p.home.z) + 0.05 : p.home.y) + hover * (1.1 + 0.25 * Math.sin(now * 1.4 + p.home.x));
+      p.object.position.y = (p.afloat ? Math.max(heightAt(p.home.x, p.home.z) + 0.02, (far < 60 ? sea : seaAt)(p.home.x, p.home.z) + 0.05) : p.home.y) + hover * (1.1 + 0.25 * Math.sin(now * 1.4 + p.home.x));
       if (hover > 0) p.object.rotation.y += dt * 0.5;
       if (p.fall) {
         // Il tombe, rebondit une fois, et se pose.

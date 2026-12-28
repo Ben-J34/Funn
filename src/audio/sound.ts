@@ -5,7 +5,7 @@
 export type Ground = 'sable' | 'roche' | 'herbe' | 'eau' | 'bois';
 export type Cue =
   | 'prendre' | 'assembler' | 'entailler' | 'frapper' | 'lancer' | 'manger' | 'batir' | 'allumer' | 'cuire'
-  | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'rame' | 'fouiller' | 'creuser' | 'defourner' | 'pierre';
+  | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'rame' | 'fouiller' | 'creuser' | 'defourner' | 'reflux' | 'flot' | 'meteore' | 'pierre';
 
 export interface Ambience {
   /** Proximité de la mer, 0 à 1, et côté où elle se trouve (-1 gauche, 1 droite). */
@@ -241,6 +241,21 @@ export class Sound {
         // Deux battements sourds, au rythme de la gravure.
         for (const at of [0, 0.42]) n({ freq: 98, to: 82, dur: 0.5, gain: 0.3 - at * 0.25, attack: 0.02, at });
         n({ freq: 392, dur: 1.4, gain: 0.02, attack: 0.3 });
+        break;
+      case 'reflux':
+        // Un long souffle qui s'éloigne, puis plus rien.
+        b({ type: 'lowpass', freq: 1500, to: 160, dur: 5.5, gain: 0.34, attack: 0.8 });
+        b({ type: 'bandpass', freq: 2600, to: 700, q: 0.7, dur: 4, gain: 0.07, attack: 0.5, at: 0.4 });
+        break;
+      case 'flot':
+        b({ type: 'lowpass', freq: 90, to: 420, dur: 6, gain: 0.75, attack: 3 });
+        n({ freq: 38, to: 52, dur: 5, gain: 0.3, attack: 2.5 });
+        break;
+      case 'meteore':
+        // Un déchirement, et le coup qui arrive après la lumière.
+        b({ type: 'bandpass', freq: 4200, to: 500, q: 1.3, dur: 1.9, gain: 0.16, attack: 0.9 });
+        b({ type: 'lowpass', freq: 900, to: 50, dur: 1.8, gain: 0.7, at: 1.9 });
+        n({ freq: 70, to: 26, dur: 1.1, gain: 0.7, at: 1.9 });
         break;
       case 'levitation':
         n({ freq: 140, to: 420, dur: 2.4, gain: 0.12, attack: 0.5 });

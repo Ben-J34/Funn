@@ -68,3 +68,13 @@ it('garde l’éveil du cercle, et relit une partie d’avant lui', () => {
   expect(crossTo(crossTo(there, 'epave'), 'grande').lands.grande!.waking).toEqual(waking);
   expect(parse(JSON.stringify({ ...s, lands: { grande: { waking: { age: 'x' } } } }))!.lands.grande).toEqual({ camp: [], left: [] });
 });
+
+it('garde ce que les événements ont déjà donné, et la lanterne ; une partie d’avant eux se relit', () => {
+  const s = parse(old)!;
+  expect(s.oil).toBeUndefined();
+  expect(s.lands.epave!.found).toBeUndefined();
+  const back = parse(JSON.stringify({ ...s, oil: 412, lands: { epave: { ...s.lands.epave!, found: ['echouage:3:caisse', 7, null] } } }))!;
+  expect(back.oil).toBe(412);
+  expect(back.lands.epave!.found).toEqual(['echouage:3:caisse']);
+  expect(parse(JSON.stringify({ ...s, oil: 'plein' }))!.oil).toBeUndefined();
+});

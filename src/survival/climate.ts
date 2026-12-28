@@ -38,17 +38,22 @@ const chance = (n: number) => {
   return s - Math.floor(s);
 };
 
-/** Force de la dépression, 0 à 1. Au plus une par demi-journée ; la première attend la fin d'après-midi. */
+/** Dépressions possibles par jour. */
+export const STORMS = 2;
+/** La dépression de rang `i`, si elle a lieu : milieu et demi-durée en jours, force au plus fort. La première attend la fin d'après-midi. */
+export function stormOf(i: number): { center: number; width: number; peak: number } | null {
+  if (i < 1 || (i > 1 && chance(i) < calmDays[seasonOf(i / STORMS)])) return null;
+  if (i === 1) return { center: 0.46, width: 0.12, peak: 0.9 };
+  return { center: i / STORMS + 0.15 + 0.2 * chance(i + 0.3), width: 0.1 + 0.08 * chance(i + 0.6), peak: 0.7 + 0.3 * chance(i + 0.9) };
+}
+
+/** Force de la dépression, 0 à 1. */
 export function stormAt(days: number): number {
   let force = 0;
-  const now = Math.floor(days * 2);
+  const now = Math.floor(days * STORMS);
   for (const i of [now - 1, now, now + 1]) {
-    if (i < 1 || (i > 1 && chance(i) < calmDays[seasonOf(i / 2)])) continue;
-    const first = i === 1;
-    const center = first ? 0.46 : i * 0.5 + 0.15 + 0.2 * chance(i + 0.3);
-    const width = first ? 0.12 : 0.1 + 0.08 * chance(i + 0.6);
-    const peak = first ? 0.9 : 0.7 + 0.3 * chance(i + 0.9);
-    force = Math.max(force, peak * smooth(0, 0.6, 1 - Math.abs(days - center) / width));
+    const s = stormOf(i);
+    if (s) force = Math.max(force, s.peak * smooth(0, 0.6, 1 - Math.abs(days - s.center) / s.width));
   }
   return force;
 }

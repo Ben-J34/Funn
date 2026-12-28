@@ -46,7 +46,7 @@ type Vec = [number, number, number];
  * Comment un objet se tient : point du manche dans la paume, directions de son axe et de son tranchant,
  * et côté où se trouve le coude. Le poing s'aligne sur l'axe : le poignet casse d'autant moins que le coude en est loin.
  */
-interface Grip { at: number; along: Vec; edge: Vec; elbow: Vec; scale: number }
+interface Grip { at: number; along: Vec; edge: Vec; elbow: Vec; scale: number; /** Se tient par le haut, comme une anse. */ hung?: true }
 const TOOL: Grip = { at: -0.23, along: [-0.3, 0.84, -0.44], edge: [-0.8, 0.05, -0.6], elbow: [0.19, -0.33, 1], scale: 0.62 };
 const GRIPS: Partial<Record<NonNullable<Matter['plan']>, Grip>> = {
   hache: TOOL,
@@ -58,6 +58,10 @@ const GRIPS: Partial<Record<NonNullable<Matter['plan']>, Grip>> = {
   couteau: { ...TOOL, at: -0.03, along: [-0.42, 0.82, -0.38], edge: [-0.55, -0.55, -0.63], scale: 0.72 },
   lance: { at: -0.2, along: [-0.22, 0.24, -0.95], edge: [0, 1, 0], elbow: [0.32, -0.9, 0.42], scale: 0.62 },
   rame: { at: -0.36, along: [-0.44, -0.3, -0.85], edge: [0.3, 0.85, -0.42], elbow: [0.32, -0.9, 0.42], scale: 0.62 },
+  pelle: { ...TOOL, at: -0.12 },
+  fanal: { ...TOOL, at: -0.18, along: [-0.16, 0.93, -0.33] },
+  longuevue: { at: 0.06, along: [-0.3, 0.3, -0.9], edge: [0, 1, 0], elbow: [0.45, -0.85, 0.35], scale: 0.72 },
+  panier: { at: 0, along: [-0.85, 0.05, -0.52], edge: [0, 1, 0], elbow: [0.35, -0.4, 0.85], scale: 0.5, hung: true },
   canne: { at: -ROD / 2 + 0.2, along: [-0.16, 0.6, -0.78], edge: [0, 0.79, 0.61], elbow: [0.8, -0.55, 0.35], scale: 0.62 },
 };
 
@@ -136,6 +140,7 @@ function grasp(object: THREE.Object3D, { plan, content }: Matter): Hold {
     } else scale = Math.min(0.85, (sprig ? 0.26 : 0.105) / size[mid]);
   }
   const { middle, radius } = section(parts, long, at);
+  if (known && known.hung) middle.set(0, Math.max(...parts.flat().map((p) => p.y)) - 0.013, 0);
   if (rim !== null) middle.setComponent(mid, rim);
   // Trop gros pour les doigts : on le tient un peu plus loin de l'œil.
   else if (!known && !sprig) scale = Math.min(scale, BROAD / radius);
@@ -145,7 +150,7 @@ function grasp(object: THREE.Object3D, { plan, content }: Matter): Hold {
   object.scale.setScalar(scale);
   object.position.copy(middle).multiplyScalar(-scale).applyQuaternion(object.quaternion);
   const turned = turnFist(along, elbow);
-  return { fist: turned, elbow, sheet: rim === null ? undefined : edge.normalize().applyQuaternion(turned.clone().invert()), radius: rim !== null ? 0.003 : sprig ? 0.012 : Math.min(BROAD, Math.max(SLIM, radius * scale)) };
+  return { fist: turned, elbow, sheet: rim === null ? undefined : edge.normalize().applyQuaternion(turned.clone().invert()), radius: rim !== null ? 0.003 : known && known.hung ? 0.0095 : sprig ? 0.012 : Math.min(BROAD, Math.max(SLIM, radius * scale)) };
 }
 
 /** La main droite du naufragé, et ce qu'elle tient : elle respire, marche, traîne derrière le regard et agit. */

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { playerController } from 'three-player-controller';
 import { heightAt } from '../world/terrain';
+import { seaAt } from '../world/tide';
 
 /** La bibliothèque raisonne en centimètres ; le monde est en mètres. */
 const SCALE = 0.01;
@@ -39,7 +40,7 @@ export class Player {
   /** Eau où l'on trempe ; nulle sur l'épave et sur un ponton. */
   get depth(): number {
     const p = this.position;
-    return this.deck || this.perch || this.dry(p) ? 0 : Math.max(0, -heightAt(p.x, p.z));
+    return this.deck || this.perch || this.dry(p) ? 0 : Math.max(0, seaAt(p.x, p.z) - heightAt(p.x, p.z));
   }
   private dry({ x, y, z }: THREE.Vector3): boolean {
     const floor = this.planks(x, z);
@@ -186,7 +187,23 @@ export class Player {
       else if (after.y < floor + this.body.getCapsuleGroundHeight() + 0.4) this.safe.copy(after).setY(after.y + 0.05);
       return;
     }
-    if (this.depth > MAX_DEPTH) this.body.reset(this.safe);
-    else this.safe.copy(after);
+    if (this.depth > MAX_DEPTH) {
+      this.carry();
+      this.body.reset(this.safe);
+    } else this.safe.copy(after);
+  }
+
+  /** La mer qui revient a couvert la place où l'on tenait : elle porte vers le bord. */
+  private carry(): void {
+    const s = this.safe, deep = () => seaAt(s.x, s.z) - heightAt(s.x, s.z) > MAX_DEPTH - 0.03;
+    if (!deep()) return;
+    for (let i = 0; i < 400 && deep(); i++) {
+      const gx = heightAt(s.x + 0.6, s.z) - heightAt(s.x - 0.6, s.z), gz = heightAt(s.x, s.z + 0.6) - heightAt(s.x, s.z - 0.6), l = Math.hypot(gx, gz);
+      // Sur une bosse du fond, plus de pente à suivre : droit vers l'île.
+      const r = Math.hypot(s.x, s.z) || 1, [ux, uz] = i < 40 && l > 0.01 ? [gx / l, gz / l] : [-s.x / r, -s.z / r];
+      s.x += ux * 0.1;
+      s.z += uz * 0.1;
+    }
+    s.y = heightAt(s.x, s.z) + this.body.getCapsuleGroundHeight() + 0.05;
   }
 }

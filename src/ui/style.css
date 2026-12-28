@@ -71,6 +71,8 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
 .slot.empty { opacity: 0.45; }
 .slot[aria-pressed='true'] { border-color: var(--ember); background: rgb(52 42 32 / 0.85); }
 .thumb { display: block; width: 100%; height: 100%; background: center / contain no-repeat; }
+/* Longue-vue : un rond clair au bout d'un étui sombre. */
+#spy { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(circle at center, transparent min(41vh, 41vw), #0a0806b0 min(43vh, 43vw), #050403 min(47vh, 47vw)); }
 #flash { position: fixed; inset: 0; background: #ffe6c4; opacity: 0; pointer-events: none; }
 #flash.on { animation: flash 0.9s ease-out; }
 @keyframes flash { from { opacity: 0.9; } to { opacity: 0; } }
@@ -98,6 +100,9 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
   #bag { left: auto; transform: none; right: calc(14px + var(--safe-r)); top: calc(10px + var(--safe-t)); bottom: auto; gap: 10px; font-size: 12px; }
 }
 @media (pointer: coarse) and (orientation: portrait) {
+  #belt.wide { gap: 3px; }
+  #belt.wide .slot { width: min(46px, calc((100vw - 96px) / 7)); }
+  #belt.wide #open-bench { padding: 0 8px; }
   #bag { top: calc(50px + var(--safe-t)); }
 }
 

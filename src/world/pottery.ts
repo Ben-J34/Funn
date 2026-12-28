@@ -1,13 +1,14 @@
 import * as THREE from 'three/webgpu';
 import { mix, modelWorldMatrix, normalMap, normalWorldGeometry, positionGeometry, positionLocal, attribute, float, smoothstep, texture, vec2, vec3, vec4 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { shadeMaterial } from './finds';
 import { foliageMaterial } from './foliage';
 import { drape, gain, windSway } from './materials';
 import type { Textures } from './textures';
 import type { N } from './tsl';
 
 /** Terre cuite, métal coulé, sol retourné : matières et formes de ce que le four et la houe font naître. */
-export type Work = 'cuite' | 'suie' | 'lingot' | 'acier' | 'terre' | 'boue' | 'pousse';
+export type Work = 'cuite' | 'suie' | 'lingot' | 'acier' | 'terre' | 'boue' | 'pousse' | 'lampe';
 
 /** Toutes créées au démarrage : `warmUp()` les compile avec le reste. */
 export function workLooks(tex: Textures): Record<Work, THREE.MeshStandardNodeMaterial> {
@@ -39,6 +40,7 @@ export function workLooks(tex: Textures): Record<Work, THREE.MeshStandardNodeMat
     terre: clay([0.13, 0.085, 0.055], [0.25, 0.175, 0.115], 0.98, 0.8, 2.4),
     boue: clay([0.05, 0.032, 0.02], [0.105, 0.07, 0.045], 0.55, 0.8, 2.4),
     pousse: leaf,
+    lampe: shadeMaterial(tex),
   };
 }
 

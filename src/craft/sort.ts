@@ -12,7 +12,7 @@ export const FAMILY_LABELS: Record<Family, string> = {
 };
 
 /** Ce qui sert tenu en main, du plus recherché au plus simple. */
-const TOOLS: PlanId[] = ['cognee', 'coupecoupe', 'hache', 'lance', 'couteau', 'canne', 'masse', 'houe', 'torche', 'rame', 'fonte', 'eclat'];
+const TOOLS: PlanId[] = ['cognee', 'coupecoupe', 'hache', 'lance', 'couteau', 'canne', 'masse', 'houe', 'pelle', 'fanal', 'torche', 'longuevue', 'rame', 'fonte', 'eclat'];
 const CAMP: PlanId[] = ['flotteur', 'balancier', 'voile', 'gouvernail', 'claie', 'torchis', 'mur', 'litiere', 'porte'];
 
 export const isTool = (m: Matter): boolean => !!m.plan && TOOLS.includes(m.plan);

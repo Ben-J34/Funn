@@ -1,5 +1,7 @@
 /** Ceinture : quelques objets à portée de main, désignés par leur clé d'empilement. */
 export const BELT_SIZE = 5;
+/** Avec un panier dans le sac. */
+export const BELT_WIDE = 7;
 
 export class Belt {
   readonly slots: (string | null)[] = Array(BELT_SIZE).fill(null);
@@ -18,6 +20,14 @@ export class Belt {
     this.slots[i] = key;
     this.used[i] = ++this.clock;
     return i;
+  }
+
+  /** Plus ou moins de places ; en rétrécissant, ce qui dépasse se serre dans les trous, puis retourne au sac. */
+  resize(n: number): void {
+    const over = this.slots.splice(n), room = this.slots.length;
+    this.used.length = Math.min(this.used.length, n);
+    for (let i = room; i < n; i++) [this.slots[i], this.used[i]] = [null, 0];
+    for (const k of over) if (k) this.offer(k);
   }
 
   /** N'ajoute que s'il reste une place : ne chasse jamais ce que le joueur a choisi. */
@@ -44,6 +54,7 @@ export class Belt {
 
   restore(keys: unknown): void {
     if (!Array.isArray(keys)) return;
-    keys.slice(0, BELT_SIZE).forEach((k, i) => (this.slots[i] = typeof k === 'string' ? k : null));
+    if (keys.length > this.slots.length) this.resize(Math.min(BELT_WIDE, keys.length));
+    keys.slice(0, BELT_WIDE).forEach((k, i) => (this.slots[i] = typeof k === 'string' ? k : null));
   }
 }
