@@ -15,7 +15,7 @@ export const NEEDS: Record<Need, { name: string; base: Ways[] }> = {
   outiller: { name: 'Façonner', base: [['eclat', 'couteau'], ['hache', 'masse'], ['four'], ['metal', 'fonte', 'forge']] },
   cultiver: { name: 'Cultiver', base: [['parcelle'], ['recolte'], ['irrigation', 'faucille']] },
   elever: { name: 'Élever', base: [['apprivoise'], ['enclos'], ['betail', 'lait']] },
-  ensemble: { name: 'Vivre ensemble', base: [['rencontre'], ['amitie', 'grenier'], ['voisin'], ['bourg', 'village']] },
+  ensemble: { name: 'Vivre ensemble', base: [['rencontre'], ['amitie', 'grenier'], ['voisin'], ['bourg', 'village'], ['ouvrage', 'famille']] },
   voyager: { name: 'Prendre la mer', base: [['radeau'], ['voile', 'rame'], ['large'], ['pirogue', 'voilier']] },
   connaitre: { name: 'Connaître l’île', base: [['epave', 'page1'], ['echouage', 'maree', 'banc', 'etoiles'], ['cratere', 'pierres', 'variete']] },
 };

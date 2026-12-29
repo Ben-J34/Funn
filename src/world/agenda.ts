@@ -1,6 +1,7 @@
 import type { Matter } from '../craft/matter';
 import type { Who } from '../survival/meeting';
 import type { Guest } from '../survival/village';
+import { rootOf, type KinId } from '../survival/kin';
 import type { Gesture } from './signs';
 import { between, dice } from './whims';
 
@@ -56,8 +57,8 @@ const NEEDY: Record<Who | Guest, Partial<Wants>> = {
 /** On se lève avec un peu de tout, jamais dans le même ordre. */
 export const wants = (): Wants => ({ faim: between(0.1, 0.6), fatigue: between(0, 0.3), compagnie: between(0.1, 0.6), ouvrage: between(0.5, 0.9), curiosite: between(0.1, 0.6) });
 
-export function grow(w: Wants, who: Who | Guest, dt: number): void {
-  for (const d of DRIVES) w[d] = Math.min(1, w[d] + (dt / FILL[d]) * (NEEDY[who][d] ?? 1));
+export function grow(w: Wants, who: Who | Guest | KinId, dt: number): void {
+  for (const d of DRIVES) w[d] = Math.min(1, w[d] + (dt / FILL[d]) * (NEEDY[rootOf(who)][d] ?? 1));
 }
 export function ease(w: Wants, by: Partial<Wants>, share = 1): void {
   for (const d of DRIVES) w[d] = Math.max(0, w[d] - (by[d] ?? 0) * share);
@@ -84,4 +85,8 @@ const DEAR: [Who | Guest, Who | Guest, number][] = [
   ['pecheur', 'passeur', 1.8], ['vanniere', 'semeuse', 1.8], ['ancienne', 'charpentier', 1.5], ['ancienne', 'vanniere', 1.3], ['ancienne', 'semeuse', 1.4], ['pecheur', 'vanniere', 1.2], ['passeur', 'charpentier', 0.7], ['passeur', 'semeuse', 1.2],
   ['potiere', 'tisseuse', 1.7], ['potiere', 'ancienne', 1.5], ['pisteur', 'passeur', 1.5], ['pisteur', 'pecheur', 1.3], ['tisseuse', 'vanniere', 1.8], ['tisseuse', 'charpentier', 1.4], ['pisteur', 'potiere', 0.8],
 ];
-export const fond = (a: Who | Guest, b: Who | Guest): number => DEAR.find(([x, y]) => (x === a && y === b) || (x === b && y === a))?.[2] ?? 1;
+export function fond(p: Who | Guest | KinId, q: Who | Guest | KinId): number {
+  const a = rootOf(p), b = rootOf(q);
+  // La famille d'abord.
+  return a === b ? 1.6 : DEAR.find(([x, y]) => (x === a && y === b) || (x === b && y === a))?.[2] ?? 1;
+}

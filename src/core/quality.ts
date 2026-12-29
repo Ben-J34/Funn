@@ -58,6 +58,8 @@ export interface Quality {
   lodRange: number;
   /** Jusqu'où un habitant garde toute sa finesse. */
   folkRange: number;
+  /** Proches du village que l'on croise en même temps, en plus des six premiers : quatre maillages chacun. */
+  kin: number;
   /** Jusqu'où l'on voit les bêtes ; les oiseaux un peu plus loin. */
   lifeRange: number;
   /** Une ombre recalculée toutes les `shadowEvery` images. */
@@ -110,6 +112,7 @@ const QUALITIES: Record<'pc' | 'mobile', Quality> = {
     treeShade: 26,
     lodRange: 34,
     folkRange: 9,
+    kin: 4,
     lifeRange: 60,
     shadowEvery: 2,
     particles: 900,
@@ -153,6 +156,7 @@ const QUALITIES: Record<'pc' | 'mobile', Quality> = {
     treeShade: 18,
     lodRange: 20,
     folkRange: 4.5,
+    kin: 2,
     lifeRange: 36,
     shadowEvery: 2,
     particles: 360,

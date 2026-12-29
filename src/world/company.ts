@@ -4,6 +4,7 @@ import type { Matter } from '../craft/matter';
 import type { Who } from '../survival/meeting';
 import type { Visit } from '../survival/ties';
 import type { Guest } from '../survival/village';
+import type { KinId } from '../survival/kin';
 import { choose, ease, fond, grow, wants, type Chore, type Step, type Wants } from './agenda';
 import type { Person } from './people';
 import type { Gesture } from './signs';
@@ -15,7 +16,7 @@ import { between, dice, pick, reply, spell, talk, temper, type Temper } from './
 
 export interface Visitor { eye: THREE.Vector3; forward: THREE.Vector3; running: boolean; night: boolean; /** Pluie, de 0 à 1. */ rain?: number; /** Bêtes en vue : on les suit parfois des yeux. */ wild?: readonly THREE.Vector3[] }
 export type Solid = (x: number, z: number, reach: number) => boolean;
-export type Anyone = Who | Guest;
+export type Anyone = Who | Guest | KinId;
 /** Quelqu'un qui te rejoint : seulement après que tu lui as parlé. */
 type Escort = 'suivre' | 'montrer';
 export interface Mind<S extends Anyone> {

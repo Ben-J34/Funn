@@ -21,6 +21,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 - **Le feu transforme, la terre rend.** Une chaleur enfermée change la matière : la terre durcit, la pierre verte pleure du métal, le métal prend la forme du moule. Ce qui vit encore se sème.
 - **Survie douce.** Froid, faim et soif poussent à agir ; s'effondrer fait perdre du temps, jamais le sac ni les découvertes.
 - **Vivre, d'un seul tenant.** Boire, manger, s'abriter, s'outiller, cultiver, élever, vivre à plusieurs, voyager : chaque création répond à un besoin et en appelle une autre. L'eau ne sait que descendre ; une bête s'apprivoise, elle ne s'achète pas.
+- **Un village n'a pas de plafond.** Une fois les premiers installés, leurs proches les suivent tant qu'il y a où dormir et de quoi manger. Chacun connaît deux métiers. Ensemble, ils dressent plus grand qu'eux, et le passeur va seul vers les îles que l'on a trouvées.
 - **Bâtir comme on veut.** Une pièce s'accroche à une autre, étage après étage : maison, tour, pont, clôture. Rien ne s'effondre, tout se reprend.
 - **Tout se réutilise.** Un objet assemblé est une matière comme une autre.
 - **Interface discrète.** Le monde d'abord, peu de texte.
@@ -29,7 +30,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, plans, construction libre, facture des outils, besoins, bateaux, eau, bétail, ceinture, rangement, usure des lames, radeau, survie, abri, climat, saisons, pêche, houle, terrain, four, cultures, sac, démarche, prise de la main, ouvrages solides, bois mort, finesse de l'image, vent, poids et flottaison, étoffes, jungle, élagage, départ, sauvegarde, palette du dessin, grande île, marche et rencontre des habitants, village, pierres, croisements, événements, marée, poissons, bestiaire, îles lointaines, vestiges, journal, humeurs des gens, époques, métaux, filons, natte de troc, envies et tâches, visites, bêtes, chasse, affût, maisons, menus, pitons, mer cachée, ombre de contact
+npm test           # règles d'assemblage, plans, construction libre, facture des outils, besoins, bateaux, eau, bétail, ceinture, rangement, usure des lames, radeau, survie, abri, climat, saisons, pêche, houle, terrain, four, cultures, sac, démarche, prise de la main, ouvrages solides, bois mort, finesse de l'image, vent, poids et flottaison, étoffes, jungle, élagage, départ, sauvegarde, palette du dessin, grande île, marche et rencontre des habitants, village, pierres, croisements, événements, marée, poissons, bestiaire, îles lointaines, vestiges, journal, humeurs des gens, époques, métaux, filons, natte de troc, envies et tâches, visites, bêtes, chasse, affût, maisons, proches, grands ouvrages, voyages entre îles, menus, pitons, mer cachée, ombre de contact
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
@@ -257,6 +258,14 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
   - Maisons : quand les lits manquent, le charpentier bâtit une cabane près du grenier, pièce après pièce (`yard`, `lay`, `Piece`), puis lui met une porte et de la terre sur les claies. Il réunit lui-même de quoi faire, plus vite si l'établi est garni. Autant de maisons que de besoins, jamais plus ; une carcasse ne se dresse pas sous les yeux du joueur (`Settlers.lot()` choisit la place).
   - Sentiers : l'herbe s'use entre le grenier et chaque porte (`tread()`).
   - Un villageois de plus : `village.ts` (`GUESTS`, `CALLS`, `LONG`, son travail, son mime), `people.ts` (`LOOKS`, `PAINTS`), `agenda.ts`, `whims.ts`, `ties.ts`, ses tâches dans `hamlet.ts`, son corps dans `tools/personnage.py`.
+  - **Proches** (`src/survival/kin.ts`, sans Three.js, testé) : passé les six, `relative(graine, rang)` donne à qui l'on ressemble, deux métiers, une taille et des teintes. `rootOf()` ramène un proche (`proche-3-semeuse`) à sa famille : toute table indexée par personne passe par elle. Un tour sur quatre (`ROUND`), il fait la pièce commune à ses deux métiers (`blend()`).
+    - À l'image, `Person.twin()` emprunte le corps de sa famille : mêmes géométries, mêmes matières, teintes lues objet par objet (`tinge()`). Aucun fichier ni matériau de plus.
+    - `q.kin` : combien on en croise à la fois. `outing()` en fait sortir d'autres chaque jour ; tous travaillent et mangent, visibles ou non. Qui n'est pas de sortie s'en va à pied et ne disparaît que hors de vue.
+  - **Grands ouvrages** : règles dans `src/survival/works.ts` (sans Three.js, testé), image dans `src/world/landmarks.ts`. Halle, tour à feu et moulin, dans un ordre tiré de `seed`, puis des mâts sculptés, sans fin, jamais deux pareils.
+    - Quand il fait bon vivre, le village plante des piquets (`Settlers.plain()` cherche un sol plat, libre, hors de vue). Une assise (`Course`) attend des rôles, puis de l'effort : le joueur apporte et hisse (`Game.yardGesture()`), les habitants aussi (`together()`). Mains vides, on arrache les piquets tant que rien n'est posé.
+    - La halle abrite de la pluie, loge quatre personnes et réunit aux repas ; la tour éclaire la nuit et ramène le passeur ; le moulin fait manger moins.
+    - Un ouvrage de plus : `coursesOf()`, `TITLES`, `STAKES`, `DONE` (`works.ts`), `SPAN`, `BUILD` et `hardOf()` (`landmarks.ts`). Leurs corps durs et le toit de la halle passent par `Camp.landmarks`.
+  - **Voyages** (`src/survival/expeditions.ts`, testé) : avec un ponton, la tour et des vivres, le passeur part vers une île lointaine déjà vue (`rules.known`) et rapporte une matière qui n'existe que là. Tout se calcule d'après `days`.
   - Confort (`comforts()`) : eau, feu, lumière, bêtes, champs arrosés… Un village confortable travaille mieux ; ce qui manque se mime. La semeuse garnit l'enclos et prend les œufs.
   - `advance()` calcule leur travail d'après `days`, par pas : pêche, semis et récolte, claies et murs. Trois fois moins vite quand on est au loin, moins encore si le grenier est vide. Rien n'est jamais détruit, personne ne part.
   - Grenier et établi sont des coffres (`Structure.stash`) dont les premières réserves se voient ; `stores()` dit ce que le grenier accepte. `SHELVES` (`ui/bench.ts`) leur donne leurs mots.
@@ -293,4 +302,4 @@ WebGPU exige HTTPS ou `localhost` : par l'adresse IP du réseau local, un télé
 
 ## Suite envisagée
 
-Toujours sans fin : bateaux qui suivent les époques, échanges entre îles, voisins installés sur les îles lointaines, grands ouvrages bâtis à plusieurs ; habitants qui changent avec les âges, bêtes qui varient elles aussi. Aussi : écume persistante.
+Toujours sans fin : un monde qui bouge seul, bateaux qui suivent les époques, voisins installés sur les îles lointaines ; habitants qui changent avec les âges, bêtes qui varient elles aussi. Aussi : écume persistante.

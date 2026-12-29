@@ -7,10 +7,13 @@ import { PLOT } from '../survival/garden';
 import { FOLK, type Who } from '../survival/meeting';
 import { visitOf } from '../survival/ties';
 import { GUESTS, HAMLET, type Guest, type Village } from '../survival/village';
+import { isKin } from '../survival/kin';
+import { coursesOf, kindAt } from '../survival/works';
 import { Camp, type Structure } from './camp';
 import { Folk } from './folk';
 import { HEARTH } from './grande';
 import { Settlers, type Word } from './hamlet';
+import { SPAN } from './landmarks';
 import { setIsle } from './isle';
 import { rng } from '../core/noise';
 import { dice } from './whims';
@@ -266,3 +269,73 @@ it('à six, chacun trouve de quoi faire, et personne ne finit dans l’eau ni da
   expect(s.of('tisseuse').signs).toEqual(expect.arrayContaining([expect.stringMatching(/noue|pince|tranche|tendre/)]));
   expect(s.words).toContain('foule');
 }, 30000);
+
+it('dresse de grands ouvrages sur un sol libre, et des proches viennent y vivre à tour de rôle', async () => {
+  const s = scene({ at: [60, 12], food: 260, village: settled(...GUESTS), without: ['ponton'] }), said: string[] = [];
+  for (const [m, x, z] of [[four, 60, 18], [fumoir, 66, 16], [enclos, 52, 18], [tente, 74, 6], [tente, 78, 6], [tente, 82, 6], [make(make(claie, BASES.toile, BASES.resine), bois), 60, 8]] as const) s.camp.place({ matter: m, x, z, yaw: 0 });
+  const twins: string[] = [], { town, camp } = s, store = camp.built[0].stash!;
+  store.add(igname, 120), store.add(BASES.baies, 120);
+  expect(camp.built.some((o) => o.matter.plan === 'reverbere')).toBe(true);
+  town.rules.seed = 7;
+  town.onSee = (text) => void said.push(text);
+  town.twin = (of, r) => {
+    expect(of.who).toBe(r.like);
+    twins.push(r.id);
+    const p = body(r.id as unknown as Guest);
+    s.people.push(p);
+    return p as unknown as Person<Guest>;
+  };
+  s.eye.set(60, 0, -40);
+  s.forward.set(0, 0, -1);
+  for (let k = 0; k < 3; k++) {
+    s.live(1.2);
+    await Promise.resolve();
+  }
+  let most = 0;
+  for (let i = 0; i < 45; i++) {
+    s.live(2, 0.5);
+    most = Math.max(most, s.people.filter((p) => isKin(p.who) && p.group.visible).length);
+  }
+  const { works, kin } = town.rules;
+  expect(works.length).toBeGreaterThan(2);
+  expect(said.some((t) => t.includes('Quelqu’un arrive'))).toBe(true);
+  expect(s.words).toEqual(expect.arrayContaining(['ouvrage', 'famille']));
+  // Ils vivent là plus nombreux qu'on n'en croise : l'image n'en montre jamais plus qu'elle ne peut.
+  expect(kin.length).toBeGreaterThan(2);
+  expect([most > 0, most <= 2, new Set(twins).size === twins.length]).toEqual([true, true, true]);
+  for (const w of works) {
+    const [half, long] = SPAN[kindAt(town.rules.seed, w.n)], c = Math.cos(w.yaw), n = Math.sin(w.yaw);
+    for (const u of [-1, 1]) for (const t of [-1, 1]) expect(Math.abs(heightAt(w.x + u * half * c + t * long * n, w.z - u * half * n + t * long * c) - heightAt(w.x, w.z))).toBeLessThan(0.75);
+    for (const o of camp.built) expect(Math.hypot(o.x - w.x, o.z - w.z), o.matter.plan).toBeGreaterThan(Math.min(half, long) + 0.9);
+    for (const o of works) if (o !== w) expect(Math.hypot(o.x - w.x, o.z - w.z)).toBeGreaterThan(half + SPAN[kindAt(town.rules.seed, o.n)][0]);
+  }
+  const hall = works.find((w) => kindAt(7, w.n) === 'halle')!;
+  expect(camp.roofOver(hall.x, hall.z, 2)).toMatchObject({ roof: 1, bed: false });
+  expect(camp.roofOver(hall.x, hall.z + 30, 2)).toBeNull();
+  // On traverse la halle, on ne traverse pas ses poteaux.
+  const post = new THREE.Vector3(hall.x + 2.05 * Math.cos(hall.yaw) + 3.6 * Math.sin(hall.yaw), heightAt(hall.x, hall.z), hall.z - 2.05 * Math.sin(hall.yaw) + 3.6 * Math.cos(hall.yaw));
+  expect(camp.closed(post.x + 0.06, post.z + 0.04, 0.2)).toBe(true);
+}, 30000);
+
+it('un chantier se regarde de près, et chacun de ses états se dessine', () => {
+  const { town } = scene({ village: settled(...GUESTS) }), { marks } = town, count = () => {
+    let n = 0;
+    marks.group.traverse((o) => (n += (o as THREE.Mesh).geometry?.attributes.position.count ?? 0));
+    return n;
+  };
+  for (let n = 0; n < 9; n++) {
+    let was = 0;
+    const all = coursesOf(7, n);
+    for (let stage = 0; stage <= all.length; stage++) {
+      const yard = { n, x: X, z: SEA - 30, yaw: 0.4, stage, got: (all[stage]?.needs ?? []).map(([, many]) => many), toil: 0 };
+      marks.show([], yard, 7);
+      const now = count();
+      if (stage) expect([n, stage, now > 0 && now !== was]).toEqual([n, stage, true]);
+      was = now;
+      expect(marks.facing(new THREE.Vector3(X, 0, SEA - 27.5), new THREE.Vector3(0, 0, -1), yard, 7)).toBe(true);
+      expect(marks.facing(new THREE.Vector3(X, 0, SEA - 10), new THREE.Vector3(0, 0, -1), yard, 7)).toBe(false);
+    }
+  }
+  marks.show([], null, 7);
+  expect(count()).toBe(0);
+});

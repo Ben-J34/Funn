@@ -1,5 +1,6 @@
 import type { Who } from '../survival/meeting';
 import type { Guest } from '../survival/village';
+import { rootOf, type KinId } from '../survival/kin';
 import type { Gesture, Idle } from './signs';
 
 /**
@@ -31,8 +32,8 @@ const NATURE: Record<Who | Guest, Temper> = {
   tisseuse: { brisk: 1, roam: 0.7, chat: 1.35, fidget: 1.1, habits: { etire: 3, tete: 2, bras: 2 } },
 };
 /** Le même, un peu autre à chaque visite : personne n'est toujours du même pied. */
-export function temper(who: Who | Guest): Temper {
-  const n = NATURE[who], some = () => between(0.7, 1.35);
+export function temper(who: Who | Guest | KinId): Temper {
+  const n = NATURE[rootOf(who)], some = () => between(0.7, 1.35);
   return { brisk: n.brisk * between(0.9, 1.1), roam: n.roam * some(), chat: n.chat * some(), fidget: n.fidget * some(), habits: n.habits };
 }
 

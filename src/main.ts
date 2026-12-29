@@ -218,7 +218,15 @@ async function boot(): Promise<void> {
       if (ready) await renderer.compileAsync(g.group, camera, scene).catch(() => {});
     }
     return guests;
-  }, load()?.lands.grande?.village, load()?.days ?? climate.days);
+  }, load()?.lands.grande?.village, load()?.days ?? climate.days, q.kin);
+  if (settlers) {
+    scene.add(settlers.marks.group);
+    settlers.twin = (of, r) => {
+      const p = of.twin(r);
+      scene.add(p.group);
+      return p;
+    };
+  }
   scene.add(raft.group, animals.group, swarms.group, camp.group, tackle.group);
   const awakening = !home ? null : new Awakening(new Circle(load()?.lands.grande?.waking, load()?.days ?? climate.days), items, q);
   if (awakening) scene.add(awakening.group);
@@ -232,6 +240,7 @@ async function boot(): Promise<void> {
     for (const p of [...(people ?? []), ...(settlers?.guests ?? [])]) if (p.group.visible) yield { x: p.group.position.x, z: p.group.position.z, w: 0.44, d: 0.44, yaw: 0, y: p.group.position.y };
     for (const a of animals.list) if (a.object.visible && !a.fly && a.species !== 'sarcelle') yield { x: a.object.position.x, z: a.object.position.z, w: a.kind.radius * 0.75, d: a.kind.radius * 0.95, yaw: a.yaw };
     yield* camp.feet();
+    if (settlers) yield* settlers.marks.feet();
     yield* items.feet();
     yield* arrivals.feet();
     yield* veins.feet();

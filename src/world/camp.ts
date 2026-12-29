@@ -517,7 +517,7 @@ export class Camp {
     this.glance = 0;
   }
 
-  private get kit() {
+  get kit() {
     return { items: this.items, own: (g: THREE.BufferGeometry, k: BaseId) => this.own(g, k), pick: (m: Matter, ids: BaseId[]) => this.pick(m, ids), cover: (...a: Parameters<Camp['cover']>) => this.cover(...a) };
   }
   /** Ouvrages du village ; ce qu'on y range se voit. */
@@ -607,7 +607,7 @@ export class Camp {
   }
 
   /** Direction du monde dans le repère de l'ouvrage. */
-  private local(s: Structure, x: number, z: number): [number, number] {
+  private local(s: { yaw: number }, x: number, z: number): [number, number] {
     const c = Math.cos(s.yaw), n = Math.sin(s.yaw);
     return [x * c - z * n, x * n + z * c];
   }
@@ -671,7 +671,7 @@ export class Camp {
     const room = this.roomAt(x, z, feet);
     if (room) return room;
     const s = this.shelterNear(x, z, reach), state = s && this.state(s);
-    return state?.roof ? state : null;
+    return state?.roof ? state : this.underHall(x, z);
   }
 
   /** Ajoute une pièce ; rend celle qu'elle remplace. */
@@ -749,11 +749,22 @@ export class Camp {
 
   /** Corps durs du décor, par lieu : meubles d'un foyer, épaves échouées. */
   readonly asides: { x: number; z: number; solids: Solid[] }[] = [];
+  /** Grands ouvrages du village : leurs corps durs, et le toit de ceux qui en ont un. */
+  readonly landmarks: { x: number; z: number; reach: number; solids: Solid[]; roof?: ShelterState; yaw?: number; half?: [number, number] }[] = [];
+  private underHall(x: number, z: number): ShelterState | null {
+    for (const l of this.landmarks) {
+      if (!l.roof) continue;
+      const [a, b] = this.local({ yaw: l.yaw! }, x - l.x, z - l.z);
+      if (Math.abs(a) < l.half![0] && Math.abs(b) < l.half![1]) return l.roof;
+    }
+    return null;
+  }
 
   /** Corps durs à portée d'un point. */
   around(x: number, z: number, reach = 0, walker = false): Solid[] {
     const near: Solid[] = [];
     for (const [s, b] of this.raised) if (Math.abs(s.x - x) < SPREAD && Math.abs(s.z - z) < SPREAD) near.push(...b.near(x, z, reach, walker));
+    for (const s of this.landmarks) if (Math.hypot(s.x - x, s.z - z) < s.reach + reach) near.push(...s.solids);
     for (const s of this.asides) if (Math.abs(s.x - x) < 6 && Math.hypot(s.x - x, s.z - z) < 6) near.push(...s.solids);
     for (const list of [this.built, this.fixtures]) for (const s of list) {
       if (s.frame) continue;

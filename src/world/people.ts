@@ -1,8 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cos, float, frontFacing, mix, normalMap, sin, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
+import { Fn, attribute, cos, float, frontFacing, mix, normalMap, sin, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { DETAIL } from '../core/renderer';
 import type { Who } from '../survival/meeting';
 import type { Guest } from '../survival/village';
+import { rootOf, type KinId, type Relative } from '../survival/kin';
 import { HairMaterial, SkinMaterial, strandShift } from './flesh';
 import { gain } from './materials';
 import { HOLDING, SIGNS, armsAt, type Gesture } from './signs';
@@ -26,9 +28,11 @@ interface Look { skin: Tint; hair: Tint; iris: Tint; /** Pagne, bandeau, châle,
 
 /** La même toile grossière pour tous, ni teinte ni blanchie ; l'ancienne porte un châle plus sombre. */
 const RAW: Tint = [0.25, 0.188, 0.122], CORD: Tint = [0.085, 0.056, 0.036];
-export type Soul = Who | Guest;
+export type Soul = Who | Guest | KinId;
+/** Ceux qui ont leur propre corps ; les proches empruntent le leur. */
+type Body = Who | Guest;
 const SAIL: Tint = [0.33, 0.29, 0.22], RUST: Tint = [0.17, 0.075, 0.04];
-const LOOKS: Record<Soul, Look> = {
+const LOOKS: Record<Body, Look> = {
   ancienne: { skin: [0.31, 0.155, 0.09], hair: [0.19, 0.178, 0.165], iris: [0.07, 0.035, 0.016], dyes: [RAW, RAW, [0.13, 0.075, 0.045], CORD], woman: true, age: 1 },
   pecheur: { skin: [0.355, 0.17, 0.092], hair: [0.034, 0.02, 0.013], iris: [0.075, 0.034, 0.014], dyes: [RAW, RAW, RAW, CORD], age: 0.15 },
   vanniere: { skin: [0.375, 0.182, 0.1], hair: [0.026, 0.016, 0.011], iris: [0.085, 0.04, 0.016], dyes: [RAW, RAW, RAW, CORD], woman: true, age: 0.05 },
@@ -42,7 +46,7 @@ const LOOKS: Record<Soul, Look> = {
 };
 
 /** Les mêmes, à la palette du peintre (style Dessin). */
-const PAINTS: Record<Soul, Paints> = {
+const PAINTS: Record<Body, Paints> = {
   ancienne: { skin: '#d6a184', dusk: '#8d4d42', blush: '#d47a5e', lips: '#b65f55', hair: '#d9d3dc', deep: '#8f88a6', gloss: '#ffffff', brow: [0.0022, 0.1], iris: '#7a5a34', dyes: ['#d9bd8c', '#d9bd8c', '#8a4a5e', '#5b3a2c'], trim: ['#e8c25a', '#8a3f4c'] },
   pecheur: { skin: '#e0a886', dusk: '#97503f', blush: '#dd7f5c', lips: '#bd6a58', hair: '#4d2f2a', deep: '#2a1820', gloss: '#a5674a', brow: [0.0042, 0.35], beard: true, iris: '#8a5423', dyes: ['#e0c48e', '#e0c48e', '#e0c48e', '#5b3a2c'], trim: ['#2f8f96', '#f3e3b8'] },
   vanniere: { skin: '#ebb698', dusk: '#a05746', blush: '#e88768', lips: '#cf6660', hair: '#5a3129', deep: '#311a22', gloss: '#b87350', brow: [0.0026, 0.1], iris: '#a8691f', dyes: ['#e6cd98', '#d8694a', '#e6cd98', '#5b3a2c'], trim: ['#d8694a', '#fbe9bd'] },
@@ -53,6 +57,19 @@ const PAINTS: Record<Soul, Paints> = {
   pisteur: { skin: '#9c6448', dusk: '#5a2b28', blush: '#a8523c', lips: '#8c4238', hair: '#2c1d28', deep: '#170e18', gloss: '#6e4a5a', brow: [0.0036, 0.2], beard: true, iris: '#5e3a1c', dyes: ['#7d8a48', '#7d8a48', '#d9bd8c', '#4d3228'], trim: ['#d9c26a', '#3f4a28'] },
   tisseuse: { skin: '#ecbc9c', dusk: '#a25e4c', blush: '#ea8c6e', lips: '#cc6862', hair: '#40292c', deep: '#24161e', gloss: '#9a6258', brow: [0.0027, 0.08], iris: '#7c4f26', dyes: ['#e6d2a4', '#4a62a0', '#4a62a0', '#5b3a2c'], trim: ['#4a62a0', '#f2e2b8'] },
 };
+
+/** Ce qui distingue un proche de celui dont il a le corps. Lu personne par personne sur les matières partagées : aucun matériau de plus. */
+interface Tinge { cloth: THREE.Vector3; hair: THREE.Vector3; skin: THREE.Vector3 }
+const PLAIN: Tinge = { cloth: new THREE.Vector3(1, 1, 1), hair: new THREE.Vector3(1, 1, 1), skin: new THREE.Vector3(1, 1, 1) };
+const tinged = (k: keyof Tinge): N => (uniform(new THREE.Vector3(1, 1, 1)) as N).onObjectUpdate(({ object }: { object: THREE.Object3D }) => ((object.userData.tinge as Tinge | undefined) ?? PLAIN)[k]);
+/** `spare` : ce que la teinte doit épargner, de 0 à 1. */
+function tinge(m: THREE.MeshStandardNodeMaterial, k: keyof Tinge, spare: N | null = null): THREE.MeshStandardNodeMaterial {
+  const by = tinged(k);
+  m.colorNode = (m.colorNode as N).mul(spare ? mix(by, vec3(1), spare) : by);
+  return m;
+}
+/** Les cils restent noirs, quel que soit l'âge. */
+const lashes = (): N => smoothstep(0.6, 0.7, mask().y);
 
 /** Place d'un point dans les masques du fichier : voir `pack()` dans l'outil. */
 const mask = (): N => attribute('_mask', 'vec4');
@@ -186,6 +203,9 @@ const FEWER: Record<string, readonly [number, number]> = { peau: [0.25, 0.01], t
 /** Ligne qui pend du bout d'une canne jusque dans l'eau. */
 const LINE = new THREE.CylinderGeometry(0.004, 0.004, 3.2, 4).translate(0, -1.6, 0);
 
+/** De quoi habiller un corps qui sort de son fichier. */
+interface Wardrobe { tex: Textures; pics: Flesh; tool: Simplifier }
+
 export class Person<S extends Soul = Soul> {
   /** Où se posent les pieds : le sol, ou un ponton. */
   static floor: (x: number, z: number) => number = heightAt;
@@ -209,12 +229,49 @@ export class Person<S extends Soul = Soul> {
   squat = 0;
   private readonly stride: Stride;
 
-  constructor(readonly who: S, scene: THREE.Object3D, tex: Textures, pics: Flesh, private readonly seed: number, private readonly range: number, tool: Simplifier) {
-    const look = LOOKS[who], mats: Record<string, () => THREE.Material> = { peau: () => skinOf(tex, look, pics), cheveux: () => hairOf(tex, look, pics), oeil: () => eyeOf(tex, look), tissu: () => clothOf(tex, look) };
+  /** Le corps au repos, déjà habillé : ses proches en sont tirés. */
+  private readonly mould: THREE.Object3D;
+  /** Taille, rapportée à celle du fichier. */
+  private readonly tall: number;
+
+  /** Quelqu'un de la même famille : le même corps, d'autres teintes, une autre taille. Rien n'est chargé ni compilé de plus. */
+  twin(r: Relative): Person<KinId> {
+    return new Person<KinId>(r.id, clone(this.mould), this, this.seed + r.n * 1.37, this.range, r);
+  }
+
+  constructor(readonly who: S, scene: THREE.Object3D, dress: Wardrobe | Person, private readonly seed: number, private readonly range: number, kin?: Relative) {
     this.time = seed * 7;
+    this.tall = kin?.tall ?? 1;
+    if (dress instanceof Person) {
+      const { cloth, hair, skin } = kin!, own: Tinge = { cloth: new THREE.Vector3(...cloth), hair: new THREE.Vector3(...hair), skin: new THREE.Vector3(skin, skin, skin) };
+      scene.scale.multiplyScalar(this.tall);
+      scene.updateMatrixWorld(true);
+      scene.traverse((o) => {
+        if ((o as THREE.Bone).isBone) this.bones[o.name] = o as THREE.Bone;
+        const mesh = o as THREE.SkinnedMesh, like = mesh.isSkinnedMesh && dress.levels.find((l) => l.mesh.name === mesh.name);
+        if (mesh.isSkinnedMesh) mesh.userData.tinge = own;
+        if (like) this.levels.push({ mesh, fine: like.fine, low: like.low });
+      });
+      this.mould = dress.mould;
+    } else {
+      this.clothe(scene, dress);
+      this.mould = clone(scene);
+    }
+    this.group.add(scene);
+    this.group.updateMatrixWorld(true);
+    this.hang();
+    this.fingers = { L: this.hand('L'), R: this.hand('R') };
+    const spot = (name: string) => this.bones[name].getWorldPosition(new THREE.Vector3()), flat = (p: THREE.Vector3): [number, number] => [p.y, p.z];
+    const hip = spot('upperleg01L'), foot = spot('footL');
+    this.stride = new Stride({ hip: flat(hip), knee: flat(spot('lowerleg01L')), ankle: flat(foot), ball: flat(spot('toesL')), width: foot.x }, (hip.y - foot.y) * 1.32);
+  }
+
+  /** Ses matières, et la version lointaine de ses maillages. */
+  private clothe(scene: THREE.Object3D, { tex, pics, tool }: Wardrobe): void {
+    const who = this.who as Body, look = LOOKS[who], mats: Record<string, () => THREE.Material> = { peau: () => tinge(skinOf(tex, look, pics), 'skin'), cheveux: () => tinge(hairOf(tex, look, pics), 'hair', lashes()), oeil: () => eyeOf(tex, look), tissu: () => tinge(clothOf(tex, look), 'cloth') };
     if (tex.paint) {
       const p = PAINTS[who];
-      Object.assign(mats, { cheveux: () => paintedHair(p, pics.strands), oeil: () => paintedEye(p), tissu: () => paintedCloth(tex, p) });
+      Object.assign(mats, { cheveux: () => tinge(paintedHair(p, pics.strands), 'hair', lashes()), oeil: () => paintedEye(p), tissu: () => tinge(paintedCloth(tex, p), 'cloth') });
     }
     scene.updateMatrixWorld(true);
     scene.traverse((o) => {
@@ -225,7 +282,7 @@ export class Person<S extends Soul = Soul> {
       else {
         const { bones, boneInverses } = mesh.skeleton, spot = (name: string) => new THREE.Vector3().setFromMatrixPosition(bones.find((b) => b.name === name)!.matrixWorld);
         const marks = redraw(mesh, bones[0].matrixWorld.clone().multiply(boneInverses[0]), { left: spot('eyeL'), right: spot('eyeR'), neck: spot('head'), woman: !!look.woman, age: look.age });
-        mesh.material = mesh.name === 'peau' ? paintedSkin(tex, PAINTS[who], marks, !!look.woman, look.age) : mats[mesh.name]();
+        mesh.material = mesh.name === 'peau' ? tinge(paintedSkin(tex, PAINTS[who], marks, !!look.woman, look.age), 'skin') : mats[mesh.name]();
       }
       mesh.receiveShadow = true;
       if (FEWER[mesh.name]) this.levels.push({ mesh, fine: mesh.geometry, low: coarse(mesh.geometry, tool, FEWER[mesh.name]) });
@@ -233,13 +290,6 @@ export class Person<S extends Soul = Soul> {
       // L'occlusion ne sait pas percer les mèches : elle les verrait comme des planches.
       if (mesh.name === 'cheveux' || mesh.name === 'oeil') mesh.layers.set(DETAIL);
     });
-    this.group.add(scene);
-    this.group.updateMatrixWorld(true);
-    this.hang();
-    this.fingers = { L: this.hand('L'), R: this.hand('R') };
-    const spot = (name: string) => this.bones[name].getWorldPosition(new THREE.Vector3()), flat = (p: THREE.Vector3): [number, number] => [p.y, p.z];
-    const hip = spot('upperleg01L'), foot = spot('footL');
-    this.stride = new Stride({ hip: flat(hip), knee: flat(spot('lowerleg01L')), ankle: flat(foot), ball: flat(spot('toesL')), width: foot.x }, (hip.y - foot.y) * 1.32);
   }
 
   stand(x: number, z: number, yaw: number): this {
@@ -260,8 +310,8 @@ export class Person<S extends Soul = Soul> {
     group.position.set(at.x, y, at.z);
     group.rotation.y = at.yaw;
     const pose = (this.gait = stride.pose(dt, (x, z) => Person.floor(x, z) - y, crouch, crouch * 0.42));
-    b.root.position.y = this.rest('root').y - pose.sink;
-    b.root.position.z = this.rest('root').z - crouch * 0.42;
+    b.root.position.y = this.rest('root').y - pose.sink / this.tall;
+    b.root.position.z = this.rest('root').z - (crouch * 0.42) / this.tall;
     for (const [k, leg] of [['L', pose.left], ['R', pose.right]] as const) {
       // Le genou prend la moitié du virage, la cheville le reste ; elle garde aussi le pied à plat quand la jambe s'écarte.
       b[`upperleg01${k}`].rotation.set(leg.thigh, leg.turn * 0.5, leg.spread);
@@ -333,6 +383,10 @@ export class Person<S extends Soul = Soul> {
     this.carried = holder;
   }
 
+  /** Sous un châle ou une vareuse, les bras bougent moins. */
+  private get stiff(): boolean {
+    return ['ancienne', 'charpentier'].includes(rootOf(this.who));
+  }
   private pole: THREE.Group | null = null;
   /** Tient une canne à sa vraie taille, le bout levé devant soi, la ligne à l'eau ; `null` pour la ranger. */
   hold(object: THREE.Object3D | null): void {
@@ -392,7 +446,7 @@ export class Person<S extends Soul = Soul> {
     const breath = Math.sin(t * 1.45 + this.seed), sway = Math.sin(t * 0.31 + this.seed * 2), lean = Math.sin(t * 0.19 + this.seed);
     // En marche, le bassin passe d'une jambe à l'autre et tourne avec elle ; le buste compense.
     const { shift } = this.gait!, tip = shift * 1.5 * step, veer = clamp(this.at.speed * (this.at.spin ?? 0) * 0.035, -0.06, 0.06);
-    b.root.position.x = this.rest('root').x + sway * 0.012 * still + shift;
+    b.root.position.x = this.rest('root').x + sway * 0.012 * still + shift / this.tall;
     // La hanche de la jambe en l'air tombe un peu ; le buste se penche au départ, se retient à l'arrivée, et rentre dans le virage.
     turn('root', 0, lean * 0.03 * still - swing * 0.09, sway * 0.012 * still + tip);
     for (const s of ['L', 'R']) {
@@ -410,7 +464,7 @@ export class Person<S extends Soul = Soul> {
     for (const [s, k] of [['L', 1], ['R', -1]] as const) {
       turn(`clavicle${s}`, 0, 0, k * breath * 0.012);
       // Le bras part avec la jambe opposée ; sous un châle, il bouge à peine.
-      const wide = this.who === 'ancienne' || this.who === 'charpentier' ? 0.12 : 0.36, arm = k * this.arms * wide, late = k * this.forearms * wide;
+      const wide = this.stiff ? 0.12 : 0.36, arm = k * this.arms * wide, late = k * this.forearms * wide;
       const idle = [Math.sin(t * 0.43 + k) * 0.018 + arm + 0.05 * step, arm * -0.12, k * (breath * 0.01 + 0.01), -0.05 + Math.sin(t * 0.37 + k * 2) * 0.03 - step * 0.13 + late * 0.75, 0, 0, 0];
       const a = this.limbs[s], load = s === 'L' && !!(this.carried || this.pole), mine = !!act && (s === 'R' || !!act.left), want = pose && mine ? pose[s === 'L' ? 'left' : 'right'] : load ? CARRY : null;
       a.on = ease(a.on, want ? 1 : 0, 6, dt);
@@ -451,7 +505,7 @@ export class Person<S extends Soul = Soul> {
       const hair = tag.startsWith('meche'), sum = new THREE.Vector3(), at = bones.map((o) => sum.add(o.position).clone());
       const body: [string, string][] = hair ? [['spine04', 'neck01'], ['neck01', 'head'], ['clavicleL', 'upperarm01L'], ['clavicleR', 'upperarm01R'], ['spine01', 'clavicleL'], ['spine01', 'clavicleR']] : [['upperleg01L', 'lowerleg01L'], ['upperleg01R', 'lowerleg01R'], ['lowerleg01L', 'footL'], ['lowerleg01R', 'footR']];
       const leg = this.bones[at[0].x > 0 ? 'upperleg01L' : 'upperleg01R'], hip = new THREE.Vector3(...this.spotOf(leg.name)), spots = bones.map((o) => new THREE.Vector3(...this.spotOf(o.name)));
-      const thigh = hair ? undefined : { bone: leg, at: spots.map((p) => p.clone().sub(hip)), out: new THREE.Vector3(spots[0].x, 0, spots[0].z - hip.z).normalize() };
+      const thigh = hair ? undefined : { bone: leg, at: spots.map((p) => p.clone().sub(hip).divideScalar(this.tall)), out: new THREE.Vector3(spots[0].x, 0, spots[0].z - hip.z).normalize() };
       this.hung.push({ bones, up: bones[0].parent!, at, body, thigh, strand: new Strand(bones.map((o) => this.spotOf(o.name)), this.limbsOf(body), hair ? 0.05 : 0.06) });
     }
   }
@@ -494,14 +548,14 @@ const LID = 0.5;
 
 
 /** Charge les personnes demandées ; celle dont le fichier manque reste absente. */
-export async function loadPeople<S extends Soul>(who: readonly S[], tex: Textures, range: number): Promise<Person<S>[]> {
+export async function loadPeople<S extends Body>(who: readonly S[], tex: Textures, range: number): Promise<Person<S>[]> {
   const [{ GLTFLoader }, { MeshoptDecoder }, { MeshoptSimplifier: tool }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js'), import('meshoptimizer/simplifier')]);
   await tool.ready;
   const pics = await loadFlesh(tex.rich && !tex.paint ? 1024 : 512, !!tex.paint);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const got = await Promise.all(who.map(async (name, i) => {
     try {
-      return new Person(name, (await loader.loadAsync(await FILES[`../assets/gens/${name}.glb`]())).scene, tex, pics, i + 1, range, tool);
+      return new Person(name, (await loader.loadAsync(await FILES[`../assets/gens/${name}.glb`]())).scene, { tex, pics, tool }, i + 1, range);
     } catch (e) {
       console.warn('Personne absente', name, e);
       return null;

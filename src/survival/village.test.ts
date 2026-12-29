@@ -200,3 +200,90 @@ it('sans place où bâtir, ou sous les yeux, il fait autre chose en attendant', 
   expect(s.bench!.list().reduce((n, x) => n + x.count, 0)).toBeGreaterThan(6);
   expect(h.mime('charpentier', s, 24).text).toContain('établi');
 });
+
+const COMFY = () => ({ kiln: true, smoke: true, pen: true, fire: true, lamp: true, piped: true, beds: 60 });
+it('une fois les six là, leurs proches arrivent, sans fin, tant qu’il y a où dormir et de quoi manger', () => {
+  const h = full(10, GUESTS), s = site({ store: bag([poisson, 20], [igname, 20], [baies, 20]), ...COMFY() });
+  h.seed = 7;
+  expect(h.caller(s, 10.2)).toBeNull();
+  let days = 10;
+  for (let i = 0; i < 400; i++) {
+    h.advance(s, (days += 0.125), true);
+    const who = h.caller(s, days);
+    if (who) h.settle(who, days);
+  }
+  // On ne compte plus en métiers, mais en bouches : le grenier suit.
+  expect(h.kin.length).toBeGreaterThan(8);
+  expect(h.people).toBe(6 + h.kin.length);
+  expect(h.hungry).toBe(false);
+  expect(food(s.store!)).toBeGreaterThan(h.people);
+  expect(new Set(h.kin.map((k) => k.id)).size).toBe(h.kin.length);
+  expect(h.want({ ...s, beds: h.people })).toBe('toit');
+  // Un lieu où l'on vit mal n'attire pas les familles.
+  expect(h.caller({ ...s, fire: false, lamp: false, piped: false, well: false }, days + 20)).toBeNull();
+  for (const k of h.kin) expect(h.mime(k.id, { ...s, beds: 60 }).text.length).toBeGreaterThan(10);
+  const again = new Hamlet(readVillage(JSON.parse(JSON.stringify(h))), days);
+  expect(again.toJSON()).toEqual(JSON.parse(JSON.stringify(h)));
+});
+
+it('le village plante des piquets quand il va bien, et ses ouvrages le changent', () => {
+  const h = full(10, GUESTS), s = site({ store: bag([poisson, 30], [igname, 20], [baies, 20]), ...COMFY() }), said: string[] = [];
+  h.seed = 7;
+  h.onWork = (t, n) => said.push(`${t} ${n}`);
+  h.advance(s, 11, true);
+  // Sans sol où bâtir, rien ne commence et rien ne casse.
+  expect(h.yard).toBeNull();
+  s.ground = (kind) => (kind === 'moulin' ? null : { x: 3, z: 4, yaw: 0 });
+  h.advance(s, 11.25, true);
+  expect(said).toHaveLength(1);
+  expect(h.yard).toMatchObject({ stage: 0, x: 3 });
+  // On peut refuser l'endroit tant que rien n'est posé.
+  expect(h.uproot(11.25)).toBe(true);
+  h.advance(s, 11.5, true);
+  expect(h.yard).toBeNull();
+  h.advance(s, 12, true);
+  expect(h.yard).not.toBeNull();
+  h.advance(s, 13, true);
+  expect(h.uproot(13)).toBe(false);
+  h.advance(s, 60, true);
+  expect(h.works.length).toBeGreaterThan(3);
+  expect([h.stands('halle'), h.stands('vigie'), h.stands('moulin'), h.stands('mat')]).toEqual([true, true, false, true]);
+  expect(said.filter((t) => t.startsWith('fini')).length).toBe(h.works.length);
+  expect(new Set(h.works.map((w) => w.n)).size).toBe(h.works.length);
+  // La halle loge du monde.
+  expect([h.want({ ...s, beds: h.people }), full(10, GUESTS).want({ ...s, beds: h.people })]).toEqual([null, 'toit']);
+});
+
+it('un coup de main avance le chantier, et chacun montre ce qui y manque', () => {
+  const h = full(10, GUESTS), s = site({ store: bag([poisson, 30], [igname, 20], [baies, 20]), ...COMFY(), ground: () => ({ x: 0, z: 0, yaw: 0 }) });
+  h.seed = 7;
+  h.advance(s, 10.25, true);
+  expect(h.yard).not.toBeNull();
+  expect(h.mime('passeur', s).text).toContain('chantier');
+  let n = 0;
+  while (Object.values(BASES).some((m) => h.offer(m))) n++;
+  expect(n).toBeGreaterThan(5);
+  expect(h.mime('passeur', s).text).toContain('hisser');
+  const was = h.yard!.stage;
+  for (let i = 0; i < 40 && h.yard?.stage === was; i++) h.pull(11);
+  expect(h.yard!.stage).toBe(was + 1);
+});
+
+it('un feu au large, un ponton, une île trouvée : le passeur s’en va et revient', () => {
+  const s = site({ store: bag([poisson, 30], [igname, 20], [baies, 20]), ...COMFY() }), tales: string[] = [];
+  const h = new Hamlet({ folk: GUESTS.map((who) => ({ who, since: 5 })), seen: 10, done: {}, owed: 0, turn: 0, works: [0, 1, 2].map((n) => ({ n, x: n * 9, z: 0, yaw: 0 })) }, 10);
+  h.seed = 7;
+  h.onTale = (_, t) => tales.push(t);
+  h.advance(s, 16, true);
+  expect(tales.some((t) => t.includes('avant l’aube'))).toBe(false);
+  h.known = [3];
+  let away = 0;
+  for (let d = 16; d < 26; d += 0.125) {
+    h.advance(s, d, true);
+    away += +h.abroad('passeur');
+  }
+  expect(away).toBeGreaterThan(20);
+  expect(tales.filter((t) => t.includes('avant l’aube')).length).toBeGreaterThan(1);
+  expect(tales.some((t) => t.includes('Au fond de sa coque'))).toBe(true);
+  expect(s.bench!.list().concat(s.store!.list()).some((x) => x.matter.key.includes('~'))).toBe(true);
+});

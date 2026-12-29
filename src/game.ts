@@ -50,7 +50,8 @@ import { PEN, lampAt } from './world/homestead';
 import { EBB, cleanAt, ebb, mangroveAt, seaAt } from './world/tide';
 import type { Settlers } from './world/hamlet';
 import { JETTY } from './world/steading';
-import { isGuest, stores } from './survival/village';
+import { isVillager, stores } from './survival/village';
+import { gathered, tally, untouched } from './survival/works';
 import type { Effects } from './world/effects';
 import type { Items, Pickup } from './world/items';
 import type { Folk } from './world/folk';
@@ -444,6 +445,11 @@ export class Game {
     };
     if (world.settlers) {
       world.settlers.friends = world.folk;
+      world.settlers.marks.flame = (size) => this.effects.flame(size, 0);
+      world.settlers.onSee = (text, tale) => {
+        if (this.started) this.toast(text);
+        if (tale) this.diary.note(this.climate.days, 'gens', tale);
+      };
       world.settlers.mat = () => (world.arrivals.stall.goods.some(Boolean) ? world.arrivals.stall.at : null);
       world.settlers.rules.onTale = (days, what) => this.diary.note(days, 'gens', what);
     }
@@ -1383,7 +1389,7 @@ export class Game {
 
   /** Lampes de chemin : elles s'allument à la brune ; seule la plus proche éclaire vraiment. */
   private readonly lantern = new THREE.Object3D();
-  private near: Structure | null = null;
+  private near: Structure | THREE.Vector3 | null = null;
   private lampsOn(sun: number): void {
     nightLit.value = Math.max(0, Math.min(1, (0.14 - sun) / 0.12));
     let best: Structure | null = null, least = 22;
@@ -1391,11 +1397,14 @@ export class Game {
       const d = Math.hypot(s.x - this.eye.x, s.z - this.eye.z);
       if (s.matter.plan === 'reverbere' && d < least) [best, least] = [s, d];
     }
-    if (best === this.near) return;
-    this.near = best;
-    if (!best) return this.effects.unglow(this.lantern);
-    this.lantern.position.copy(lampAt(best)).y -= 0.6;
-    this.effects.glow(this.lantern, 0xffa24e, 9, Infinity, 0.05);
+    // Le feu d'une tour porte plus loin qu'une lampe de chemin.
+    const blaze = nightLit.value > 0.2 ? this.world.settlers?.marks.fires.find((f) => Math.hypot(f.x - this.eye.x, f.z - this.eye.z) < Math.min(least, 18)) ?? null : null, now = blaze ?? best;
+    if (now === this.near) return;
+    this.near = now;
+    if (!now) return this.effects.unglow(this.lantern);
+    if (blaze) this.lantern.position.copy(blaze);
+    else this.lantern.position.copy(lampAt(best!)).y -= 0.6;
+    this.effects.glow(this.lantern, 0xffa24e, blaze ? 26 : 9, Infinity, blaze ? 0.12 : 0.05);
   }
 
   /** Sort la fournée, et ce que le feu a rendu avec elle. */
@@ -1650,7 +1659,7 @@ export class Game {
   private attune(): void {
     const { folk, arrivals } = this.world, charm = 1 + 0.25 * this.skill('troc');
     if (folk) Object.assign(folk.meeting, { era: this.era, charm });
-    if (this.world.settlers) Object.assign(this.world.settlers.rules, { seed: this.seed, era: this.era });
+    if (this.world.settlers) Object.assign(this.world.settlers.rules, { seed: this.seed, era: this.era, known: this.seen.flatMap((id) => farNumber(id) || []) });
     arrivals.trade = this.known.has('terre') ? { seed: this.seed, era: this.era } : null;
     this.camp.haste = 1 / (1 + 0.6 * this.skill('four'));
     this.vitals.hunger = 1 / (1 + 0.3 * this.skill('faim'));
@@ -1917,7 +1926,42 @@ export class Game {
 
   /** Le geste découle des aptitudes de l'objet et de ce qui est devant le joueur. */
   private findGesture(): Gesture | null {
-    return this.folkGesture() ?? this.matGesture() ?? this.stoneGesture() ?? this.veinGesture() ?? this.ownGesture() ?? (this.held ? null : this.undoGesture(false)) ?? this.suggest() ?? this.undoGesture();
+    return this.folkGesture() ?? this.yardGesture() ?? this.matGesture() ?? this.stoneGesture() ?? this.veinGesture() ?? this.ownGesture() ?? (this.held ? null : this.undoGesture(false)) ?? this.suggest() ?? this.undoGesture();
+  }
+
+  /** Un grand ouvrage en chantier : y porter ce qui convient, hisser avec les autres, ou refuser l'endroit tant que rien n'est posé. */
+  private yardGesture(): Gesture | null {
+    const { settlers } = this.world, m = this.held, days = this.climate.days;
+    if (!settlers || this.player.aboard || !settlers.yardAhead(this.eye, this.forward)) return null;
+    const { rules } = settlers, yard = rules.yard!, at = new THREE.Vector3(yard.x, heightAt(yard.x, yard.z) + 0.4, yard.z);
+    if (gathered(rules.seed, yard)) return { label: 'Hisser avec eux', motion: 'prendre', again: true, run: () => {
+      if (!rules.yard) return;
+      this.sound.play('batir');
+      this.effects.particles.burst('poussiere', at, 5);
+      rules.pull(days);
+      settlers.refresh();
+      this.saveState();
+    } };
+    if (m && rules.suits(m)) return { label: `Apporter : ${m.name}`, motion: 'poser', again: this.bag.count(m.key), run: () => {
+      if (!rules.suits(m) || !this.spend(m)) return;
+      rules.offer(m);
+      this.sound.play('assembler');
+      settlers.refresh();
+      const left = rules.yard ? tally(rules.seed, rules.yard) : '';
+      this.toast(left ? `Au chantier, il manque encore : ${left}.` : 'Tout est là. Il ne reste qu’à hisser.');
+      this.saveState();
+    } };
+    if (m) return null;
+    // Mains vidées exprès, sur un tracé encore intact : on n'est pas venu pour porter.
+    const fit = this.free && untouched(yard) ? null : this.bag.list().map((s) => s.matter).find((x) => !x.plan && rules.suits(x));
+    if (fit) return { label: `Prendre : ${fit.name}`, run: () => this.hold(fit) };
+    return !untouched(yard) ? null : { label: 'Arracher les piquets', motion: 'prendre', run: () => {
+      if (!rules.uproot(days)) return;
+      this.sound.play('creuser');
+      settlers.refresh();
+      this.toast('Tu roules la corde. Ils haussent les épaules, sans fâcherie : ce sera ailleurs.');
+      this.saveState();
+    } };
   }
 
   /** La natte de passage : regarder ce qui y est posé, ou proposer en échange ce qu'on tient. */
@@ -2000,7 +2044,7 @@ export class Game {
     const { folk, settlers } = this.world, m = this.held;
     if (this.player.aboard) return null;
     // Chacun peut être chez l'autre : on répond selon qui il est, pas selon l'endroit.
-    const met = settlers?.facing(this.eye, this.forward) ?? folk?.facing(this.eye, this.forward) ?? null, mate = met && isGuest(met) ? met : null;
+    const met = settlers?.facing(this.eye, this.forward) ?? folk?.facing(this.eye, this.forward) ?? null, mate = met && isVillager(met) ? met : null;
     if (settlers && mate) return m
       ? { label: `Tendre : ${m.name}`, motion: 'poser', run: () => {
         const r = settlers.give(mate, m);
@@ -2016,7 +2060,7 @@ export class Game {
       this.toast('Le vent tombe. Quelqu’un, là-bas, n’a pas bougé.');
       this.saveState();
     } };
-    const who = met && !isGuest(met) ? met : null;
+    const who = met && !isVillager(met) ? met : null;
     if (!who) return null;
     if (!m) return { label: 'Saluer', motion: 'saluer', run: () => this.toast(folk.greet(who, this.climate.days).text) };
     return { label: `Tendre : ${m.name}`, motion: 'poser', run: () => {
