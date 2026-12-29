@@ -2,7 +2,7 @@ import { edgeState, wearOf } from '../craft/wear';
 import { MAX_PARTS, canAssemble, omen, usesOf, type Assembly, type EffectKind } from '../craft/assemble';
 import { Bag, type Stack } from '../craft/bag';
 import type { Belt } from '../craft/belt';
-import { BRANCHES, PLANS, ROLE_INFO, begins, discovery, fits, formula, gather, insight, planOf, ponder, rolesOf, type Discovery, type DiscoveryId, type PlanId, type Role } from '../craft/plans';
+import { BRANCHES, PLANS, ROLE_INFO, begins, discovery, fits, formula, gather, handy, insight, planOf, ponder, rolesOf, type Discovery, type DiscoveryId, type PlanId, type Role } from '../craft/plans';
 import { PROPERTIES, USES, type Matter, type Property, type Use } from '../craft/matter';
 import { FAMILIES, FAMILY_LABELS, byProperty, familyOf, sorted } from '../craft/sort';
 import { REALMS, isFish, weight, type BeastId, type Page as Page_ } from '../survival/bestiary';
@@ -43,8 +43,8 @@ const ICONS: Record<Page | 'fermer', string> = {
   carnet: 'M12 6c-2-1.6-5-2-9-2v14c4 0 7 .4 9 2 2-1.6 5-2 9-2V4c-4 0-7 .4-9 2zM12 6v14',
   fermer: 'M6 6l12 12M18 6L6 18',
 };
-/** Les trois parts du carnet : ce qui reste à trouver, ce qui l'est, ce qui vit ici. */
-type Part = 'idees' | 'trouve' | 'vivant';
+/** Les quatre parts du carnet : ce qui reste à trouver, ce qui l'est, ce qui vit ici, et les jours passés. */
+type Part = 'idees' | 'trouve' | 'vivant' | 'jours';
 /** Combien d'indices au plus par création, au choix du joueur ; `Infinity` les donne tous. */
 export const AIDS = [0, 1, 2, 3, Infinity];
 const AID_KEY = 'funn.aide';
@@ -75,6 +75,8 @@ export interface BenchActions {
   almanac(): string;
   /** Ce qu'on a vu et pris de vivant, et de quoi en montrer le portrait. */
   beasts: ReadonlyMap<BeastId, Page_>;
+  /** Le journal, du plus récent au plus ancien. */
+  diary(): { title: string; lines: string[] }[];
   /** Combien de fois on a réfléchi à chaque pressentiment ; gardé avec la partie. */
   pondered: Map<DiscoveryId, number>;
   portray(el: HTMLElement, id: BeastId): void;
@@ -173,6 +175,17 @@ export class Bench {
   /** Nombre d'idées que le carnet n'a pas encore montrées. */
   get news(): number {
     return this.ideas().filter((d) => !this.told.has(d.id)).length;
+  }
+
+  /** Les idées que le sac permet déjà ; rien si l'on ne veut pas d'aide. */
+  get ready(): number {
+    return this.aid ? this.ideas().filter((d) => handy(d.id, this.bag.list(), usesOf)).length : 0;
+  }
+
+  /** Une idée qui revient au réveil, de préférence faisable. */
+  thought(): string | null {
+    const all = this.ideas(), close = this.aid ? all.filter((d) => handy(d.id, this.bag.list(), usesOf)) : [], from = close.length ? close : all;
+    return from.length ? from[Math.floor(Math.random() * from.length)].hint : null;
   }
 
   private get pages(): Page[] {
@@ -370,12 +383,10 @@ export class Bench {
 
   /** Les créations connues dont on a toutes les pièces : un toucher les réunit. */
   private again(): HTMLElement {
-    const list = el('div', '', 'redo'), stacks = this.bag.list(), owned = stacks.map((s) => ({ m: s.matter, u: usesOf(s.matter) }));
+    const list = el('div', '', 'redo'), stacks = this.bag.list();
     for (const plan of PLANS) {
       if (!this.known.has(plan.id)) continue;
-      // Un rôle que rien ne tient : inutile de chercher plus loin.
-      if (![plan.roles, plan.or].some((roles) => roles?.every((r) => owned.some(({ m, u }) => fits(r, m, u))))) continue;
-      const parts = gather(plan.id, stacks, usesOf);
+      const parts = handy(plan.id, stacks, usesOf);
       if (!parts) continue;
       const b = button('', () => this.after(() => (this.parts = [...parts]))), pics = el('div');
       pics.append(...parts.map((m) => this.picture(m)));
@@ -469,7 +480,7 @@ export class Bench {
     const tabs = el('div', '', 'chips halves'), ideas = this.ideas(), total = REALMS.reduce((n, r) => n + r.beasts.length, 0);
     const all = BRANCHES.reduce((n, b) => n + b.items.length, 0), part = (this.part ??= ideas.length ? 'idees' : 'trouve');
     const names: Record<Part, [string, string]> = {
-      idees: ['Idées', String(ideas.length)], trouve: ['Trouvailles', `${this.known.size}/${all}`], vivant: ['Bestiaire', `${this.actions.beasts.size}/${total}`],
+      idees: ['Idées', String(ideas.length)], trouve: ['Trouvailles', `${this.known.size}/${all}`], vivant: ['Bestiaire', `${this.actions.beasts.size}/${total}`], jours: ['Journal', String(this.actions.diary().length)],
     };
     for (const p of Object.keys(names) as Part[]) {
       const b = button(names[p][0], () => {
@@ -480,8 +491,19 @@ export class Bench {
       b.setAttribute('aria-pressed', String(part === p));
       tabs.append(b);
     }
-    const body = part === 'vivant' ? this.bestiary() : part === 'trouve' ? this.finds() : this.musings(ideas);
+    const body = part === 'jours' ? this.days() : part === 'vivant' ? this.bestiary() : part === 'trouve' ? this.finds() : this.musings(ideas);
     return [tabs, ...body];
+  }
+
+  /** Le journal : un feuillet par jour où il s'est passé quelque chose. */
+  private days(): HTMLElement[] {
+    const pages = this.actions.diary();
+    if (!pages.length) return [el('p', 'Rien encore. Il s’écrira tout seul, jour après jour.', 'none')];
+    return pages.map(({ title, lines }) => {
+      const box = el('section', '', 'day');
+      box.append(el('h3', title), ...lines.map((l) => el('p', l)));
+      return box;
+    });
   }
 
   /** Coffre ouvert : ce qu'il contient compte aussi. */
@@ -497,9 +519,11 @@ export class Bench {
     if (news) out.push(el('p', news, 'almanac'));
     out.push(this.helper());
     if (!ideas.length) out.push(el('p', 'Aucune idée pour l’instant. Ramasse, assemble, observe : il en viendra.', 'none'));
-    for (const d of ideas) {
+    // Ce qui est faisable tout de suite passe devant ; sans aide, on ne le dit pas.
+    const ripe = new Set(this.aid ? ideas.filter((d) => handy(d.id, stacks, usesOf)) : []);
+    for (const d of [...ideas.filter((x) => ripe.has(x)), ...ideas.filter((x) => !ripe.has(x))]) {
       const box = el('section', '', this.told.has(d.id) ? 'idea' : 'idea fresh'), title = el('strong', '?');
-      box.append(el('small', BRANCHES.find((b) => b.items.includes(d))!.name), title, el('p', d.hint, 'hint'), ...this.musing(d.id, title, stacks));
+      box.append(el('small', BRANCHES.find((b) => b.items.includes(d))!.name), title, el('p', d.hint, 'hint'), ...(ripe.has(d) ? [el('p', 'Tu as de quoi essayer.', 'ripe')] : []), ...this.musing(d.id, title, stacks));
       out.push(box);
     }
     // Lues : elles ne seront plus signalées la prochaine fois.

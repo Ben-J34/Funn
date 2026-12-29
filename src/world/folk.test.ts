@@ -167,3 +167,20 @@ it('ne fait jamais deux fois la même journée, et reste chez lui', () => {
   });
   expect(new Set(days).size).toBe(4);
 }, 20000);
+
+it('laisse un présent entre amis, seulement quand on a le dos tourné', () => {
+  const s = scene({ trust: 1, credit: {}, turn: {} });
+  s.stand(SLAB.x, SLAB.z + 8);
+  s.live(1);
+  expect(s.folk.leavePresent()).toBeNull();
+  s.stand(SLAB.x, SLAB.z + 40);
+  s.live(1);
+  const m = s.folk.leavePresent()!;
+  expect(s.pickups.map((p) => p.matter.key)).toEqual([m.key]);
+  // Tant qu'il est là, pas d'autre ; et jamais d'un inconnu.
+  expect(s.folk.leavePresent()).toBeNull();
+  const shy = scene({ trust: 0.4, credit: {}, turn: {} });
+  shy.stand(SLAB.x, SLAB.z + 40);
+  shy.live(1);
+  expect(shy.folk.leavePresent()).toBeNull();
+});

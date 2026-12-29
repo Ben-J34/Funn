@@ -85,3 +85,10 @@ it('garde l’usure en cours ; une partie d’avant elle se relit, outils neufs'
   expect(s.strain).toEqual({ a: 0.4 });
   expect(parse(JSON.stringify(s))).toEqual(s);
 });
+
+it('garde les réflexions et le journal, et s’en passe dans une partie plus ancienne', () => {
+  const old = parse(JSON.stringify({ days: 3, known: ['eclat'] }))!, now = parse(JSON.stringify({ days: 3, known: ['eclat'], thoughts: { torche: 2, faux: 'x', trop: 99 }, diary: [{ day: 2, notes: [['vu', 'Crabe']] }] }))!;
+  expect([old.thoughts, old.diary]).toEqual([undefined, undefined]);
+  expect(now.thoughts).toEqual({ torche: 2 });
+  expect(now.diary).toHaveLength(1);
+});

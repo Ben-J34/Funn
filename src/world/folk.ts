@@ -90,6 +90,14 @@ export class Folk extends Company<Who> {
     return this.present && !this.welcome && d < 2.6 && (x * forward.x + z * forward.z) / (d * (Math.hypot(forward.x, forward.z) || 1)) > 0.6 && !this.gift();
   }
 
+  /** Un présent d'ami, posé sur la pierre quand personne ne regarde. */
+  leavePresent(): Matter | null {
+    if (!this.present || this.gift() || Math.hypot(SLAB.x - this.eye.x, SLAB.z - this.eye.z) < 22) return null;
+    const m = this.meeting.present(dice.roll());
+    if (m) this.lay(m);
+    return m;
+  }
+
   /** L'habitant à qui l'on fait face, à portée de main. */
   facing(eye: THREE.Vector3, forward: THREE.Vector3): Who | null {
     return this.welcome ? super.facing(eye, forward) : null;

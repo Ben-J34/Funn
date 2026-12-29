@@ -201,6 +201,14 @@ export function formula(roles: readonly Role[], owned: readonly Matter[], usesOf
   });
 }
 
+/** De quoi mener une création à bout, si l'on a tout sous la main : les pièces, ou rien. Écarte d'abord les rôles que rien ne tient. */
+export function handy(id: DiscoveryId, stacks: readonly { matter: Matter; count: number }[], usesOf: (m: Matter) => Uses): Matter[] | null {
+  const plan = PLANS.find((p) => p.id === id);
+  if (!plan) return null;
+  const owned = stacks.map((s) => ({ m: s.matter, u: usesOf(s.matter) }));
+  return [plan.roles, plan.or].some((roles) => roles?.every((r) => owned.some(({ m, u }) => fits(r, m, u)))) ? gather(plan.id, stacks, usesOf) : null;
+}
+
 /** Ces pièces sont-elles le début d'un des plans donnés ? Il en manque au moins une. */
 export function begins(parts: readonly Matter[], ids: ReadonlySet<DiscoveryId>, usesOf: (m: Matter) => Uses): boolean {
   const uses = parts.map(usesOf);

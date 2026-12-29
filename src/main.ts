@@ -280,6 +280,8 @@ async function boot(): Promise<void> {
     document.querySelector('#intro h1')!.textContent = landed.title;
     document.getElementById('intro-text')!.textContent = landed.text;
   }
+  const recap = landed || !load() ? '' : game.recap();
+  if (recap) document.getElementById('intro-text')!.textContent = recap;
   offerCopies();
   document.getElementById('keys')!.textContent = isTouch
     ? 'Pouce gauche : marcher (pousser loin pour courir). Pouce droit : regarder.'

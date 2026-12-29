@@ -130,4 +130,11 @@ export const OMENS: Record<EventId, string> = {
   maree: 'Le ressac s’éloigne. La mer se retire, bien plus loin que d’ordinaire.',
   etoiles: 'Une lueur file au-dessus de la mer, sans un bruit. Puis une autre.',
 };
+/** Ce qu'en garde le journal. */
+export const TRACES: Record<EventId, string> = {
+  echouage: 'La mer a rendu des débris.',
+  banc: 'Un banc a tourné tout le jour devant la plage.',
+  maree: 'La mer s’est retirée très loin, puis elle est revenue.',
+  etoiles: 'Il a plu des étoiles, et l’une est tombée ici.',
+};
 export const FLOOD = 'Un grondement, au large. La mer revient.';

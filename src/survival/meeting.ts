@@ -112,6 +112,14 @@ export class Meeting {
     return pick.matter;
   }
 
+  /** Entre amis, on laisse parfois une chose sur la pierre, sans rien attendre : jamais deux fois la même de suite, ni ce qui vient de trop loin. */
+  present(roll: number): Matter | null {
+    const mine = FOLK.flatMap((w) => WARES[w]).filter((g) => g.rare <= 1.5 && g.matter.key !== this.lately);
+    if (this.stage !== 'amitie') return null;
+    this.lately = mine[Math.floor(roll * mine.length) % mine.length].matter.key;
+    return mine.find((g) => g.matter.key === this.lately)!.matter;
+  }
+
   /** Mains vides, paume levée. On répond, puis on mime ce qui manque. */
   greet(who: Who, days: number): Reply {
     const day = Math.floor(days), { sign, text } = this.need(who);

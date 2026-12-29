@@ -3,7 +3,7 @@ import { assemble, canAssemble, cook, portionsOf, usesOf, type Assembly, type Ef
 import { Bag } from './craft/bag';
 import { BELT_SIZE, BELT_WIDE, Belt } from './craft/belt';
 import { BASES, type BaseId, type Matter } from './craft/matter';
-import { BRANCHES, discovery, fits, type DiscoveryId } from './craft/plans';
+import { BRANCHES, ROLE_INFO, discovery, fits, rolesOf, type DiscoveryId } from './craft/plans';
 import { bake, filled, smoke } from './craft/kiln';
 import { FLOATS_NEEDED, fitsRaft, isFloat, isRaftPart, raftSpot } from './craft/raft';
 import { advice, kindOf, placeFor, slotOf, type ShelterState } from './craft/shelter';
@@ -13,13 +13,14 @@ import type { Ground, Sound } from './audio/sound';
 import { REFUSALS, eatenOnTheWay, epilogue, obstacle, passage, rations, tooHeavy, weigh } from './survival/voyage';
 import { SAVE_KEY, STATE_KEY, crossTo, leaveWith, load, read, write, type Save } from './survival/save';
 import type { Climate } from './survival/climate';
-import { FLOOD, OMENS, buried, washedUp, type Haul } from './survival/events';
+import { FLOOD, OMENS, TRACES, buried, washedUp, type Haul } from './survival/events';
 import { DRIFT, PLOT, mingle, reap, sprouts, type Crop } from './survival/garden';
 import { chronicle, murmur, hear } from './survival/stones';
 import { isVariety } from './craft/breed';
 import type { Property } from './craft/matter';
 import type { Awakening } from './world/awakening';
 import { ageHue } from './world/awake';
+import { Diary, wakes } from './survival/diary';
 import { ASTIR, TURNS, almanac, bite as frost, gloom, seasonOf, shoals, vigour, yearAt, type Season } from './survival/seasons';
 import { BEASTS, Bestiary, isFish, weight, type BeastId } from './survival/bestiary';
 import { FISHES, Line, abundance, speciesAt, weigh as weighFish, type Spot } from './survival/fishing';
@@ -277,6 +278,7 @@ export class Game {
       almanac: () => almanac(this.climate.days),
       beasts: this.beasts.pages,
       pondered: this.pondered,
+      diary: () => this.diary.pages(),
       portray: (el, id) => (isFish(id) ? world.thumbs.paint(el, fishOf({ id })) : world.thumbs.portray(el, id, () => this.animals.portrait(id))),
     });
     this.syncBag();
@@ -352,6 +354,7 @@ export class Game {
       if (!this.started) return;
       if (id === 'maree') this.sound.play('reflux');
       this.toast(OMENS[id]);
+      this.diary.note(this.climate.days, 'signe', TRACES[id]);
     };
     arrivals.onFlood = () => {
       this.sound.play('flot');
@@ -586,8 +589,37 @@ export class Game {
     this.sky = { night: dusk, clouds };
     this.items.vigour = vigour(c.days);
     const season = seasonOf(c.days);
-    if (season !== (this.season ??= season)) this.later(6, () => this.toast(TURNS[season]));
+    if (season !== (this.season ??= season)) {
+      this.later(6, () => this.toast(TURNS[season]));
+      this.diary.note(c.days, 'saison', TURNS[season]);
+    }
+    if (wakes(c.days, this.morning)) this.dawn();
     this.season = season;
+  }
+
+  /** Au matin : une idée qui revient, et parfois un présent sur la pierre plate. */
+  private dawn(): void {
+    this.morning = Math.floor(this.climate.days);
+    const gift = Math.random() < 0.6 ? this.world.folk?.leavePresent() : null;
+    if (gift) {
+      this.diary.note(this.climate.days, 'present', gift.name);
+      return this.later(5, () => this.toast('Cette nuit, on a posé quelque chose sur la pierre plate, près de leur feu.'));
+    }
+    const idea = this.bench.thought();
+    if (idea) this.later(5, () => !this.bench.open && this.toast(`Au réveil, une idée te revient. ${idea}`));
+  }
+
+  /** Pour qui revient : où l'on en était, et ce qui attend. Vide pour une partie qui commence. */
+  recap(): string {
+    if (!this.known.size && !this.diary.leaves.length) return '';
+    const { days } = this.climate, { built } = this.camp, waiting: string[] = [], ripe = built.filter((s) => s.crop && this.camp.ripe(s, days) >= 1).length;
+    if (built.some((s) => s.matter.plan === 'four' && this.camp.baked(s, days).length)) waiting.push('Au four, une fournée est faite.');
+    if (built.some((s) => s.matter.plan === 'fumoir' && this.camp.baked(s, days).length)) waiting.push('Au fumoir, c’est prêt.');
+    if (built.some((s) => s.matter.plan === 'nasse' && this.camp.caught(s, days) > 0)) waiting.push('Dans la nasse, quelque chose bouge.');
+    if (ripe) waiting.push(ripe > 1 ? `${ripe} parcelles sont mûres.` : 'Une parcelle est mûre.');
+    const n = this.bench.ready;
+    if (n) waiting.push(n > 1 ? `Pour ${n} idées du carnet, tu as déjà de quoi essayer.` : 'Pour une idée du carnet, tu as déjà de quoi essayer.');
+    return this.diary.recap(days, waiting);
   }
 
   /** Force d'un don de l'île, de 0 à 1 ; nulle là où rien ne s'éveille. */
@@ -641,6 +673,7 @@ export class Game {
     document.getElementById('cold')!.style.opacity = String(Math.max(0, 1 - v.warmth / 0.35).toFixed(2));
     if (fainted) {
       replay('faint');
+      this.diary.note(this.climate.days, 'froid');
       this.climate.rest();
       this.raft.goHome();
       this.player.land(this.wake.x, this.wake.y);
@@ -818,6 +851,7 @@ export class Game {
     this.announce(`+ ${m.name}, ${weight(line.kg)}${best ? '. Ta plus belle prise' : first ? '. Une page de plus au bestiaire' : ''}`);
     this.discover('peche');
     if (banc) this.discover('banc');
+    if (first || best) this.diary.note(this.climate.days, 'prise', `${m.name}, ${weight(line.kg)}`);
     this.saveState();
   }
 
@@ -834,6 +868,7 @@ export class Game {
       this.watched.set(id, n);
       if (n < 5) continue;
       this.beasts.see(id);
+      this.diary.note(this.climate.days, 'vu', BEASTS.get(id)!.name);
       this.announce(`Au bestiaire : ${BEASTS.get(id)!.name}`);
       this.saveState();
       return;
@@ -1110,6 +1145,7 @@ export class Game {
     if (this.known.has(id)) return;
     this.known.add(id);
     const d = discovery(id);
+    this.diary.note(this.climate.days, 'trouve', d.name);
     this.toast(`Découverte : ${d.name}. ${d.note}`);
     this.sound.play('decouverte');
     this.tellNews();
@@ -1127,6 +1163,11 @@ export class Game {
   private strain = new Map<string, number>();
   /** Combien de fois on a réfléchi à chaque idée. */
   private readonly pondered = new Map<DiscoveryId, number>();
+  private readonly diary = new Diary();
+  /** Dernier matin où une pensée est venue. */
+  private morning = 0;
+  /** Matières déjà tenues pendant cette partie : on ne dit leur usage qu'une fois. */
+  private readonly met = new Set<string>();
 
   /** Un outil change d'état sans quitter la main ni sa place à la ceinture. */
   private refit(old: Matter, next: Matter): void {
@@ -1178,7 +1219,10 @@ export class Game {
   private gain(m: Matter): void {
     this.sound.play('prendre');
     this.receive(m);
-    this.announce(`+ ${m.name} (${this.bag.count(m.key)})`);
+    // La première fois, on devine à quoi cela servirait : c'est de là que naissent les idées.
+    const roles = this.met.has(m.key) || m.plan ? [] : rolesOf(m, usesOf(m)).slice(0, 2).map((r) => ROLE_INFO[r].name);
+    this.met.add(m.key);
+    this.announce(`+ ${m.name} (${this.bag.count(m.key)})${roles.length ? `, peut servir de ${roles.join(' ou de ')}` : ''}`);
     if (isVariety(m) && this.known.has('age')) this.discover('sauvage');
   }
 
@@ -1621,6 +1665,7 @@ export class Game {
     const yaw = wall ? Math.atan2(-this.forward.x, -this.forward.z) : Math.atan2(this.eye.x - x, this.eye.z - z);
     const s: Structure = { matter: m, x, z, yaw, ...(wall && { high: wall.high }) };
     this.camp.place(s);
+    this.diary.note(this.climate.days, 'bati', m.name);
     if (wall) this.discover('roche');
     if (kind) this.toast(advice(m, []));
     else if (m.plan === 'four') this.toast('La gueule te regarde. Allume un feu dedans, et la voûte gardera la chaleur.');
@@ -1948,7 +1993,7 @@ export class Game {
     const { warmth, food } = this.vitals, { home, parts } = this.raft;
     return {
       isle: isle.id, ...(!this.started && this.from && { from: this.from }),
-      warmth, food, belt: this.belt.slots, held: this.held?.key ?? null, ...(this.strain.size && { strain: Object.fromEntries([...this.strain].map(([k, n]) => [k, +n.toFixed(3)])) }), oil: Math.round(this.oil), days: this.climate.days, looted: [...this.looted], ...(this.beasts.pages.size && { beasts: this.beasts.toJSON() }), known: [...this.known], ...(this.pondered.size && { thoughts: Object.fromEntries(this.pondered) }),
+      warmth, food, belt: this.belt.slots, held: this.held?.key ?? null, ...(this.strain.size && { strain: Object.fromEntries([...this.strain].map(([k, n]) => [k, +n.toFixed(3)])) }), oil: Math.round(this.oil), days: this.climate.days, looted: [...this.looted], ...(this.beasts.pages.size && { beasts: this.beasts.toJSON() }), known: [...this.known], ...(this.diary.leaves.length && { diary: this.diary.leaves }), ...(this.pondered.size && { thoughts: Object.fromEntries(this.pondered) }),
       raft: { x: home.x, z: home.y, parts },
       lands: {
         ...this.lands,
@@ -1971,6 +2016,9 @@ export class Game {
     this.recall = s.held ?? null;
     this.strain = new Map(Object.entries(s.strain ?? {}));
     this.climate.days = s.days;
+    this.morning = Math.floor(s.days);
+    this.diary.restore(s.diary);
+    if (s.from) this.diary.note(s.days, 'mer', isle.id === 'grande' ? 'Trois jours de mer, puis un lagon.' : 'Trois jours de mer, puis la plage à l’épave.');
     this.from = s.from;
     this.oil = s.oil ?? LAMP_SECONDS;
     this.beasts.restore(s.beasts);

@@ -47,6 +47,8 @@ export interface Save {
   /** Bêtes et poissons vus, pris, et les plus belles prises. */
   beasts?: unknown;
   known: DiscoveryId[];
+  /** Le journal des jours passés. */
+  diary?: unknown;
   /** Combien de fois on a réfléchi à chaque idée. */
   thoughts?: Record<string, number>;
   /** Le radeau suit le joueur ; sans place, il attend sur la plage d'arrivée. */
@@ -99,6 +101,7 @@ export function parse(text: string | null): Save | null {
       days: num(s.days, DAWN, 1e6) ? s.days : DAWN,
       looted: list(s.looted, (id) => typeof id === 'string'),
       known: list(s.known, (id) => typeof id === 'string'),
+      ...(Array.isArray(s.diary) && { diary: s.diary }),
       ...(s.thoughts && typeof s.thoughts === 'object' && { thoughts: Object.fromEntries(Object.entries(s.thoughts).filter(([, n]) => num(n, 1, 20)).slice(0, 200)) }),
       raft: { ...(num(s.raft?.x, -1e3, 1e3) && num(s.raft?.z, -1e3, 1e3) && { x: s.raft!.x, z: s.raft!.z }), parts: list(s.raft?.parts, isMatter) },
       lands: { ...(lands.epave && { epave: ground(lands.epave) }), ...(lands.grande && { grande: ground(lands.grande) }) },
