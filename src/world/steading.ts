@@ -90,7 +90,7 @@ export function steading(kit: Kit, matter: Matter, at: { x: number; z: number; y
     g.add(own(mergeGeometries([...wood, ...panels]), 'bois'), cord(cords));
     // Garni de paille sur trois côtés ; l'avant reste ouvert à hauteur de main.
     const lining = [new THREE.BoxGeometry(w * 1.92, tall, 0.02).translate(0, floor + tall / 2, -d + 0.05), ...[-1, 1].map((x) => new THREE.BoxGeometry(0.02, tall, d * 1.9).translate(x * (w - 0.05), floor + tall / 2, 0)), new THREE.BoxGeometry(w * 1.92, 0.02, d * 1.92).translate(0, floor + 0.03, 0)];
-    g.add(own(mergeGeometries(lining), pick(matter, ['toile', 'peau', 'fougere'])));
+    g.add(own(mergeGeometries(lining), pick(matter, ['toile', 'peau', 'fougere', 'plume'])));
     const thatch = { ...matter, plan: 'toitepais' as PlanId };
     for (const z of [-1, 1]) kit.cover(g, thatch, v(0, ridge + 0.04, 0), v(0, wall - 0.14, z * (d + 0.34)), w * 2 + 0.5);
     display(g, items, goods, [[-0.44, floor + 0.05, 0.12], [0, floor + 0.05, 0.16], [0.44, floor + 0.05, 0.1], [-0.24, floor + 0.05, -0.26], [0.24, floor + 0.05, -0.26], [0.02, floor + 0.16, -0.05]], 0.34);

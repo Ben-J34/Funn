@@ -208,7 +208,7 @@ async function boot(): Promise<void> {
   if (contact) scene.add(contact.mesh);
   const standing = function* (): Generator<Foot> {
     for (const p of [...(people ?? []), ...(settlers?.guests ?? [])]) if (p.group.visible) yield { x: p.group.position.x, z: p.group.position.z, w: 0.44, d: 0.44, yaw: 0, y: p.group.position.y };
-    for (const a of animals.list) if (a.object.visible) yield { x: a.object.position.x, z: a.object.position.z, w: a.kind.radius * 0.75, d: a.kind.radius * 0.95, yaw: a.yaw };
+    for (const a of animals.list) if (a.object.visible && !a.fly && a.species !== 'sarcelle') yield { x: a.object.position.x, z: a.object.position.z, w: a.kind.radius * 0.75, d: a.kind.radius * 0.95, yaw: a.yaw };
     yield* camp.feet();
     yield* items.feet();
     yield* arrivals.feet();
@@ -299,8 +299,8 @@ async function boot(): Promise<void> {
   if (recap) document.getElementById('intro-text')!.textContent = recap;
   offerCopies();
   document.getElementById('keys')!.textContent = isTouch
-    ? 'Pouce gauche : marcher (pousser loin pour courir). Pouce droit : regarder.'
-    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser (tenir pour ramener un poisson) · 1 à 7 ou molette : changer d’objet · X : mains vides · G : poser · Tab : sac · C : carnet · M : son · P : plein écran';
+    ? 'Pouce gauche : marcher (pousser loin pour courir). Pouce droit : regarder. Garder un bouton appuyé recommence le geste.'
+    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser (maintenir pour recommencer) · 1 à 7 ou molette : changer d’objet · X : mains vides · G : poser · Tab : sac · C : carnet · M : son · P : plein écran';
   start.onclick = () => {
     document.getElementById('intro')!.classList.add('gone');
     document.getElementById('game')!.hidden = false;

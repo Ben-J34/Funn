@@ -233,9 +233,13 @@ export class Camp {
     return (s.batch ?? []).filter((b) => days - b.since >= time).map((b) => b.matter);
   }
 
+  /** Places libres dans un four ou un fumoir. */
+  spare(s: Structure): number {
+    return Math.max(0, OVENS[s.matter.plan!]!.room - (s.batch?.length ?? 0));
+  }
   /** Enfourne ou suspend une pièce ; faux s'il n'y a plus de place. */
   load(s: Structure, m: Matter, days: number): boolean {
-    if ((s.batch?.length ?? 0) >= OVENS[s.matter.plan!]!.room) return false;
+    if (!this.spare(s)) return false;
     (s.batch ??= []).push({ matter: m, since: days });
     this.raise(s);
     return true;
@@ -538,7 +542,7 @@ export class Camp {
     const g = new THREE.Group(), [w, d, h] = [0.42, 0.27, 0.42], lid = new THREE.Group();
     const faces = [0, 1, 2, 3].map((i) => lattice(i % 2 ? d * 2 : w * 2, h, i % 2 ? 6 : 8, 9, 0.012).translate(0, 0, i % 2 ? w : d).rotateY((i * Math.PI) / 2));
     g.add(this.own(mergeGeometries(faces), 'bois'));
-    const lining = this.pick(s.matter, ['toile', 'peau', 'fougere']);
+    const lining = this.pick(s.matter, ['toile', 'peau', 'fougere', 'plume']);
     g.add(this.own(new THREE.BoxGeometry(w * 1.92, h * 0.94, d * 1.9).translate(0, h * 0.47, 0), lining));
     lid.position.set(0, h + 0.015, -d);
     lid.add(this.own(lattice(w * 2.06, d * 2.06, 8, 7, 0.012).rotateX(Math.PI / 2), 'bois'));
@@ -556,7 +560,7 @@ export class Camp {
       new THREE.CylinderGeometry(0.036, 0.042, h + FOOT, 7).translate(k * (GAP + 0.03), (h - FOOT) / 2, d),
     ]);
     g.add(this.own(mergeGeometries(fixed), 'bois'));
-    const lining = this.pick(m, ['toile', 'peau', 'fougere']);
+    const lining = this.pick(m, ['toile', 'peau', 'fougere', 'plume']);
     g.add(this.own(mergeGeometries([-1, 1].map((k) => new THREE.BoxGeometry(side, h + FOOT - 0.05, 0.014).translate(k * (GAP + 0.04 + side / 2), (h - FOOT) / 2, d - 0.045))), lining));
     const tall = h - 0.12, wide = GAP * 2 - 0.04;
     const frame = [0.03, wide - 0.03].map((x) => new THREE.CylinderGeometry(0.026, 0.03, tall, 7).translate(x, tall / 2, 0));
@@ -616,7 +620,7 @@ export class Camp {
           p.setXYZ(i, u * 2 * (w + 0.12) * (1 - y), h - 0.04 + y * tall, 0.02 * Math.sin(u * 23 + y * 7));
         }
         gable.computeVertexNormals();
-        g.add(this.own(mergeGeometries([-d - 0.04, d + 0.04].map((z) => gable.clone().translate(0, 0, z))), this.pick(roof, ['toile', 'peau', 'fougere'])));
+        g.add(this.own(mergeGeometries([-d - 0.04, d + 0.04].map((z) => gable.clone().translate(0, 0, z))), this.pick(roof, ['toile', 'peau', 'fougere', 'plume'])));
       }
     }
     g.add(this.own(mergeGeometries(poles), 'bois'));
@@ -635,7 +639,7 @@ export class Camp {
     }
     const bed = parts.find((p) => p.matter.plan === 'litiere')?.matter;
     if (bed || kind === 'tente') {
-      const thick = bed ? 0.17 : 0.09, look = this.pick(bed ?? s.matter, ['fougere', 'peau', 'toile']);
+      const thick = bed ? 0.17 : 0.09, look = this.pick(bed ?? s.matter, ['fougere', 'peau', 'toile', 'plume']);
       const pad = new THREE.SphereGeometry(1, 24, 9).scale(0.98, thick, 0.5).translate(0, 0.02, kind === 'tente' ? -0.45 : -d + 0.62);
       // Épouse la pente du sol.
       const p = pad.attributes.position, c = Math.cos(s.yaw), n = Math.sin(s.yaw), base = heightAt(s.x, s.z);
@@ -648,7 +652,7 @@ export class Camp {
 
   /** Couverture tendue de `a` à `b`, large de `wide` : une épaisseur, deux, puis scellée de poix. */
   private cover(g: THREE.Group, roof: Matter, a: THREE.Vector3, b: THREE.Vector3, wide: number): void {
-    const look = this.pick(roof, ['toile', 'peau', 'fougere']), down = b.clone().sub(a);
+    const look = this.pick(roof, ['toile', 'peau', 'fougere', 'plume']), down = b.clone().sub(a);
     const across = Math.abs(down.x) > Math.abs(down.z) ? v(0, 0, 1) : v(1, 0, 0);
     const up = across.clone().cross(down).normalize();
     if (up.y < 0) up.negate();

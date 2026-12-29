@@ -458,7 +458,7 @@ export class Items {
       return group;
     }
     if (matter.plan && this.shape(matter, add)) return group;
-    for (const id of ['silex', 'os', 'argile', 'resine', 'fougere', 'peau', 'chair', 'poisson', 'lanterne', 'fer', 'baies', 'igname', 'obsidienne', 'nacre', 'sel', 'palourde', 'loupe', 'etoile', 'lourde', 'rouge', 'etain', 'ferbrut', 'astre'] as BaseId[]) {
+    for (const id of ['silex', 'os', 'argile', 'resine', 'fougere', 'peau', 'chair', 'poisson', 'lanterne', 'fer', 'baies', 'igname', 'obsidienne', 'nacre', 'sel', 'palourde', 'loupe', 'etoile', 'lourde', 'rouge', 'etain', 'ferbrut', 'astre', 'graisse', 'corne', 'plume'] as BaseId[]) {
       for (let i = 0; i < count(id); i++) {
         const m = add(id);
         m.position.set((rand() - 0.5) * 0.4, 0.02 + rand() * 0.06, (rand() - 0.5) * 0.2);
@@ -609,7 +609,7 @@ export class Items {
       case 'voile': {
         shaft(1.5, 0, 0);
         for (let i = 0; i < 2; i++) {
-          const c = add(pick('toile', 'peau', 'fougere'));
+          const c = add(pick('toile', 'peau', 'fougere', 'plume'));
           c.scale.set(1.15, 1.6, 0.6);
           c.position.set((i - 0.5) * 0.7, 0.05, 0);
         }
@@ -644,7 +644,7 @@ export class Items {
         }
         for (const z of [-0.14, 0.12]) shaft(1.15, 0, z).position.y = 0.12;
         if (m.plan === 'grenier') for (let i = 0; i < 2; i++) {
-          const c = add(pick('fougere', 'peau', 'toile'));
+          const c = add(pick('fougere', 'peau', 'toile', 'plume'));
           c.position.set(i * 0.5 - 0.25, 0.14, 0);
           c.rotation.y = i * 1.4;
         }
@@ -670,7 +670,7 @@ export class Items {
         shaft(1.3, 0, -0.18);
         const layers = m.plan === 'toit' ? 1 : 2;
         for (let i = 0; i < layers * 2; i++) {
-          const c = add(pick('fougere', 'peau', 'toile'));
+          const c = add(pick('fougere', 'peau', 'toile', 'plume'));
           c.scale.set(1.1, 1.5, 0.95);
           c.position.set(((i % 2) - 0.5) * 0.55, 0.04 + Math.floor(i / 2) * 0.05, 0.05 - Math.floor(i / 2) * 0.06);
           c.rotation.y = i * 1.3;
@@ -688,11 +688,11 @@ export class Items {
           c.position.set((i - 1) * 0.13, i === 1 ? 0.06 : 0, (i % 2) * 0.06);
           c.rotation.y = i * 2;
         }
-        add(pick('fougere', 'toile', 'peau')).scale.setScalar(0.7);
+        add(pick('fougere', 'toile', 'peau', 'plume')).scale.setScalar(0.7);
         return true;
       case 'litiere':
         for (let i = 0; i < 3; i++) {
-          const c = add(pick('fougere', 'peau', 'toile'));
+          const c = add(pick('fougere', 'peau', 'toile', 'plume'));
           c.scale.set(1.15, 1.3, 1);
           c.position.set((i - 1) * 0.2, 0.02 + (i % 2) * 0.04, 0);
           c.rotation.y = i * 2.1;
@@ -758,7 +758,7 @@ export class Items {
       }
       case 'soufflet':
         for (const [k, geo] of BELLOWS) {
-          const part = add(k === 'bois' ? pick('bois', 'bambou', 'os') : pick('peau', 'toile', 'fougere'));
+          const part = add(k === 'bois' ? pick('bois', 'bambou', 'os') : pick('peau', 'toile', 'fougere', 'plume'));
           part.geometry = geo;
         }
         return true;
@@ -790,7 +790,7 @@ export class Items {
       }
       case 'fanal': {
         add(pick('bois', 'bambou', 'os')).geometry = LANTERN;
-        const shade = add(pick('toile', 'peau', 'fougere'));
+        const shade = add(pick('toile', 'peau', 'fougere', 'plume'));
         [shade.geometry, shade.material] = [SHADE, this.works.lampe];
         return true;
       }
@@ -798,18 +798,18 @@ export class Items {
         const rack = add(pick('bois', 'bambou', 'os'));
         rack.geometry = SMALL_LATTICE;
         for (let i = 0; i < 2; i++) {
-          const c = add(pick('fougere', 'peau', 'toile'));
+          const c = add(pick('fougere', 'peau', 'toile', 'plume'));
           c.position.set(i * 0.5 - 0.25, 0.07, 0);
           c.rotation.y = i * 1.4;
         }
         return true;
       }
       case 'bottes':
-        add(pick('peau', 'toile', 'fougere')).geometry = BOOTS;
+        add(pick('peau', 'toile', 'fougere', 'plume')).geometry = BOOTS;
         add(pick('liane', 'peau')).geometry = LACES;
         return true;
       case 'longuevue':
-        add(pick('peau', 'toile', 'fougere')).geometry = TUBE;
+        add(pick('peau', 'toile', 'fougere', 'plume')).geometry = TUBE;
         add(pick('liane', 'peau')).geometry = BANDS;
         add('loupe').geometry = EYES;
         return true;

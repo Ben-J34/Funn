@@ -1,0 +1,112 @@
+import * as THREE from 'three/webgpu';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { GAME } from '../survival/hunt';
+import * as shapes from './beasts';
+import { setIsle } from './isle';
+import type { Forest } from './forest';
+import type { Items } from './items';
+
+beforeAll(() => setIsle('grande'));
+afterAll(() => setIsle('epave'));
+
+/** Une île sans image : quelques arbres, aucun rocher. */
+async function wild(seed = 1) {
+  const { Animals } = await import('./animals');
+  const { heightAt, jungle } = await import('./terrain');
+  const trunks: object[] = [];
+  for (let i = 0; i < 4000 && trunks.length < 160; i++) {
+    const x = ((i * 37 * seed) % 260) - 130, z = ((i * 91) % 260) - 130, y = heightAt(x, z);
+    if (jungle(x, z, y) > 0.4) trunks.push({ species: 'geant', x, z, y, high: 1, radius: 0.3 });
+  }
+  const forest = { trunks, near: () => false } as unknown as Forest, items = { groundAt: heightAt } as unknown as Items;
+  const a = new Animals(items, forest, 9, 60), eye = new THREE.Vector3(0, 60, -200);
+  let now = 0;
+  const live = (seconds: number, running = false, days = 0.3) => {
+    for (let t = 0; t < seconds; t += 0.05) a.update(0.05, (now += 0.05), eye, running, true, days);
+  };
+  return { a, eye, live, heightAt };
+}
+
+it('les corps sont fermés, regardent dehors et posent leurs pieds au sol', () => {
+  for (const make of [shapes.boar, shapes.goat, shapes.turtle, shapes.dolphin, shapes.teal, shapes.heron]) {
+    const g = make(), p = g.attributes.position, n = g.attributes.normal, box = new THREE.Box3().setFromBufferAttribute(p as THREE.BufferAttribute);
+    expect(p.count, make.name).toBeLessThan(9000);
+    for (let i = 0; i < p.count; i++) expect(Number.isFinite(p.getX(i) + n.getX(i)), make.name).toBe(true);
+    if (make === shapes.boar || make === shapes.goat) expect(Math.abs(box.min.y)).toBeLessThan(0.02);
+    // Les faces du dos regardent en l'air.
+    let up = 0, all = 0;
+    const idx = g.index!, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (let i = 0; i < idx.count; i += 3) {
+      [a, b, c].forEach((v, k) => v.fromBufferAttribute(p, idx.getX(i + k)));
+      const nz = new THREE.Vector3().fromBufferAttribute(n, idx.getX(i)), f = b.sub(a).cross(c.sub(a));
+      if (f.length() < 1e-7) continue;
+      all++;
+      if (f.dot(nz) > 0) up++;
+    }
+    expect(up / all, make.name).toBeGreaterThan(0.97);
+  }
+});
+
+it('peuple la grande île de toutes ses bêtes, chacune dans son milieu', async () => {
+  const { a, live } = await wild();
+  for (const s of GAME) expect(a.list.filter((x) => x.species === s).length, s).toBeGreaterThan(0);
+  live(20);
+  for (const x of a.list) if (!x.gone && !x.fly) expect(x.kind.lives(x.object.position.x, x.object.position.z), x.species).toBe(true);
+}, 20000);
+
+it('la sarcelle s’envole avec les siennes et se repose sur l’eau', async () => {
+  const { a, eye, live } = await wild(), flock = a.list.filter((x) => x.species === 'sarcelle'), [one] = flock, p = one.object.position;
+  eye.set(p.x + 3, p.y + 1.6, p.z);
+  live(0.4);
+  expect(flock.filter((x) => x.fly).length).toBeGreaterThan(1);
+  live(1.5);
+  expect(p.y).toBeGreaterThan(1.5);
+  eye.set(0, 60, -200);
+  live(30);
+  expect(one.fly).toBeNull();
+  expect(one.kind.lives(p.x, p.z)).toBe(true);
+}, 20000);
+
+it('le sanglier blessé fonce, bouscule une fois, puis s’en va ; la tortue ne craint rien', async () => {
+  const { a, eye, live, heightAt } = await wild(), boar = a.list.find((x) => x.species === 'sanglier')!, p = boar.object.position, calls: string[] = [];
+  a.onCall = (_, what) => void calls.push(what);
+  boar.nerve = 1.2;
+  eye.set(p.x + 4, heightAt(p.x + 4, p.z) + 1.6, p.z);
+  expect(a.hurt(boar, 1)).toBe(false);
+  boar.mood = 0;
+  for (let i = 0; i < 60 && !calls.includes('bouscule'); i++) {
+    live(0.1);
+    // Un joueur qui ne bouge pas : le sol peut l'arrêter, jamais le mur.
+    eye.y = heightAt(eye.x, eye.z) + 1.6;
+  }
+  expect(calls.filter((c) => c === 'bouscule').length).toBe(1);
+  live(3);
+  expect(boar.state).toBe('fuite');
+  const slow = a.list.find((x) => x.species === 'tortue')!;
+  for (let i = 0; i < 5; i++) expect(a.hurt(slow, 9)).toBe(false);
+  expect(a.within(slow.object.position.clone().add(new THREE.Vector3(1, 0, 0)), new THREE.Vector3(-1, 0, 0), 2.6)?.species).not.toBe('tortue');
+}, 20000);
+
+it('par beau temps, les dauphins longent la côte assez près pour qu’on les voie sauter', async () => {
+  const { shoreZ } = await import('./terrain'), { seaAt } = await import('./tide');
+  for (const id of ['grande', 'epave'] as const) {
+    setIsle(id);
+    const { a, eye, live } = await wild(), pod = (a as unknown as { pod: THREE.Mesh[] }).pod;
+    eye.set(0, 2, shoreZ(0) - 1);
+    (a as unknown as { pass: { wait: number } }).pass.wait = 0;
+    let near = Infinity, high = 0, splashes = 0;
+    a.onSplash = () => splashes++;
+    for (let i = 0; i < 360; i++) {
+      live(0.1);
+      for (const d of pod) if (d.visible) {
+        const up = d.position.y - seaAt(d.position.x, d.position.z);
+        high = Math.max(high, up);
+        if (up > 0.5) near = Math.min(near, d.position.distanceTo(eye));
+      }
+    }
+    expect(near, id).toBeLessThan(48);
+    expect(high, id).toBeGreaterThan(1);
+    expect(splashes, id).toBeGreaterThan(6);
+  }
+  setIsle('grande');
+}, 20000);

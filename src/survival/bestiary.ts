@@ -1,10 +1,11 @@
 import { FISH_IDS, type FishId } from '../craft/fish';
+import type { Species } from './hunt';
 
 /**
  * Le bestiaire : ce qui vit ici, tel qu'on l'a vu puis pris. Voir une bête d'assez près, ou de loin dans la longue-vue,
  * ouvre sa page ; la prendre la complète. Sans Three.js.
  */
-export type BeastId = FishId | 'crabe' | 'lapin' | 'rale' | 'lezard' | 'mouette' | 'passereau' | 'papillon' | 'luciole';
+export type BeastId = FishId | Species | 'mouette' | 'passereau' | 'papillon' | 'luciole' | 'chauvesouris' | 'dauphin';
 
 export interface Beast {
   id: BeastId;
@@ -26,6 +27,10 @@ export const REALMS: { name: string; beasts: Beast[] }[] = [
       { id: 'crabe', name: 'Crabe', hint: 'Des pinces ont tiré des traits dans le sable mouillé.', life: 'Il marche de côté, s’arrête, repart. Une ombre suffit à le faire fuir.', where: 'Le bas de la plage', when: 'Toute l’année, rare dans les brumes', use: 'Peu de chair, mais facile : un seul coup.' },
       { id: 'lapin', name: 'Lapin', hint: 'L’herbe est coupée net, au ras du sol.', life: 'Il se dresse, écoute, et détale en zigzag si l’on court.', where: 'Les herbes au-dessus du sable', when: 'Toute l’année ; il se terre dans les brumes', use: 'Chair, peau et os, à qui possède une lame. Une lance l’atteint avant qu’il parte.' },
       { id: 'rale', name: 'Râle', hint: 'Quelque chose trottine sous les fougères, sans jamais s’envoler.', life: 'Un oiseau qui a oublié ses ailes. Il court bas, la queue dressée.', where: 'La jungle', when: 'Presque absent dans les brumes', use: 'De la chair, et des os légers et creux.' },
+      { id: 'chevre', name: 'Chèvre sauvage', hint: 'Là-haut, des cailloux roulent alors que personne ne marche.', life: 'Elles vont par petites bandes, l’une toujours aux aguets. Que l’une parte, toutes partent.', where: 'Les hauteurs, entre les rochers', when: 'Toute l’année', use: 'Deux cornes, une grande peau, de quoi manger plusieurs jours. Il faut l’approcher sans courir, ou lancer de loin.' },
+      { id: 'sanglier', name: 'Sanglier', hint: 'Sous les arbres, la terre a été retournée sur dix pas.', life: 'Il fouille sans lever la tête. S’il gratte le sol en te regardant, recule.', where: 'La jungle d’une plus grande île', when: 'Toute l’année, surtout quand l’herbe blondit', use: 'La plus belle prise à terre : chair, graisse, cuir. Blessé, il fonce droit devant ; un pas de côté suffit.' },
+      { id: 'tortue', name: 'Tortue marine', hint: 'Au matin, une double trace monte de la mer et y retourne.', life: 'Elle sort la nuit, traîne sa carapace jusqu’au sable sec, et repart avant l’aube. Rien ne la presse.', where: 'Le bas de la plage', when: 'La nuit ; aucune dans les brumes' },
+      { id: 'grenouille', name: 'Grenouille', hint: 'Ce qui chante la nuit se tait à ton premier pas.', life: 'Grosse comme un pouce. Un bond, et il n’y a plus que l’herbe.', where: 'Le bord de la rivière et les creux humides', when: 'Surtout à la saison des pluies' },
       { id: 'lezard', name: 'Lézard', hint: 'Un froissement de feuilles, trop petit pour un pas.', life: 'Il se chauffe, immobile, puis n’est plus là.', where: 'La jungle et ses lisières', when: 'Le temps chaud ; aucun dans les brumes' },
     ],
   },
@@ -34,6 +39,9 @@ export const REALMS: { name: string; beasts: Beast[] }[] = [
     beasts: [
       { id: 'mouette', name: 'Mouette', hint: 'Un cri, très haut, du côté de la mer.', life: 'Elle plane presque sans battre. Quand elles tournent bas au même endroit, le poisson est dessous.', where: 'Au-dessus du rivage', when: 'De jour' },
       { id: 'passereau', name: 'Passereau', hint: 'Un arbre entier se tait quand on approche.', life: 'Ils vivent à cinq, au sommet des grands arbres, et s’envolent tous ensemble.', where: 'La cime des palmiers et des géants', when: 'De jour' },
+      { id: 'sarcelle', name: 'Sarcelle', hint: 'Sur l’eau calme, des ronds qui ne sont pas de la pluie.', life: 'Elles flottent à quelques-unes, la tête sous l’aile, et partent toutes d’un seul bruit.', where: 'Le lagon et la rivière', when: 'De jour comme de nuit, plus nombreuses quand il fait froid', use: 'Des plumes douces et un peu de graisse. Une pierre lancée avant l’envol suffit.' },
+      { id: 'heron', name: 'Héron', hint: 'Une branche grise, plantée dans l’eau, a tourné la tête.', life: 'Il attend plus longtemps que toi. Là où il se tient, il y a du poisson.', where: 'L’eau peu profonde', when: 'De jour' },
+      { id: 'chauvesouris', name: 'Chauve-souris', hint: 'Quand les mouettes se couchent, autre chose prend l’air.', life: 'Un vol en zigzag, sans un bruit, entre deux arbres et la première étoile.', where: 'Au-dessus de la jungle', when: 'Au crépuscule, par temps sec' },
       { id: 'papillon', name: 'Papillon', hint: 'Un éclat orange ou bleu, entre deux troncs.', life: 'Deux ailes de poussière. La pluie les fait disparaître d’un coup.', where: 'La jungle claire', when: 'De jour, par temps sec' },
       { id: 'luciole', name: 'Luciole', hint: 'La nuit, sous les arbres, tout n’est pas noir.', life: 'Une lueur qui s’allume, s’éteint, et se rallume un peu plus loin.', where: 'La jungle', when: 'La nuit, par temps sec' },
     ],
@@ -48,6 +56,7 @@ export const REALMS: { name: string; beasts: Beast[] }[] = [
       { id: 'dorade', name: 'Dorade', hint: 'Un trait d’or entre les yeux, plus loin que la plage.', life: 'Une bosse au front, un croissant doré. Elle broie les coquilles.', where: 'Un fond de deux mètres ou plus', when: 'De jour, saisons claire et rousse', use: 'Des coups de tête secs, de courts repos.' },
       { id: 'maquereau', name: 'Maquereau', hint: 'Quand l’herbe blondit, il passe au large, par bandes.', life: 'Le dos bleu-vert, zébré de noir. Il ne s’arrête jamais longtemps.', where: 'Le large, et les bancs', when: 'De jour, saison rousse', use: 'Petit, mais sans cesse en fuite. Gras, il se fume bien.' },
       { id: 'congre', name: 'Congre', hint: 'La nuit, quelque chose de lourd sort d’entre les pierres.', life: 'Un serpent gris, long comme un homme pour les plus vieux.', where: 'L’eau profonde, près des rochers', when: 'La nuit, ou dans la brume', use: 'Le plus fort de tous. Laisse-le courir, encore et encore. Sa chair fait plusieurs repas.' },
+      { id: 'dauphin', name: 'Dauphin', hint: 'Au large, une lame noire a fendu l’eau, puis une autre, puis plus rien.', life: 'Ils passent à trois, soufflent, sautent, et s’en vont. Ils aiment suivre ce qui flotte.', where: 'Le large, parfois autour d’un radeau', when: 'De jour, par beau temps' },
       { id: 'raie', name: 'Raie', hint: 'Un morceau du fond s’est soulevé, puis reposé plus loin.', life: 'Une aile couleur de sable, tachée de clair, et une queue comme un fouet.', where: 'Les fonds de sable', when: 'Rare ; plus commune dans les brumes', use: 'Elle colle au fond et pèse. De très longues fuites, puis de très longs repos.' },
       { id: 'lanterne', name: 'Poisson-lanterne', hint: 'Une lueur verte, sous la surface, qui n’est pas un reflet.', life: 'Noir comme le fond d’où il monte, semé de points qui luisent.', where: 'Au-delà d’un mètre et demi de fond', when: 'La nuit, ou dans la brume', use: 'Instable comme peu de choses vivantes. À ne pas mêler au hasard.' },
       { id: 'perche', name: 'Perche', hint: 'Cette eau-là n’est pas salée. On y mord aussi.', life: 'Verte, barrée de noir, les nageoires rouges, une épine au dos.', where: 'La rivière d’une plus grande île', when: 'De jour', use: 'Vive et brève.' },

@@ -1,33 +1,27 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EFFECTS, assemble, canAssemble, omen } from './assemble';
-import { BASES, PROPERTIES, USES, type Matter } from './matter';
+import { BASES, USES } from './matter';
+import { mixes } from './mixes';
 
 const { pierre, bois, liane, algue } = BASES;
 const all = Object.values(BASES);
 
-function* mixes(max: number): Generator<Matter[]> {
-  const grow = function* (prefix: Matter[]): Generator<Matter[]> {
-    if (prefix.length >= 2) yield prefix;
-    if (prefix.length < max) for (const m of all) yield* grow([...prefix, m]);
-  };
-  yield* grow([]);
-}
-
 describe('assemblage', () => {
-  /** Usage et effet de chaque mélange : calculés une fois, lus par deux tests. */
+  /** Usage et effet d'un mélange sur trois : calculés une fois, lus par deux tests. Tous le sont dans `mixes-*.test.ts`. */
   let seen: { use: string | null; effect: string | null }[] | null = null;
-  const results = () => (seen ??= [...mixes(4)].map((p) => assemble(p)).map((r) => ({ use: r.use, effect: r.effect?.kind ?? null })));
-
-  it('reste borné et déterministe pour tous les mélanges de 2 à 4 matières', () => {
-    // Des dizaines de milliers de mélanges : on compare d'abord, `expect` ne sert qu'à signaler l'écart.
-    for (const parts of mixes(4)) {
-      const r = assemble(parts);
-      const bounded = PROPERTIES.every((k) => r.item.props[k] >= 0 && r.item.props[k] <= 1);
-      if (!bounded) expect.fail(`hors bornes : ${r.item.key}`);
-      if (JSON.stringify(assemble(parts)) !== JSON.stringify(r)) expect.fail(`changeant : ${r.item.key}`);
+  const results = () => {
+    if (!seen) {
+      seen = [];
+      let k = 0;
+      for (const p of mixes(4)) {
+        if (k++ % 3) continue;
+        const r = assemble(p);
+        seen.push({ use: r.use, effect: r.effect?.kind ?? null });
+      }
     }
-  }, 40000);
+    return seen;
+  };
 
   it('ne dépend que des propriétés, jamais de l’identité des matières', () => {
     const src = readFileSync('src/craft/assemble.ts', 'utf8');

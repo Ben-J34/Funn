@@ -38,6 +38,11 @@ export class Vitals {
     this.warmth = clamp(this.warmth + by);
   }
 
+  /** Un choc : de la chaleur perdue, jamais de quoi s'effondrer. */
+  shake(by: number): void {
+    this.warmth = Math.max(Math.min(this.warmth, 0.22), this.warmth - by);
+  }
+
   get canRun(): boolean {
     return this.warmth > 0.2 && this.food > 0.08;
   }

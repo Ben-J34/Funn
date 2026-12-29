@@ -5,7 +5,7 @@
 export type Ground = 'sable' | 'roche' | 'herbe' | 'eau' | 'bois';
 export type Cue =
   | 'prendre' | 'assembler' | 'entailler' | 'affuter' | 'frapper' | 'lancer' | 'manger' | 'batir' | 'allumer' | 'cuire'
-  | 'ere' | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'rame' | 'fouiller' | 'creuser' | 'defourner' | 'filer' | 'grincer' | 'casse' | 'reflux' | 'flot' | 'meteore' | 'pierre';
+  | 'ere' | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'rame' | 'fouiller' | 'creuser' | 'defourner' | 'filer' | 'grincer' | 'casse' | 'reflux' | 'flot' | 'meteore' | 'pierre' | 'grognement' | 'bele' | 'carapace' | 'souffle';
 
 export interface Ambience {
   /** Proximité de la mer, 0 à 1, et côté où elle se trouve (-1 gauche, 1 droite). */
@@ -253,6 +253,21 @@ export class Sound {
         // Deux battements sourds, au rythme de la gravure.
         for (const at of [0, 0.42]) n({ freq: 98, to: 82, dur: 0.5, gain: 0.3 - at * 0.25, attack: 0.02, at });
         n({ freq: 392, dur: 1.4, gain: 0.02, attack: 0.3 });
+        break;
+      case 'grognement':
+        // Un ronflement rauque, deux fois, et les sabots qui grattent.
+        for (const at of [0, 0.3]) n({ wave: 'sawtooth', freq: 88, to: 58, dur: 0.24, gain: 0.2, attack: 0.02, at });
+        for (const at of [0, 0.3]) b({ type: 'bandpass', freq: 420, to: 240, q: 1.6, dur: 0.24, gain: 0.32, attack: 0.03, at });
+        break;
+      case 'bele':
+        for (let i = 0; i < 6; i++) n({ wave: 'sawtooth', freq: 520 - i * 14, to: 470 - i * 14, dur: 0.085, gain: 0.05, attack: 0.012, at: i * 0.075 });
+        break;
+      case 'carapace':
+        n({ freq: 410, to: 300, dur: 0.14, gain: 0.25 });
+        b({ type: 'bandpass', freq: 1300, q: 3, dur: 0.07, gain: 0.35 });
+        break;
+      case 'souffle':
+        b({ type: 'bandpass', freq: 1500, to: 700, q: 0.7, dur: 0.4, gain: 0.08, attack: 0.05 });
         break;
       case 'filer':
         // Le fil court et fend l'eau.

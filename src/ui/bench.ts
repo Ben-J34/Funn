@@ -4,7 +4,7 @@ import { Bag, type Stack } from '../craft/bag';
 import type { Belt } from '../craft/belt';
 import { BRANCHES, PLANS, ROLE_INFO, begins, discovery, fits, formula, gather, handy, insight, planOf, ponder, rolesOf, type Discovery, type DiscoveryId, type PlanId, type Role } from '../craft/plans';
 import { PROPERTIES, USES, type Matter, type Property, type Use } from '../craft/matter';
-import { FAMILIES, FAMILY_LABELS, byProperty, familyOf, sorted } from '../craft/sort';
+import { FAMILIES, FAMILY_LABELS, byProperty, familyOf, isTool, sorted } from '../craft/sort';
 import { REALMS, isFish, weight, type BeastId, type Page as Page_ } from '../survival/bestiary';
 import { KNACKS, type Knack } from '../survival/eras';
 import { read, write } from '../survival/save';
@@ -57,7 +57,7 @@ const readAid = (): number => {
 type View = Property | 'refaire' | `r:${Role}` | null;
 
 export interface BenchActions {
-  assemble(parts: Matter[]): Assembly | null;
+  assemble(parts: Matter[], n: number): Assembly | null;
   drop(matter: Matter, all: boolean): void;
   hold(matter: Matter): void;
   eat(matter: Matter): void;
@@ -131,6 +131,10 @@ export class Bench {
   private readonly root = document.getElementById('bench')!;
   private parts: Matter[] = [];
   private last: Assembly | null = null;
+  /** Ce qui vient d'être assemblé, et combien de fois. */
+  private made: { parts: Matter[]; n: number } = { parts: [], n: 1 };
+  /** Combien en faire d'un coup. */
+  private count = 1;
   private page: Page = 'sac';
   /** Contenu du coffre ouvert. */
   private chest: Bag | null = null;
@@ -326,13 +330,17 @@ export class Bench {
     const mood = omen(this.parts), asking = this.doubt, right = planOf(this.parts, usesOf) !== null;
     const felt = new Set(BRANCHES.flatMap((b) => b.items).map((d) => d.id).filter((id) => insight(id, this.known) === 'pressenti'));
     const started = !right && begins(this.parts, felt, usesOf);
+    // En série : seulement ce que l'on sait faire, et sans mauvaise surprise.
+    const most = right && mood === 'calme' ? this.bag.times(this.parts) : 1, times = (this.count = Math.max(1, Math.min(this.count, most)));
     this.doubt = false;
     const line = el('p', this.parts.length < 2 ? 'Deux pièces au moins. La première, le cœur, pèse plus.' : right ? 'Les pièces s’accordent.' : started && mood === 'calme' ? 'Un début d’idée. Il manque encore quelque chose.' : OMENS[mood], mood);
     line.id = 'omen';
     const build = () => {
-      const result = this.actions.assemble(this.parts);
+      const n = right ? times : 1, result = this.actions.assemble(this.parts, n);
       if (!result) return;
       this.last = result;
+      this.made = { parts: this.parts, n };
+      this.count = 1;
       this.parts = [];
       this.render();
       this.root.querySelector('.scroll')!.scrollTop = 0;
@@ -349,7 +357,7 @@ export class Bench {
       box.append(slots, ask);
       return box;
     }
-    const make = button('Assembler', () => {
+    const make = button(times > 1 ? `Assembler ×${times}` : 'Assembler', () => {
       if (right) return build();
       this.doubt = true;
       this.render();
@@ -357,6 +365,17 @@ export class Bench {
     make.id = 'make';
     make.disabled = !canAssemble(this.parts);
     box.append(slots, make, line);
+    if (most > 1) {
+      const step = el('div'), set = (text: string, n: number, name: string) => {
+        const b = button(text, () => this.after(() => (this.count = n)));
+        b.disabled = n < 1 || n > most || n === times;
+        b.setAttribute('aria-label', name);
+        return b;
+      };
+      step.id = 'count';
+      step.append(set('−', times - 1, 'Un de moins'), el('b', String(times)), set('+', times + 1, 'Un de plus'), set(`Tout (${most})`, most, 'Autant que possible'));
+      box.append(step);
+    }
     return box;
   }
 
@@ -387,7 +406,10 @@ export class Bench {
 
   /** Les créations connues dont on a toutes les pièces : un toucher les réunit. */
   private again(): HTMLElement {
-    const list = el('div', '', 'redo'), stacks = this.bag.list();
+    const list = el('div', '', 'redo');
+    // Un outil déjà monté pourrait servir de lame à un autre : on peut le choisir soi-même, jamais on ne le propose ici.
+    const mounted = (m: Matter) => isTool(m) && PLANS.some((p) => p.id === m.plan && (p.roles.includes('manche') || p.roles.includes('lien')));
+    const stacks = this.bag.list().filter((s) => !mounted(s.matter));
     for (const plan of PLANS) {
       if (!this.known.has(plan.id)) continue;
       const parts = handy(plan.id, stacks, usesOf);
@@ -395,6 +417,8 @@ export class Bench {
       const b = button('', () => this.after(() => (this.parts = [...parts]))), pics = el('div');
       pics.append(...parts.map((m) => this.picture(m)));
       b.append(pics, el('span', discovery(plan.id).name));
+      const n = this.bag.times(parts);
+      if (n > 1) b.append(el('b', `×${n}`));
       b.setAttribute('aria-pressed', String(this.parts.length === parts.length && this.parts.every((m, i) => m.key === parts[i].key)));
       list.append(b);
     }
@@ -701,6 +725,7 @@ export class Bench {
   private outcome(r: Assembly): HTMLElement {
     const box = el('div', '', 'outcome'), title = el('div', '', 'title');
     title.append(this.picture(r.item), el('strong', r.item.name));
+    if (this.made.n > 1) title.append(el('b', `×${this.made.n}`));
     title.append(...purpose(r.item));
     box.append(title);
     if (r.effect) box.append(el('p', EFFECT_TEXT[r.effect.kind], 'effect'));
@@ -711,6 +736,7 @@ export class Bench {
     if (this.bag.count(r.item.key)) {
       const act = el('div', '', 'actions');
       act.append(button('Tenir', () => this.actions.hold(r.item), 'main'));
+      if (r.plan && this.bag.times(this.made.parts)) act.append(button('En refaire', () => this.after(() => (this.parts = [...this.made.parts]))));
       box.append(act);
     }
     return box;

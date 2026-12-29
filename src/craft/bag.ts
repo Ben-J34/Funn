@@ -57,6 +57,11 @@ export class Bag {
     return true;
   }
 
+  /** Combien de fois ces pièces peuvent être prises ensemble. */
+  times(parts: readonly Matter[]): number {
+    return parts.length ? Math.min(...parts.map((p) => Math.floor(this.count(p.key) / parts.filter((q) => q.key === p.key).length))) : 0;
+  }
+
   /** Retire toutes les pièces, ou aucune s'il en manque une. */
   take(parts: readonly Matter[]): boolean {
     const need = new Map<string, number>();

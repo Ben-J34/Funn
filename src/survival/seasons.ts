@@ -52,6 +52,12 @@ export const ASTIR = {
   crabe: blend({ claire: 1, rousse: 0.8, brumes: 0.35, pluies: 1 }),
   lapin: blend({ claire: 0.85, rousse: 1, brumes: 0.55, pluies: 0.85 }),
   rale: blend({ claire: 1, rousse: 0.7, brumes: 0.2, pluies: 1 }),
+  sanglier: blend({ claire: 0.8, rousse: 1, brumes: 0.7, pluies: 0.9 }),
+  chevre: blend({ claire: 1, rousse: 1, brumes: 0.7, pluies: 0.9 }),
+  sarcelle: blend({ claire: 0.6, rousse: 1, brumes: 1, pluies: 0.7 }),
+  tortue: blend({ claire: 1, rousse: 0.5, brumes: 0, pluies: 1 }),
+  heron: blend({ claire: 1, rousse: 1, brumes: 0.6, pluies: 1 }),
+  grenouille: blend({ claire: 0.6, rousse: 0.4, brumes: 0, pluies: 1 }),
   lezard: blend({ claire: 1, rousse: 0.6, brumes: 0, pluies: 0.7 }),
 };
 

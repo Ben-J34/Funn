@@ -107,3 +107,22 @@ it('d’une idée à l’atelier, les pièces se présentent l’une après l’
   for (let n = 0; n < 2; n++) root.all.find((x) => x.className === 'grid')!.children[0].onclick!();
   expect(root.textContent).toContain('Les pièces s’accordent.');
 });
+
+it('ce que l’on sait faire se fabrique en série, d’autant de pièces que le sac en a', () => {
+  const made: [string, number][] = [], bench = open(new Set<DiscoveryId>(['eclat']));
+  const actions = (bench as unknown as { actions: { assemble(parts: { name: string }[], n: number): null } }).actions;
+  actions.assemble = (parts, n) => (made.push([parts.map((p) => p.name).join('+'), n]), null);
+  const inner = bench as unknown as { bag: Bag };
+  for (const m of Object.values(BASES)) inner.bag.add(m, 8);
+  bench.toggle(false);
+  bench.toggle(true, 'atelier');
+  buttons('Refaire')[0].onclick!();
+  root.all.find((n) => n.className === 'redo')!.children[0].onclick!();
+  const most = inner.bag.times((bench as unknown as { parts: [] }).parts);
+  expect(most).toBeGreaterThan(1);
+  buttons('+').at(-1)!.onclick!();
+  expect(buttons('Assembler ×2').length).toBe(1);
+  buttons('Tout (')[0].onclick!();
+  buttons('Assembler ×')[0].onclick!();
+  expect(made[0][1]).toBe(most);
+});

@@ -42,6 +42,28 @@ export const STAR = (() => {
   return g.scale(0.13, 0.105, 0.115).translate(0, 0.075, 0);
 })();
 
+const TALLOW = mergeGeometries([[0, 0.035, 0, 0.075], [0.07, 0.025, 0.03, 0.05], [-0.05, 0.028, -0.045, 0.052]].map(([x, y, z, r]) => new THREE.SphereGeometry(r, 16, 10).scale(1, 0.6, 0.85).translate(x, y, z)));
+/** Corne couchée, qui se courbe et s'effile. */
+const HORN = (() => {
+  const path = new THREE.CatmullRomCurve3([v(-0.13, 0.03, -0.02), v(-0.05, 0.032, 0.045), v(0.05, 0.03, 0.05), v(0.14, 0.018, -0.01)]), g = new THREE.TubeGeometry(path, 40, 0.03, 10, false), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = Math.floor(i / 11) / 40, c = path.getPoint(t), k = (1 - t ** 1.4) * (1 + 0.07 * Math.sin(t * 90)) + 0.03;
+    p.setXYZ(i, c.x + (p.getX(i) - c.x) * k, c.y + (p.getY(i) - c.y) * k, c.z + (p.getZ(i) - c.z) * k);
+  }
+  g.computeVertexNormals();
+  return g;
+})();
+/** Trois plumes : une hampe, des barbes légèrement bombées. */
+const PLUMES = mergeGeometries([[0, 0.02, 0, 0.3], [0.02, 0.032, 0.03, 1.5], [-0.03, 0.026, -0.02, -1]].map(([x, y, z, turn]) => {
+  const g = new THREE.PlaneGeometry(0.24, 0.05, 16, 4).rotateX(-Math.PI / 2), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const u = p.getX(i) / 0.24 + 0.5, wide = u < 0.2 ? 0.08 : Math.sin(((u - 0.2) / 0.8) ** 0.7 * Math.PI) ** 0.6, w = p.getZ(i) * wide;
+    p.setXYZ(i, p.getX(i), 0.02 * Math.sin(u * 3) - Math.abs(w) * 0.35, w);
+  }
+  g.computeVertexNormals();
+  return g.rotateY(turn).translate(x, y, z);
+}));
+
 /** Panier d'épaule : ventru, son arceau par-dessus. */
 export const PANNIER = (() => {
   const parts: THREE.BufferGeometry[] = [], wide = (t: number) => 0.13 + 0.075 * Math.sin(0.35 + t * 1.75);
@@ -176,7 +198,14 @@ export function findLooks(tex: Textures) {
   const crack: N = smoothstep(0.035, 0.0, at.g.sub(0.5).abs()).mul(smoothstep(0.35, 0.6, at.b));
   const quiver: N = sin(time.mul(7.3).add(at.r.mul(20))).mul(sin(time.mul(4.1).add(at.b.mul(31)))).mul(0.4).add(0.6);
   star.emissiveNode = vec3(0.55, 0.8, 1).mul(crack.mul(quiver).mul(1.5).add(0.012));
-  return { palourde: { geo: CLAMS, mat: clam }, loupe: { geo: LENS, mat: lens }, etoile: { geo: STAR, mat: star } };
+  // La chasse : graisse en mottes luisantes, corne annelée, plumes éparses.
+  const tallow = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.32, clearcoat: 0.4 });
+  tallow.colorNode = mix(vec3(0.62, 0.52, 0.36), vec3(0.84, 0.78, 0.62), at.r);
+  const horn = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.4, clearcoat: 0.3 });
+  horn.colorNode = mix(vec3(0.09, 0.07, 0.05), vec3(0.42, 0.33, 0.22), sin((positionGeometry as N).x.mul(150)).mul(0.25).add(at.r.mul(0.8)));
+  const down = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, side: THREE.DoubleSide });
+  down.colorNode = mix(vec3(0.24, 0.21, 0.17), vec3(0.1, 0.36, 0.28), smoothstep(0.02, 0.09, p.x)).mul(sin(p.x.sub(p.z.abs()).mul(420)).mul(0.12).add(0.9));
+  return { graisse: { geo: TALLOW, mat: tallow }, corne: { geo: HORN, mat: horn }, plume: { geo: PLUMES, mat: down }, palourde: { geo: CLAMS, mat: clam }, loupe: { geo: LENS, mat: lens }, etoile: { geo: STAR, mat: star } };
 }
 
 /** La peau tendue de la lanterne : éteinte, un cuir mince ; allumée, elle garde la lumière. */

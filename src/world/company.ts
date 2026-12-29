@@ -53,6 +53,10 @@ export abstract class Company<S extends Anyone> {
 
   /** Tous ceux de cette maison, même partis en visite. */
   private readonly roster: Mind<S>[] = [];
+  /** Tous ceux de cette maison, où qu'ils soient. */
+  get people(): Person<S>[] {
+    return this.roster.map((m) => m.person);
+  }
   protected join(person: Person<S>): Mind<S> {
     const m: Mind<S> = { person, next: 0, shown: null, later: [], temper: temper(person.who), wants: wants(), chore: null, did: null, load: null, idle: 0, last: null, patience: 0, whim: null, glance: 0, toward: null, noticed: false, mate: null, until: 0, lead: false, met: 0, host: this, visit: null, leaving: false };
     this.minds.push(m);

@@ -21,6 +21,7 @@ import type { Property } from './craft/matter';
 import type { Awakening } from './world/awakening';
 import { ageHue } from './world/awake';
 import { Diary, wakes } from './survival/diary';
+import { spoils, wasted } from './survival/hunt';
 import { ASTIR, TURNS, almanac, bite as frost, gloom, seasonOf, shoals, vigour, yearAt, type Season } from './survival/seasons';
 import { BEASTS, Bestiary, isFish, weight, type BeastId } from './survival/bestiary';
 import { FISHES, Line, abundance, speciesAt, weigh as weighFish, type Spot } from './survival/fishing';
@@ -148,13 +149,23 @@ const CHANGES: Record<Property, [string, string]> = {
 interface Throw { matter: Matter; body: Body; /** Temps passé dans l'eau ; a-t-il déjà touché quelque chose ? */ wet: number; knocked: boolean; object: THREE.Object3D; velocity: THREE.Vector3; damage: number; /** Déjà frappé quelqu'un ou une bête. */ spent: boolean; /** Temps passé presque immobile, et en tout. */ rest: number; age: number }
 
 /** Geste possible à cet instant avec l'objet tenu. */
-interface Gesture { label: string; motion?: Motion; run: () => void }
+interface Gesture {
+  label: string;
+  motion?: Motion;
+  run: () => void;
+  /** Se répète tant que l'appui dure : vrai, ou combien de fois encore quand cela se compte. */
+  again?: number | true;
+}
+/** Avant de recommencer, puis entre deux pièces posées ou ramassées (secondes). */
+const HOLD = 0.45, PACE = 0.16;
 
-function label(button: HTMLButtonElement, key: string, text: string): void {
-  if (button.dataset.text === text) return;
-  button.dataset.text = text;
+function label(button: HTMLButtonElement, key: string, text: string, many = 0): void {
+  const sign = many > 1 ? `${text}×${many}` : text;
+  if (button.dataset.text === sign) return;
+  button.dataset.text = sign;
   button.innerHTML = `<kbd>${key}</kbd> `;
   button.append(text);
+  if (many > 1) button.append(Object.assign(document.createElement('small'), { textContent: `maintenir : ×${many}` }));
 }
 
 /** Où se trouvent les ouvrages sauvegardés : aucun arbre n'y pousse. Lu avant même que l'île soit dressée. */
@@ -190,6 +201,11 @@ export class Game {
   private line: Line | null = null;
   /** Bouton de geste, souris ou touche tenus : on tire sur la ligne. */
   private pull = false;
+  private finger = -1;
+  private series = '';
+  private wait = 0;
+  private grip: number | null = null;
+  private reach = 0;
   /** Appui déjà servi à la pêche : le relâcher ne doit rien déclencher de plus. */
   private served = false;
   private creak = 0;
@@ -263,7 +279,7 @@ export class Game {
     this.bag.onChange = () => this.syncBag();
     this.beltBar = new BeltBar(this.bag, this.belt, world.thumbs, (i) => this.draw(i), () => this.letGo());
     this.bench = new Bench(this.bag, this.belt, this.known, world.thumbs, {
-      assemble: (parts) => this.assemble(parts),
+      assemble: (parts, n) => this.assemble(parts, n),
       drop: (matter, all) => this.drop(matter, all ? this.bag.count(matter.key) : 1),
       eat: (matter) => this.eat(matter, portionsOf(matter)),
       strap: (matter) => {
@@ -301,22 +317,36 @@ export class Game {
     });
     // La pêche n'attend pas que le doigt se lève : on ferre à l'appui, et l'on tire tant qu'il dure.
     this.useButton.addEventListener('contextmenu', (e) => e.preventDefault());
-    this.useButton.addEventListener('pointerdown', () => {
-      this.pull = true;
+    this.useButton.addEventListener('pointerdown', (e) => {
+      this.press(e.pointerId);
       this.served = false;
       if (this.line?.phase !== 'prise' && this.line?.phase !== 'combat') return;
       this.served = true;
       this.use();
     });
-    const ease = () => (this.pull = false);
-    for (const type of ['pointerup', 'pointercancel', 'blur'] as const) addEventListener(type, ease);
-    addEventListener('keyup', (e) => e.code === 'KeyF' && ease());
+    // Seul le doigt qui appuyait relâche : l'autre pouce peut marcher ou regarder.
+    const ease = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' || e.pointerId === this.finger) this.pull = false;
+      if (e.pointerType === 'mouse' || e.pointerId === this.grip) this.grip = null;
+    };
+    addEventListener('pointerup', ease);
+    addEventListener('pointercancel', ease);
+    addEventListener('blur', () => {
+      this.pull = false;
+      this.grip = null;
+    });
+    addEventListener('keyup', (e) => {
+      if (e.code === 'KeyF') this.pull = false;
+      if (e.code === 'KeyE') this.grip = null;
+    });
     addEventListener('wheel', (e) => this.started && !this.bench.open && this.cycle(Math.sign(e.deltaY)), { passive: true });
     addEventListener('mousedown', (e) => {
       if (e.button !== 0 || !document.pointerLockElement) return;
-      this.pull = true;
+      this.press(-1);
       this.use();
     });
+    this.pickButton.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.pickButton.addEventListener('pointerdown', (e) => this.grasp(e.pointerId));
     this.pickButton.addEventListener('click', () => this.pick());
     document.getElementById('open-bench')!.addEventListener('click', () => this.toggleBench(true));
     document.getElementById('open-book')!.addEventListener('click', () => this.toggleBench(true, 'carnet'));
@@ -330,9 +360,10 @@ export class Game {
       } else if (e.code === 'Escape' && this.bench.open) {
         this.toggleBench(false);
       } else if (e.code === 'KeyE' && !this.bench.open) {
+        this.grasp(-1);
         this.pick();
       } else if (e.code === 'KeyF' && !this.bench.open) {
-        this.pull = true;
+        this.press(-1);
         this.use();
       } else if (e.code === 'KeyR' && !this.bench.open) {
         this.cycle(1);
@@ -382,6 +413,29 @@ export class Game {
       this.later(1.9, () => this.toast(`Le sol a tremblé. Une clarté monte, ${this.bearing(x, z)}.`));
     };
     if (world.folk) world.folk.onNews = (n) => (n === 'prendre' ? this.sound.play('prendre') : this.discover(n));
+    this.animals.folk = () => [...(this.world.folk?.people ?? []), ...(this.world.settlers?.guests ?? [])].filter((q) => q.group.visible).map((q) => q.at);
+    this.animals.onSplash = (at) => {
+      this.effects.particles.burst('embrun', at, 14);
+      if (this.started && at.distanceTo(this.eye) < 40) this.sound.play('souffle');
+    };
+    this.animals.onCall = (a, what) => {
+      const { position } = a.object, far = position.distanceTo(this.eye);
+      if (!this.started || far > 26) return;
+      if (what === 'envol') {
+        this.sound.flush(1 - Math.min(0.7, far / 30));
+        if (a.species === 'sarcelle') this.effects.particles.burst('embrun', position, 12);
+      } else if (what === 'bele') this.sound.play('bele');
+      else if (what === 'grogne') {
+        this.sound.play('grognement');
+        this.effects.particles.burst('poussiere', position, 6);
+      } else {
+        // Une bourrade : on recule, on perd un peu de chaleur, jamais ce que l'on porte.
+        this.sound.play('frapper');
+        this.player.push(new THREE.Vector3(this.eye.x - position.x, 0, this.eye.z - position.z).normalize(), 5.5);
+        this.vitals.shake(0.12);
+        this.toast('Il t’a bousculé et file déjà. Un pas de côté aurait suffi.');
+      }
+    };
     this.animals.onFlush = (at) => this.started && this.sound.flush(1 - Math.min(0.7, at.distanceTo(this.eye) / 30));
   }
 
@@ -513,7 +567,8 @@ export class Game {
     if (reach) label(this.pickButton, 'E', reach);
     this.gesture = free ? this.findGesture() : null;
     this.useButton.hidden = !this.gesture;
-    if (this.gesture) label(this.useButton, 'F', this.gesture.label);
+    if (this.gesture) label(this.useButton, 'F', this.gesture.label, typeof this.gesture.again === 'number' ? this.gesture.again : 0);
+    this.insist(dt);
     const taut = this.line?.phase === 'combat' ? this.line.tension : 0;
     this.useButton.classList.toggle('taut', taut > 0);
     this.useButton.classList.toggle('hot', taut > 0.8);
@@ -1014,7 +1069,7 @@ export class Game {
     const rack = this.camp.near('fumoir', this.eye, 2.5, this.forward);
     if (rack && smoke(m)) {
       if (!this.burning(rack)) return { label: 'Suspendre', run: () => this.toast('Pas de fumée, rien ne sèche. Tiens d’abord ce qui brûle, et allume dessous.') };
-      return { label: 'Suspendre', motion: 'poser', run: () => {
+      return { label: 'Suspendre', motion: 'poser', again: Math.min(this.bag.count(m.key), this.camp.spare(rack)), run: () => {
         if (!this.bag.count(m.key)) return;
         if (!this.camp.load(rack, m, this.climate.days)) return this.toast('La claie est pleine. Laisse faire la fumée.');
         this.spend(m);
@@ -1044,7 +1099,7 @@ export class Game {
       ? { label: 'Cuire', run: () => this.toast(m.melts ? 'Elle noircit, et rien de plus. Il faudrait une chaleur enfermée.' : 'La terre sèche, craque, et reste de la terre. Il faudrait une chaleur enfermée.') } : null;
     if (heatOf(m) > this.camp.heat(four)) return { label: 'Mettre au four', run: () => this.toast('La braise n’est pas assez vive : la pierre noircirait, et rien de plus. Il faudrait lui donner du souffle.') };
     if (!this.burning(four)) return { label: 'Mettre au four', run: () => this.toast('La voûte est froide. Tiens d’abord ce qui brûle, face à la gueule, et allume.') };
-    return { label: 'Mettre au four', motion: 'poser', run: () => {
+    return { label: 'Mettre au four', motion: 'poser', again: Math.min(this.bag.count(m.key), this.camp.spare(four)), run: () => {
       if (!this.bag.count(m.key)) return;
       if (!this.camp.load(four, m, this.climate.days)) return this.toast('Le four est plein. Laisse finir cette fournée.');
       this.spend(m);
@@ -1078,7 +1133,7 @@ export class Game {
     if (m.plan === 'eau') {
       if (this.camp.moist(plot, days)) return { label: 'Arroser', run: () => this.toast('La terre est encore sombre : elle a ce qu’il lui faut.') };
       if (!plot.crop) return { label: 'Arroser', run: () => this.toast('Rien n’est semé ici.') };
-      return { label: 'Arroser', motion: 'poser', run: () => {
+      return { label: 'Arroser', motion: 'poser', again: true, run: () => {
         if (!this.spend(m)) return;
         this.sound.play('eau');
         this.effects.particles.burst('embrun', new THREE.Vector3(plot.x, heightAt(plot.x, plot.z) + 0.3, plot.z), 14);
@@ -1089,7 +1144,7 @@ export class Game {
       } };
     }
     if (plot.crop) return null;
-    if (sprouts(m)) return { label: `Semer : ${m.name}`, motion: 'poser', run: () => {
+    if (sprouts(m)) return { label: `Semer : ${m.name}`, motion: 'poser', again: true, run: () => {
       if (!this.spend(m)) return;
       this.sound.play('creuser');
       const crop: Crop = { matter: m, since: this.climate.days, water: [] };
@@ -1419,6 +1474,38 @@ export class Game {
     this.announce(s.matter.name);
   }
 
+  /** Début d'un appui : le geste proposé à cet instant est le seul que l'appui pourra répéter. */
+  private press(finger: number): void {
+    this.pull = true;
+    this.finger = finger;
+    this.series = this.gesture?.label ?? '';
+    this.wait = HOLD;
+  }
+
+  private grasp(finger: number): void {
+    this.grip = finger;
+    this.reach = HOLD;
+  }
+
+  /** L'appui dure : on recommence. Une pièce après l'autre pour ce qui se pose, coup après coup pour ce qui se frappe. */
+  private insist(dt: number): void {
+    const g = this.gesture;
+    if (this.pull && !this.line && !this.bench.open && g?.again && g.label === this.series) {
+      this.wait -= dt;
+      if (this.wait <= 0 && g.motion !== 'poser') this.use();
+      else if (this.wait <= 0) {
+        this.wait = PACE;
+        g.run();
+        if (!this.hand.busy) this.hand.play('poser');
+      }
+    }
+    // Garder le doigt posé ramasse, en marchant, tout ce qui passe à portée.
+    if (this.grip !== null && (this.reach -= dt) <= 0 && this.target && !this.bench.open) {
+      this.reach = PACE;
+      this.pick();
+    }
+  }
+
   private use(): void {
     // La ligne passe avant la fin du geste précédent : le poisson n'attend pas.
     if ((this.hand.busy && this.line?.phase !== 'prise') || this.bench.open || !this.gesture) return;
@@ -1487,7 +1574,7 @@ export class Game {
     if (m && share === null) return null;
     if (!vein.left) return { label: 'Tâter la roche', run: () => this.toast('La veine est vidée. Il s’en ouvrira une autre, ailleurs.') };
     if (!m) return this.suggest() ?? { label: `Tâter la ${name}`, run: () => this.toast('Elle court dans la roche, et ne s’arrache pas à la main. Il faudrait du lourd, ou mieux, une pointe de métal au bout d’un manche.') };
-    return { label: `Entamer la ${name}`, motion: 'frapper', run: () => this.mine(vein, m, share!) };
+    return { label: `Entamer la ${name}`, motion: 'frapper', again: true, run: () => this.mine(vein, m, share!) };
   }
 
   private mine(vein: Vein, m: Matter, share: number): void {
@@ -1668,7 +1755,7 @@ export class Game {
     // Ce qui doit être bâti n'est pas une arme : un crabe de passage ne doit pas voler le geste.
     const bite = familyOf(m) === 'camp' ? 0 : Math.max(uses.trancher, uses.frapper * 0.6), keen = keenness(m);
     const prey = this.animals.within(this.eye, this.forward, m.plan === 'lance' ? 2.8 : 1.9);
-    if (prey && bite > ABLE) return { label: `Frapper le ${prey.kind.name}`, motion: m.plan === 'lance' || m.plan === 'couteau' ? 'piquer' : 'frapper', run: () => {
+    if (prey && bite > ABLE) return { label: `Frapper ${prey.kind.name}`, motion: m.plan === 'lance' || m.plan === 'couteau' ? 'piquer' : 'frapper', run: () => {
       this.wound(prey, bite * keen * 1.3);
       this.blunt(m, 0.5);
     } };
@@ -1678,13 +1765,13 @@ export class Game {
     const fire = this.effects.fireNear(this.eye, 2.6);
     if (fire) {
       const cooked = cook(m);
-      if (cooked) return { label: m.plan ? 'Réchauffer' : 'Cuire', motion: 'poser', run: () => this.roast(m, cooked) };
+      if (cooked) return { label: m.plan ? 'Réchauffer' : 'Cuire', motion: 'poser', again: this.bag.count(m.key), run: () => this.roast(m, cooked) };
       if (!m.plan && m.props.inflammabilite > 0.3) {
-        return { label: 'Nourrir le feu', motion: 'poser', run: () => this.spend(m) && this.effects.feed(fire, burnTime(m) * (1 + 0.5 * this.skill('feu')) * this.shielded(fire.mesh.position.x, fire.mesh.position.z)) };
+        return { label: 'Nourrir le feu', motion: 'poser', again: this.bag.count(m.key), run: () => this.spend(m) && this.effects.feed(fire, burnTime(m) * (1 + 0.5 * this.skill('feu')) * this.shielded(fire.mesh.position.x, fire.mesh.position.z)) };
       }
     }
     const tree = this.world.forest.at(this.eye, this.forward);
-    if (tree >= 0 && bite > ABLE) return { label: 'Entailler l’arbre', motion: 'frapper', run: () => this.chop(tree, bite * keen * (EDGE[m.plan ?? ''] ?? 1)) && this.blunt(m) };
+    if (tree >= 0 && bite > ABLE) return { label: 'Entailler l’arbre', motion: 'frapper', again: true, run: () => this.chop(tree, bite * keen * (EDGE[m.plan ?? ''] ?? 1)) && this.blunt(m) };
     const stone = ashore && wearOf(m).dull ? this.whetstone() : null;
     if (stone) return { label: `Affûter : ${m.name}`, motion: 'affuter', run: () => this.hone(m, stone === 'etabli') };
 
@@ -1850,33 +1937,34 @@ export class Game {
     this.sound.play('frapper');
     // Le coup est parti pendant qu'elle fuyait, ou elle est déjà tombée.
     if (a.gone > 0) return;
+    if (a.kind.spared) {
+      this.animals.hurt(a, 0);
+      if (!a.kind.placid) return;
+      this.sound.play('carapace');
+      return this.toast('La carapace a sonné. Elle n’a pas même tourné la tête.');
+    }
     if (this.animals.hurt(a, damage)) this.later(FALL, () => this.carve(a));
   }
 
   /** Ce que laisse une bête abattue. */
   private carve(a: Animal): void {
-    this.beasts.take(a.species);
-    const { x, z } = a.object.position;
-    this.items.drop(BASES.chair, x, z);
-    if (a.species === 'crabe') return;
-    if (a.species === 'rale') {
-      this.items.drop(BASES.os, x + 0.25, z - 0.2);
-      return;
-    }
-    if (!this.bag.list().some((s) => usesOf(s.matter).trancher >= 0.4)) {
-      return this.toast('Sans lame, tu ne sauves qu’un peu de chair.');
-    }
-    this.items.drop(BASES.chair, x + 0.3, z + 0.2);
-    this.items.drop(BASES.peau, x - 0.35, z + 0.15);
-    this.items.drop(BASES.os, x + 0.1, z - 0.35);
-    this.discover('depouille');
+    const { species } = a, { x, z } = a.object.position, blade = this.bag.list().some((s) => usesOf(s.matter).trancher >= 0.4), all = spoils(species, blade);
+    this.beasts.take(species);
+    // Tombée à l'eau, elle flotte : on la retrouve au bord.
+    all.forEach((id, i) => {
+      const r = i && 0.22 + 0.055 * i, at = i * 2.4;
+      this.items.drop(BASES[id], x + Math.sin(at) * r, z + Math.cos(at) * r);
+    });
+    if (wasted(species, blade)) return this.toast('Sans lame, tu n’en sauves qu’une part.');
+    if (all.includes('peau')) this.discover('depouille');
   }
 
   private roast(raw: Matter, cooked: Matter): void {
     if (!this.spend(raw)) return;
     this.sound.play('cuire');
     this.gain(cooked);
-    this.hold(cooked);
+    // Tant qu'il en reste à cuire, c'est le cru que l'on garde en main.
+    if (!this.bag.count(raw.key)) this.hold(cooked);
     this.discover('cuisson');
   }
 
@@ -2223,12 +2311,16 @@ export class Game {
     }
   }
 
-  private assemble(parts: Matter[]): Assembly | null {
+  /** `n` fois de suite, tant que les pièces suffisent ; un effet imprévu arrête la série. */
+  private assemble(parts: Matter[], n = 1): Assembly | null {
     if (!canAssemble(parts) || !this.bag.take(parts)) return null;
     const result = assemble(parts);
     this.sound.play(result.effect ? CUES[result.effect.kind] : 'assembler');
-    if (!result.effect) this.receive(result.item);
-    else this.unleash(result.item, result.effect, parts);
+    if (!result.effect) {
+      let made = 1;
+      while (made < n && this.bag.take(parts)) made++;
+      this.receive(result.item, made);
+    } else this.unleash(result.item, result.effect, parts);
     if (result.plan?.id === 'fanal') this.oil = LAMP_SECONDS;
     if (result.plan) this.discover(result.plan.id);
     return result;

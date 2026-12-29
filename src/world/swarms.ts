@@ -42,8 +42,9 @@ export class Swarms {
   private readonly butterflies: THREE.Mesh;
   private readonly fireflies: THREE.Mesh;
   private readonly fish: THREE.Mesh;
+  private readonly bats: THREE.Mesh;
   /** Part des papillons et des lucioles dehors, 0 à 1. */
-  private readonly out: N = uniform(new THREE.Vector2());
+  private readonly out: N = uniform(new THREE.Vector3());
 
   constructor(q: Quality, tex: Textures) {
     const seed: N = attribute('seed', 'vec4');
@@ -79,6 +80,23 @@ export class Swarms {
     })() as N;
     const many = q.smallShadows ? 60 : 34;
     this.butterflies = swarm(wing, seeds(many, 5), flutter);
+
+    // Chauves-souris : au crépuscule, au-dessus des cimes, en crochets brusques.
+    const skin = new THREE.BufferGeometry();
+    skin.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.012, 0.05, 0.02, 0, 0, 0, -0.012, -0.06, -0.02, 0, 0, 0.14, 0, 0.055, 0.11, 0, -0.05, 0.29, 0, -0.015, -0.14, 0, 0.055, -0.11, 0, -0.05, -0.29, 0, -0.015], 3));
+    skin.setIndex([0, 1, 2, 0, 2, 3, 0, 4, 1, 1, 4, 5, 1, 5, 2, 4, 6, 5, 0, 3, 7, 3, 8, 7, 3, 2, 8, 7, 8, 9]);
+    skin.computeVertexNormals();
+    const dusk = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.9, color: 0x1b1513 });
+    dusk.positionNode = Fn(() => {
+      const t: N = time.mul(0.62).add(seed.w.mul(90)), turn = (u: N): N => vec2(sin(u.mul(1.1)).mul(5.5).add(sin(u.mul(2.7).add(seed.x.mul(6))).mul(1.7)), cos(u.mul(0.83)).mul(5.5).add(cos(u.mul(3.1).add(seed.y.mul(6))).mul(1.5)));
+      const free: N = seed.xy.mul(AREA * 2).add(turn(t)), flat: N = free.sub(floor(free.sub(cameraPosition.xz as N).div(AREA * 2).add(0.5)).mul(AREA * 2)).toVar();
+      const land: N = (texture(tex.height, flat.div(WORLD_SIZE).add(0.5)) as N).level(0).toVar(), dir: N = turn(t.add(0.03)).sub(turn(t)).normalize().toVar();
+      const flap: N = sin(time.mul(31).add(seed.z.mul(40))), p: N = positionGeometry, far: N = flat.distance((cameraPosition as N).xz);
+      const size: N = this.out.z.mul(smoothstep(AREA, AREA * 0.75, far)).mul(smoothstep(0.02, 0.25, land.a)).mul(1.15);
+      const y: N = p.y.add(p.x.abs().mul(flap).mul(0.75)), x: N = p.x.mul(float(1).sub(flap.abs().mul(0.25)));
+      return vec3(flat.x, land.r.add(seed.z.mul(4).add(5.5)).add(sin(t.mul(4.3)).mul(0.9)), flat.y).add(vec3(dir.y.mul(x).add(dir.x.mul(p.z)), y, dir.y.mul(p.z).sub(dir.x.mul(x))).mul(size));
+    })() as N;
+    this.bats = swarm(skin, seeds(q.smallShadows ? 14 : 9, 12), dusk);
 
     // Lucioles : un point de lumière verte qui s'allume et s'éteint.
     const glow = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
@@ -138,20 +156,21 @@ export class Swarms {
       const [x, z, floor] = homes[Math.floor(i / 3 / shoal)];
       return [x, floor + 0.22, z][i % 3];
     }), 3));
-    this.group.add(this.butterflies, this.fireflies, this.fish);
+    this.group.add(this.butterflies, this.fireflies, this.fish, this.bats);
   }
 
   /** L'insecte qu'on a autour de soi, s'il y en a. */
-  about(eye: THREE.Vector3): 'papillon' | 'luciole' | null {
+  about(eye: THREE.Vector3): 'papillon' | 'luciole' | 'chauvesouris' | null {
     if (jungle(eye.x, eye.z, heightAt(eye.x, eye.z)) < 0.25) return null;
-    const { x, y } = this.out.value as THREE.Vector2;
-    return x > 0.5 ? 'papillon' : y > 0.5 ? 'luciole' : null;
+    const { x, y, z } = this.out.value as THREE.Vector3;
+    return x > 0.5 ? 'papillon' : z > 0.6 ? 'chauvesouris' : y > 0.5 ? 'luciole' : null;
   }
 
   /** `day` : 1 en plein jour, 0 la nuit ; la pluie met tout le monde à l'abri. `stir` : part des insectes en vie à cette saison. */
   update(day: number, rain: number, eye: THREE.Vector3, stir = 1): void {
     const dry = Math.max(0, 1 - rain * 3) * stir, ease = (v: number) => Math.max(0, Math.min(1, v));
-    this.out.value.set(ease((day - 0.45) * 3) * dry, ease((0.42 - day) * 5) * dry);
+    this.out.value.set(ease((day - 0.45) * 3) * dry, ease((0.42 - day) * 5) * dry, ease((0.5 - day) * 6) * ease((day - 0.03) * 14) * dry);
+    this.bats.visible = this.out.value.z > 0.01;
     this.butterflies.visible = this.out.value.x > 0.01;
     this.fireflies.visible = this.out.value.y > 0.01;
     this.fish.visible = eye.z > (isle.id === 'grande' ? LAGOON.z - 48 : 20);

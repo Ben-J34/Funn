@@ -18,7 +18,8 @@ export type BaseId = 'pierre' | 'bois' | 'liane' | 'algue' | 'silex' | 'fougere'
   | 'chair' | 'peau' | 'os' | 'toile' | 'cuivre' | 'fer' | 'poisson' | 'lanterne'
   | 'bambou' | 'sel' | 'nacre' | 'obsidienne' | 'igname' | 'minerai'
   | 'palourde' | 'loupe' | 'etoile'
-  | 'lourde' | 'rouge' | 'etain' | 'ferbrut' | 'astre';
+  | 'lourde' | 'rouge' | 'etain' | 'ferbrut' | 'astre'
+  | 'graisse' | 'corne' | 'plume';
 
 export interface Matter {
   /** Identité d'empilement : deux matières de même clé sont interchangeables. */
@@ -100,6 +101,15 @@ export const BASES: Record<BaseId, Matter> = {
   os: { ...base('os', 'Os', 0.3, {
     durete: 0.62, inflammabilite: 0.06, souplesse: 0.08, vivant: 0.08, instabilite: 0.05,
   }), masculine: true },
+  graisse: base('graisse', 'Graisse', 0.3, {
+    durete: 0.06, inflammabilite: 0.92, souplesse: 0.56, vivant: 0.14, instabilite: 0.07,
+  }),
+  corne: base('corne', 'Corne', 0.25, {
+    durete: 0.67, inflammabilite: 0.09, souplesse: 0.09, vivant: 0.04, instabilite: 0.03,
+  }),
+  plume: base('plume', 'Plumes', 0.06, {
+    durete: 0.03, inflammabilite: 0.5, souplesse: 0.8, vivant: 0.08, instabilite: 0.04,
+  }),
   // La pêche. Le second ne monte que la nuit, au large. Les autres espèces : `fish.ts`.
   poisson: { ...base('poisson', 'Sar', 0.5, {
     durete: 0.14, inflammabilite: 0.08, souplesse: 0.5, vivant: 0.54, instabilite: 0.14,
