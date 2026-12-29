@@ -5,7 +5,7 @@ import { BASES, type Matter } from '../craft/matter';
 import { kindOf, shelterBeds, shelterState, SIDES } from '../craft/shelter';
 import { isDread, isGift, type Sign } from '../survival/meeting';
 import { visitAt } from '../survival/ties';
-import { GUESTS, Hamlet, REACH, stores, type Guest, type Site, type Village } from '../survival/village';
+import { COSY, GUESTS, Hamlet, comforts, REACH, stores, type Guest, type Site, type Village } from '../survival/village';
 import type { Camp, Structure } from './camp';
 import type { Chore, Step } from './agenda';
 import { Company, type Anyone, type Mind, type Solid, type Visitor } from './company';
@@ -13,6 +13,7 @@ import type { Folk } from './folk';
 import type { Items } from './items';
 import type { Person } from './people';
 import { JETTY } from './steading';
+import { PEN } from './homestead';
 import { between, dice, hello } from './whims';
 
 /**
@@ -26,7 +27,7 @@ const FAR = 62;
 const HURT = 80;
 
 /** Ce que le jeu doit savoir. */
-export type Word = 'voisin' | 'village' | 'vient' | 'feu';
+export type Word = 'voisin' | 'bourg' | 'village' | 'vient' | 'feu';
 export interface Answer { text: string; taken: boolean }
 
 export class Settlers extends Company<Anyone> {
@@ -76,8 +77,9 @@ export class Settlers extends Company<Anyone> {
     const of = (plan: Matter['plan']) => near.find((s) => s.matter.plan === plan);
     this.site = {
       beds: near.reduce((n, s) => n + (kindOf(s.matter) ? shelterBeds(s.matter, s.parts ?? []) : 0), 0),
-      store: this.heart?.stash ?? null, bench: of('atelier')?.stash ?? null, jetty: !!of('ponton'), well: !!of('puits'),
-      plots: near.filter((s) => s.matter.plan === 'parcelle'), friend,
+      store: this.heart?.stash ?? null, bench: of('atelier')?.stash ?? null, jetty: !!of('ponton'), well: !!of('puits') || near.some((s) => (s.matter.plan === 'citerne' || s.matter.plan === 'conduite') && this.camp.wet(s)),
+      plots: near.filter((s) => s.matter.plan === 'parcelle'), friend, fire: !!of('foyer') || !!of('four'), lamp: !!of('reverbere'),
+      herds: near.flatMap((s) => (s.herd ? [s.herd] : [])), piped: near.some((s) => s.crop && this.camp.irrigated(s)),
       mend: (panel) => {
         const s = near.find((c) => kindOf(c.matter) === 'cabane' && shelterState(c.matter, c.parts ?? []).walls < SIDES.cabane);
         if (s) this.camp.fit(s, panel);
@@ -105,6 +107,7 @@ export class Settlers extends Company<Anyone> {
       // Au retour d'une traversée, des jours ont passé sans toi.
       this.rules.advance(this.site!, days, !this.fresh || this.rules.late(days) < 1);
       this.fresh = false;
+      if (this.rules.folk.length && comforts(this.site!, days).length >= COSY) this.onWord('bourg');
       this.invite(v, days);
     }
     if (!this.heart) return;
@@ -228,8 +231,9 @@ export class Settlers extends Company<Anyone> {
       const mat = this.mat(), spot = mat && Math.hypot(mat.x - heart.x, mat.z - heart.z) < REACH ? this.beside(mat.x, mat.z, 1.5) : null;
       if (spot) add('large', { curiosite: 1, compagnie: 0.4 }, 2.2, [spot, { long: 14, squat: 1, acts: ['tete', 'pince'] }], [{ ...spot, yaw: 0 }, { long: 8, acts: ['salut', 'designe', 'oui'] }]);
     } else if (who === 'semeuse') {
-      const plot = any(of('parcelle')), well = of('puits')[0], bed = plot && (by(plot, 0.45, 1.1) ?? by(plot, -0.5, -1.1));
+      const plot = any(of('parcelle')), well = of('puits')[0] ?? of('citerne')[0], pen = this.around.find((s) => s.herd), bed = plot && (by(plot, 0.45, 1.1) ?? by(plot, -0.5, -1.1));
       add('terre', { ouvrage: 0.8 }, dry * 1.1, [bed, { long: 26, squat: 0.6, acts: ['ramasser', 'petrit'] }]);
+      if (pen) add('betes', { ouvrage: 0.8, compagnie: 0.4 }, dry * 1.3, [store, { long: 4, acts: ['ramasser'], take: BASES.epis }], [this.beside(pen.x, pen.z, PEN.r + 0.45), { long: 16, acts: ['tendre', 'ramasser', 'hanches'], take: null }]);
       if (well) add('eau', { ouvrage: 0.9 }, dry * 1.15, [by(well, 0, 1.15), { long: 9, acts: ['noue'], take: POT() }], [bed, { long: 9, acts: ['ramasser'], take: null }]);
       add('recolte', { ouvrage: 0.9 }, 1, [bed, { long: 14, acts: ['ramasser'], take: BASES.igname }], [store, { long: 5, acts: ['ramasser'], take: null }]);
     } else if (who === 'charpentier') {

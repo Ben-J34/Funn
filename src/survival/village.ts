@@ -1,6 +1,7 @@
 import { assemble, usesOf } from '../craft/assemble';
 import type { Bag } from '../craft/bag';
 import { BASES, type Matter } from '../craft/matter';
+import { feed, given, hungry, take, tempts, type Herd } from './herd';
 import { growth, damp, reap, sprouts, type Crop } from './garden';
 import type { Sign } from './meeting';
 import { edible } from './voyage';
@@ -40,6 +41,11 @@ export interface Site {
   plots: { crop?: Crop }[];
   /** Les gens du foyer te font une place au feu. */
   friend: boolean;
+  /** Un feu, une lampe de chemin, des bêtes, une parcelle que l'eau atteint seule. */
+  fire?: boolean;
+  lamp?: boolean;
+  herds?: Herd[];
+  piped?: boolean;
   /** Ferme un côté ouvert d'une cabane ; faux s'il n'y en a pas. */
   mend: (panel: Matter) => boolean;
 }
@@ -56,6 +62,29 @@ const CALLS: Record<Guest, (s: Site) => boolean> = {
 
 const food = (b: Bag | null): number => b?.list().reduce((n, { matter, count }) => n + (edible(matter) ? count : 0), 0) ?? 0;
 const size = (b: Bag): number => b.list().reduce((n, s) => n + s.count, 0);
+
+/** Ce qui fait qu'il fait bon vivre quelque part ; il en suffit de `COSY` pour que cela se sente. */
+export type Comfort = 'eau' | 'feu' | 'lampe' | 'table' | 'betes' | 'champ';
+export const COMFORTS: Comfort[] = ['eau', 'feu', 'table', 'lampe', 'champ', 'betes'];
+export const COSY = 4;
+const VARIED = 3;
+export function comforts(s: Site, days: number): Comfort[] {
+  const has: Record<Comfort, boolean> = {
+    eau: s.well, feu: !!s.fire, lampe: !!s.lamp, champ: !!s.piped,
+    table: (s.store?.list().filter((x) => edible(x.matter)).length ?? 0) >= VARIED,
+    betes: !!s.herds?.some((h) => !hungry(h, days)),
+  };
+  return COMFORTS.filter((c) => has[c]);
+}
+/** Ce qu'une main montre, quand il manque cela. */
+const LACKS: Record<Comfort, string> = {
+  eau: 'creuse du geste un trou très profond, puis boit dans sa main vide',
+  feu: 'tend ses paumes vers un feu qui n’est pas là, et frissonne exprès',
+  table: 'compte ce qu’il y a au grenier : toujours la même chose, sur un seul doigt',
+  lampe: 'marche à tâtons, les yeux fermés, et rit en se cognant dans la nuit',
+  champ: 'suit du doigt une ligne qui descend, longue, jusqu’à la terre des semis',
+  betes: 'imite un bêlement, puis un battement d’ailes, et dessine un cercle au sol',
+};
 
 export type Want = 'grenier' | 'vivres' | 'toit' | 'metier';
 
@@ -136,12 +165,21 @@ export class Hamlet {
     if (deal) this.onTale(now, `Le passeur a ramé jusqu’à la pirogue. Au village, une chose venue du large : ${deal.left.name.toLowerCase()}.`);
   }
 
+  /** Rien d'important ne manquait, au dernier compte. */
+  private cosy: boolean | null = null;
   private step(s: Site, now: number, pace: number): void {
-    const store = s.store!;
+    const store = s.store!, good = comforts(s, now).length, cosy = good >= COSY;
+    if (cosy !== this.cosy) {
+      const was = this.cosy;
+      this.cosy = cosy;
+      // Au premier regard d'une partie reprise, rien n'est nouveau.
+      if (cosy && was === false) this.onTale(now, 'Au village, on a chanté en travaillant. Rien d’important n’y manque.');
+    }
     // Chacun mange une fois par jour, moins quand l'ouvrage ralentit.
     this.owed += this.folk.length * STEP * pace;
     for (; this.owed >= 1; this.owed--) {
-      const meal = store.list().filter((x) => edible(x.matter)).sort((a, b) => usesOf(a.matter).nourrir - usesOf(b.matter).nourrir)[0]?.matter;
+      // S'il y a des bêtes, on mange d'abord ce dont elles ne voudraient pas.
+      const spare = (m: Matter) => usesOf(m).nourrir + (s.herds?.length && tempts(m) ? 1 : 0), meal = store.list().filter((x) => edible(x.matter)).sort((a, b) => spare(a.matter) - spare(b.matter))[0]?.matter;
       this.hungry = !meal;
       if (!meal) {
         this.owed = 1;
@@ -152,7 +190,7 @@ export class Hamlet {
     }
     if (food(store)) this.hungry = false;
     for (const { who } of this.folk) {
-      const n = (this.done[who] ?? 0) + STEP * pace * (this.hungry ? 0.4 : 1);
+      const n = (this.done[who] ?? 0) + STEP * pace * (this.hungry ? 0.4 : 1 + (EASE * good) / COMFORTS.length);
       this.done[who] = n % LONG[who];
       if (n >= LONG[who]) this.labour(who, s, now);
     }
@@ -161,8 +199,26 @@ export class Hamlet {
   private labour(who: Guest, s: Site, now: number): void {
     const store = s.store!, room = size(store) < FULL;
     if (who === 'passeur' && s.jetty && room) store.add(BASES.poisson);
-    if (who === 'semeuse') this.tend(s, store, room, now);
+    if (who === 'semeuse' && !this.herd(s, store, room, now)) this.tend(s, store, room, now);
     if (who === 'charpentier' && s.bench) this.carve(s, s.bench);
+  }
+
+  /** Garnir une auge qui baisse, tant qu'il reste de quoi manger, et rapporter les œufs. */
+  private herd(s: Site, store: Bag, room: boolean, now: number): boolean {
+    for (const h of s.herds ?? []) {
+      const low = h.fed - now < 0.5 && food(store) > this.folk.length, hay = low ? store.list().filter((x) => tempts(x.matter) && x.count > 1).sort((a, b) => b.count - a.count)[0]?.matter : null;
+      if (hay) {
+        for (let i = 0; i < ARMFUL && store.count(hay.key) > 1 && feed(h, now); i++) store.take([hay]);
+        return true;
+      }
+      const n = room && h.species === 'rale' ? given(h, now) : 0;
+      if (n) {
+        take(h, n, now);
+        store.add(BASES.oeuf, n);
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Récolter ce qui est mûr en gardant de quoi replanter, semer ce qui est nu, arroser ce qui a soif. */
@@ -195,7 +251,7 @@ export class Hamlet {
   }
 
   /** Ce que montrent ses mains quand on le salue. */
-  mime(who: Guest, s: Site): { sign: Sign; text: string } {
+  mime(who: Guest, s: Site, days = this.seen): { sign: Sign; text: string } {
     const he = who === 'semeuse' ? 'Elle' : 'Il', want = this.want(s);
     if (this.hungry || (s.store && food(s.store) < this.folk.length)) return { sign: 'mange', text: `${he} porte ses doigts à sa bouche, puis montre le grenier. Il sonne creux.` };
     if (who === 'passeur' && !s.jetty) return { sign: 'non', text: 'Il montre l’eau, puis ses pieds mouillés. Le ponton lui manque.' };
@@ -203,11 +259,17 @@ export class Hamlet {
     if (who === 'semeuse' && !s.well) return { sign: 'souffle', text: 'Elle montre la terre claire, puis un trou qu’elle creuse du geste, très profond.' };
     if (who === 'charpentier' && !s.bench) return { sign: 'tranche', text: 'Il frappe le vide du tranchant de la main : il cherche son établi.' };
     if (want === 'toit') return { sign: 'dresse', text: `${he} dresse un poteau invisible, joint les mains en pointe, et compte sur ses doigts : une place de plus.` };
+    const have = comforts(s, days), lack = COMFORTS.find((c) => !have.includes(c));
+    if (this.folk.length === GUESTS.length && have.length < COSY && lack) return { sign: 'non', text: `${he} ${LACKS[lack]}.` };
     return { sign: 'coeur', text: { passeur: 'Il montre le large, écarte les mains, un peu trop : le poisson était grand comme ça.', semeuse: 'Elle ouvre la main. Trois graines, et de la terre sous les ongles.', charpentier: 'Il passe le pouce sur une planche, et te la fait toucher. Elle est lisse.' }[who] };
   }
 }
 
 /** Jours de travail pour une chose faite. */
+/** Ce que gagne l'ouvrage quand il ne manque rien. */
+const EASE = 0.6;
+/** Ce que la semeuse porte à l'auge en une fois. */
+const ARMFUL = 4;
 const LONG: Record<Guest, number> = { passeur: 0.5, semeuse: 0.25, charpentier: 0.375 };
 
 /** Ce qui se range au grenier : ce qui se mange, et ce qui se sème. */

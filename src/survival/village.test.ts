@@ -6,9 +6,10 @@ import { dulled } from '../craft/wear';
 import { FOLK } from './meeting';
 import { growth, type Crop } from './garden';
 import { DAWN } from './climate';
+import { founded, hungry } from './herd';
 import { parse } from './save';
 import { edible } from './voyage';
-import { GUESTS, Hamlet, WELCOME, readVillage, stores, type Site } from './village';
+import { COSY, GUESTS, Hamlet, WELCOME, comforts, readVillage, stores, type Site } from './village';
 
 const { bois, liane, poisson, igname, pierre, baies } = BASES;
 const claie = assemble([bois, bois, liane]).item;
@@ -119,4 +120,25 @@ it('affûte les lames laissées sur l’établi, sans les amincir', () => {
   const h = new Hamlet({ folk: [{ who: 'charpentier', since: 10 }], seen: 10, done: {}, owed: 0, turn: 0 }, 10), s = site({ bench: bag([dead, 1]) });
   h.advance(s, 13, true);
   expect([s.bench!.count(hache.key), s.bench!.count(dead.key)]).toEqual([1, 0]);
+});
+
+it('travaille mieux quand il fait bon vivre, et le raconte une fois', () => {
+  const ease = { fire: true, lamp: true, piped: true }, plain = full(), cosy = full(), tales: string[] = [], a = site({ store: bag([poisson, 14]) }), b = site({ store: bag([poisson, 14]), ...ease });
+  expect(comforts(a, 10)).toEqual(['eau']);
+  expect(comforts(b, 10).length).toBe(COSY);
+  cosy.onTale = (_, t) => void tales.push(t);
+  plain.advance(a, 13, true);
+  cosy.advance(site(), 10.2, true);
+  cosy.advance(b, 13, true);
+  expect(b.store!.count(poisson.key)).toBeGreaterThan(a.store!.count(poisson.key));
+  expect(tales.filter((t) => t.includes('chanté')).length).toBe(1);
+  expect(plain.mime('passeur', a, 13).text).toContain('paumes');
+});
+
+it('garnit l’auge et rapporte les œufs, sans vider le grenier', () => {
+  const herd = { ...founded('rale', 10), n: 3 }, s = site({ store: bag([poisson, 8], [BASES.epis, 16]), herds: [herd], plots: [] });
+  full().advance(s, 14, true);
+  expect(hungry(herd, 13.5)).toBe(false);
+  expect(s.store!.count('oeuf')).toBeGreaterThan(0);
+  expect(s.store!.count('epis')).toBeGreaterThan(0);
 });

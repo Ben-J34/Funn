@@ -275,6 +275,13 @@ body:has(#intro:not(.gone)) :is(#stats, #toast, #shade, #bench) { z-index: 11; }
 .knacks button { display: grid; align-content: start; gap: 3px; min-height: 64px; padding: 10px 12px; text-align: left; border-color: var(--ember); background: rgb(240 163 94 / 0.1); }
 .knacks b { font: 400 17px/1.2 Georgia, serif; }
 .knacks span { font-size: 14px; line-height: 1.35; color: var(--dim); }
+.needs { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; margin: 12px 0 14px; }
+.needs button { display: grid; align-content: start; gap: 5px; min-height: 58px; padding: 8px 9px; text-align: left; font-size: 13px; line-height: 1.15; background: none; }
+.needs i { display: flex; gap: 4px; }
+.needs s { width: 7px; height: 7px; border: 1px solid var(--dim); border-radius: 50%; }
+.needs s.on { border-color: var(--ember); background: var(--ember); }
+.needs small { font-size: 11px; color: var(--dim); }
+.needs button[aria-pressed='true'] { border-color: var(--ember); background: rgb(240 163 94 / 0.12); }
 .idea { position: relative; padding: 14px 0; border-top: 1px solid var(--line); }
 .idea > small { float: right; margin: 3px 0 0 10px; font-size: 12px; color: var(--dim); }
 .idea strong { font: 400 19px/1.2 Georgia, serif; }

@@ -2,6 +2,7 @@ import { edgeState, wearOf } from '../craft/wear';
 import { MAX_PARTS, assemble, canAssemble, omen, usesOf, type Assembly, type EffectKind } from '../craft/assemble';
 import { Bag, type Stack } from '../craft/bag';
 import type { Belt } from '../craft/belt';
+import { ALL_NEEDS, NEEDS, footing, needOf, type Need } from '../craft/needs';
 import { BRANCHES, PLANS, ROLE_INFO, begins, discovery, fits, formula, gather, handy, insight, planOf, ponder, rolesOf, type Discovery, type DiscoveryId, type PlanId, type Role } from '../craft/plans';
 import { PROPERTIES, USES, type Matter, type Property, type Use } from '../craft/matter';
 import { makeState, rankOfMake } from '../craft/make';
@@ -154,6 +155,8 @@ export class Bench {
   /** Catégories, trouvailles et bêtes dépliées dans le carnet. */
   private readonly unfolded = new Set<string>();
   private part: Part | null = null;
+  /** Besoin auquel on borne les idées. */
+  private need: Need | null = null;
   /** Idées déjà lues ; les autres sont signalées. */
   private readonly told: Set<DiscoveryId>;
   /** Dernière case touchée : la toucher deux fois de suite met l'objet en main. */
@@ -602,7 +605,10 @@ export class Bench {
   private musings(ideas: Discovery[]): HTMLElement[] {
     const out: HTMLElement[] = [this.epoch(), el('p', this.actions.almanac(), 'almanac')], news = this.actions.chronicle(), stacks = this.reach();
     if (news) out.push(el('p', news, 'almanac'));
-    if (!ideas.length) out.push(el('p', 'Aucune idée pour l’instant. Ramasse, assemble, observe : il en viendra.', 'none'));
+    out.push(this.wants(ideas));
+    if (this.need) ideas = ideas.filter((d) => needOf(d.id) === this.need);
+    if (!ideas.length && this.need) out.push(el('p', 'Aucune idée là-dessus pour l’instant. Elles viennent de proche en proche.', 'none'));
+    else if (!ideas.length) out.push(el('p', 'Aucune idée pour l’instant. Ramasse, assemble, observe : il en viendra.', 'none'));
     // Ce qui est faisable tout de suite passe devant ; sans aide, on ne le dit pas.
     const ripe = new Set(this.aid ? ideas.filter((d) => handy(d.id, stacks, usesOf)) : []);
     for (const d of [...ideas.filter((x) => ripe.has(x)), ...ideas.filter((x) => !ripe.has(x))]) {
@@ -613,6 +619,24 @@ export class Bench {
     // Lues : elles ne seront plus signalées la prochaine fois.
     for (const d of ideas) this.told.add(d.id);
     return out;
+  }
+
+  /** Vivre, d'un coup d'œil : où l'on en est de chaque besoin. En toucher un ne garde que ses idées. */
+  private wants(ideas: Discovery[]): HTMLElement {
+    const box = el('div', '', 'needs');
+    for (const n of ALL_NEEDS) {
+      const [have, of] = footing(n, this.known), mine = ideas.filter((d) => needOf(d.id) === n), b = button('', () => {
+        this.need = this.need === n ? null : n;
+        this.render();
+      }), dots = el('i');
+      dots.append(...Array.from({ length: of }, (_, i) => el('s', '', i < have ? 'on' : '')));
+      b.append(el('span', NEEDS[n].name), dots);
+      if (mine.length) b.append(el('small', `${mine.length} idée${mine.length > 1 ? 's' : ''}`));
+      b.setAttribute('aria-pressed', String(this.need === n));
+      b.setAttribute('aria-label', `${NEEDS[n].name} : ${have} sur ${of}, ${mine.length} idée${mine.length > 1 ? 's' : ''}`);
+      box.append(b);
+    }
+    return box;
   }
 
   /** L'époque : son nom, ce qui annonce la suivante, et le tour de main à garder s'il y en a un à choisir. */
