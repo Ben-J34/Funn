@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  BRDF_Lambert, Fn, clamp, diffuseColor, dot, exp, float, floor, fract, fwidth, max, metalness, mix, normalView, normalWorld, normalize, positionViewDirection, pow, roughness, screenUV, sin, smoothstep, step, texture, time, uniform, vec2, vec3, vec4,
+  BRDF_Lambert, Fn, clamp, diffuseColor, dot, exp, float, floor, fract, fwidth, max, metalness, mix, normalView, normalWorld, normalize, positionViewDirection, positionWorld, pow, roughness, screenUV, sin, smoothstep, step, texture, time, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import type { Textures } from './textures';
 import type { N } from './tsl';
@@ -11,44 +11,67 @@ import type { N } from './tsl';
  *
  * Deux ou trois tons par objet au lieu d'un dégradé, des ombres bleutées et jamais noires, un ciel franc, une mer claire au bord.
  */
-const TONES = ['top', 'mid', 'low', 'sun', 'sky', 'earth', 'near', 'mids', 'deep', 'lit', 'shade'] as const;
+const TONES = ['top', 'mid', 'low', 'sun', 'edge', 'sky', 'earth', 'near', 'mids', 'deep', 'lit', 'shade'] as const;
 type Tone = (typeof TONES)[number];
 const NUMBERS = ['power', 'fill', 'daylight', 'fog'] as const;
 
-/** Une heure peinte, pour une hauteur de soleil : ciel du zénith à l'horizon, soleil, clarté du ciel et du sol dans les ombres, eau du bord au large, nuages. */
-type Page = Record<Tone, string> & Record<(typeof NUMBERS)[number], number> & { at: number };
+/**
+ * Une heure peinte, pour une hauteur de soleil : ciel du zénith à l'horizon, soleil, lisière entre l'ombre et la lumière, clarté du ciel et du sol dans les ombres,
+ * eau du bord au large, nuages. L'ombre prend toujours une teinte opposée à celle du soleil : c'est de là que vient le contraste. `dawn` : ce que le matin a d'autre que le soir.
+ */
+type Page = Record<Tone, string> & Record<(typeof NUMBERS)[number], number> & { at: number; dawn?: Partial<Record<Tone, string>> };
 const PAGES: Page[] = [
-  { at: -0.45, top: '#0f2a62', mid: '#1f5c9c', low: '#4b98c4', sun: '#b4d8ff', sky: '#5688dc', earth: '#33589a', near: '#64cfd4', mids: '#2b80b0', deep: '#174a8a', lit: '#8fbce6', shade: '#3a6cae', power: 1.15, fill: 1.55, daylight: 0.17, fog: 0.0019 },
-  { at: -0.12, top: '#2a3a80', mid: '#6a6bb4', low: '#d59bb0', sun: '#ffc0a0', sky: '#7f8fdc', earth: '#6a6aa4', near: '#a8c6d8', mids: '#6a88bc', deep: '#36509a', lit: '#e6b8c8', shade: '#7272b2', power: 0, fill: 1.75, daylight: 0.32, fog: 0.0021 },
-  { at: -0.03, top: '#454c9c', mid: '#c983a4', low: '#ffbd86', sun: '#ff9a5a', sky: '#bfa8dc', earth: '#b98a94', near: '#f2c4a8', mids: '#b68cac', deep: '#5a5cac', lit: '#ffd2b0', shade: '#b07fa8', power: 1, fill: 2.3, daylight: 0.6, fog: 0.0021 },
-  { at: 0.1, top: '#5a5cae', mid: '#ec9189', low: '#ffd48c', sun: '#ffb062', sky: '#e2c4dc', earth: '#e6ac84', near: '#ffd9a6', mids: '#d79a9e', deep: '#6d6bb4', lit: '#ffe7bd', shade: '#d58fa2', power: 3.6, fill: 2.5, daylight: 0.85, fog: 0.0019 },
-  { at: 0.31, top: '#3d8fe0', mid: '#86cdf4', low: '#fff0d8', sun: '#ffdf9f', sky: '#b4cbff', earth: '#c9b0a8', near: '#a5f3e2', mids: '#56c0dc', deep: '#3c92d2', lit: '#fffdf6', shade: '#a8cdea', power: 2.55, fill: 2.1, daylight: 1, fog: 0.0016 },
-  { at: 0.5, top: '#1c6fd6', mid: '#4db2f4', low: '#c4f1fc', sun: '#fff3cf', sky: '#a9cbff', earth: '#a3b0b4', near: '#a2f6e4', mids: '#3dbbe2', deep: '#2583d2', lit: '#ffffff', shade: '#97cdf0', power: 2.7, fill: 2.15, daylight: 1.12, fog: 0.0011 },
+  { at: -0.45, top: '#0a1c52', mid: '#17508f', low: '#3f9cc4', sun: '#b8e2ff', edge: '#3f7dff', sky: '#3f62d2', earth: '#2c3f8c', near: '#5ad8d2', mids: '#1f74aa', deep: '#103a7c', lit: '#9ccbf0', shade: '#2c559c', power: 1.75, fill: 1.12, daylight: 0.17, fog: 0.0017 },
+  { at: -0.12, top: '#232f7c', mid: '#6a5fb8', low: '#e693aa', sun: '#ffb296', edge: '#e0609a', sky: '#6472dc', earth: '#5a529e', near: '#9fc8de', mids: '#5c7cbc', deep: '#2c4596', lit: '#f0b6c6', shade: '#6462ac', power: 0, fill: 1.6, daylight: 0.32, fog: 0.002,
+    dawn: { top: '#2b4a94', mid: '#6f8fd0', low: '#f3b4bc', earth: '#5f6cae' } },
+  { at: -0.03, top: '#3a3f9c', mid: '#cf6f9c', low: '#ffae66', sun: '#ff8440', edge: '#ff3f5c', sky: '#8f86e6', earth: '#8a6fae', near: '#f6bf9a', mids: '#a97cb0', deep: '#4a4ca6', lit: '#ffc89a', shade: '#9a68ae', power: 1.3, fill: 2.25, daylight: 0.6, fog: 0.002,
+    dawn: { top: '#3f6fb8', mid: '#e09ab6', low: '#ffc8a0', sun: '#ffa27a', edge: '#ff6f8c', sky: '#8f9fe8', earth: '#8c86c0', deep: '#4668b4', lit: '#ffdccb', shade: '#a68cc4' } },
+  { at: 0.1, top: '#4a4fb4', mid: '#f0808a', low: '#ffc766', sun: '#ffa03e', edge: '#ff4f3c', sky: '#9a9af4', earth: '#c08cb4', near: '#ffd08c', mids: '#cf8a9e', deep: '#5653ae', lit: '#ffe2a6', shade: '#b873a4', power: 4.7, fill: 2.15, daylight: 0.85, fog: 0.0016,
+    dawn: { top: '#4f94d8', mid: '#f3b2b4', low: '#ffe0b0', sun: '#ffbf80', edge: '#ff7a78', sky: '#98aef6', earth: '#a8a0cc', near: '#ffe0c0', mids: '#8fb4cc', deep: '#4a7cc4', lit: '#fff0dc', shade: '#b79ac8' } },
+  { at: 0.31, top: '#2b7fdc', mid: '#74c4f4', low: '#ffedcc', sun: '#ffd886', edge: '#ff8f4a', sky: '#86a8fa', earth: '#a99cb4', near: '#98f3df', mids: '#42b9dc', deep: '#2a80cc', lit: '#fffbee', shade: '#92b8e2', power: 3.35, fill: 1.72, daylight: 1, fog: 0.0014 },
+  { at: 0.5, top: '#0f5fd0', mid: '#3aa8f4', low: '#b8eefc', sun: '#ffedc0', edge: '#ffa04e', sky: '#7ea9ff', earth: '#939cae', near: '#93f5df', mids: '#25b1e2', deep: '#1670cc', lit: '#ffffff', shade: '#82bdec', power: 3.3, fill: 1.58, daylight: 1.12, fog: 0.001 },
 ];
-const LEAVES = PAGES.map((p) => Object.fromEntries(TONES.map((k) => [k, new THREE.Color(p[k])])) as Record<Tone, THREE.Color>);
+const dyed = (dawn: boolean) => PAGES.map((p) => Object.fromEntries(TONES.map((k) => [k, new THREE.Color((dawn && p.dawn?.[k]) || p[k])])) as Record<Tone, THREE.Color>);
+const MORNING = dyed(true), EVENING = dyed(false);
 
-const DAY = LEAVES[5];
+const DAY = EVENING.at(-1)!;
 /** La palette du moment, lue par toutes les matières peintes. */
 export const PAINT = Object.fromEntries(TONES.map((k) => [k, uniform(new THREE.Vector3(DAY[k].r, DAY[k].g, DAY[k].b))])) as Record<Tone, N>;
-/** Clarté des ombres, et part d'étoiles. */
-const fill: N = uniform(2.1);
+/** Clarté des ombres, éclat du soleil sans rien devant lui, et part d'étoiles. */
+const fill: N = uniform(1.6), lamp: N = uniform(1);
 const starry: N = uniform(0);
+/** Les nuages passent devant le soleil : où en sont leurs ombres (x, z), et combien elles se voient. */
+const passing: N = uniform(new THREE.Vector3());
 
-/** Tourne la page selon la hauteur du soleil ; sous une dépression, les couleurs se retirent sans que l'image s'éteigne. */
-export function paintHour(height: number, grey: number, mist: number): { power: number; daylight: number; fog: number } {
+/** Tourne la page selon la hauteur du soleil ; sous une dépression, les couleurs se retirent sans que l'image s'éteigne. `dawn` : le soleil monte. */
+export function paintHour(height: number, grey: number, mist: number, dawn = false): { power: number; daylight: number; fog: number } {
   let i = 0;
   while (i < PAGES.length - 2 && height > PAGES[i + 1].at) i++;
-  const a = PAGES[i], b = PAGES[i + 1], t = Math.min(1, Math.max(0, (height - a.at) / (b.at - a.at)));
+  const a = PAGES[i], b = PAGES[i + 1], t = Math.min(1, Math.max(0, (height - a.at) / (b.at - a.at))), leaves = dawn ? MORNING : EVENING;
   const keep = 1 - 0.62 * grey - 0.25 * mist * (1 - grey), dim = 1 - 0.34 * grey;
   for (const k of TONES) {
-    const p = LEAVES[i][k], q = LEAVES[i + 1][k], r = p.r + (q.r - p.r) * t, g = p.g + (q.g - p.g) * t, c = p.b + (q.b - p.b) * t, l = r * 0.3 + g * 0.55 + c * 0.15;
-    PAINT[k].value.set(l + (r - l) * keep, l + (g - l) * keep, l * (1 + 0.06 * grey) + (c - l) * keep).multiplyScalar(k === 'sun' ? 1 : dim);
+    const p = leaves[i][k], q = leaves[i + 1][k], r = p.r + (q.r - p.r) * t, g = p.g + (q.g - p.g) * t, c = p.b + (q.b - p.b) * t, l = r * 0.3 + g * 0.55 + c * 0.15;
+    PAINT[k].value.set(l + (r - l) * keep, l + (g - l) * keep, l * (1 + 0.06 * grey) + (c - l) * keep).multiplyScalar(k === 'sun' || k === 'edge' ? 1 : dim);
   }
-  const of = (k: (typeof NUMBERS)[number]) => a[k] + (b[k] - a[k]) * t;
-  fill.value = of('fill') * (1 + 0.12 * grey);
+  const of = (k: (typeof NUMBERS)[number]) => a[k] + (b[k] - a[k]) * t, power = of('power') * (1 - 0.88 * grey);
+  fill.value = of('fill') * (1 + 0.3 * grey);
+  lamp.value = power;
+  passing.value.z = 0.62 * Math.min(1, Math.max(0, (height - 0.06) / 0.2)) * (1 - grey);
   starry.value = Math.min(1, Math.max(0, (-0.08 - height) / 0.2)) * (1 - grey);
-  return { power: of('power') * (1 - 0.88 * grey), daylight: of('daylight') * (1 - 0.25 * grey), fog: of('fog') };
+  return { power, daylight: of('daylight') * (1 - 0.25 * grey), fog: of('fog') };
 }
+/** Pousse les ombres des nuages : `x`, `z`, le vent. */
+export function driftShade(x: number, z: number, dt: number): void {
+  const { value: v } = passing, turn = (n: number) => n % 4000;
+  v.x = turn(v.x + x * dt * 1.6);
+  v.y = turn(v.y + z * dt * 1.6);
+}
+/** Part de soleil qui passe entre les nuages : de larges nappes, sans lecture d'image. */
+const between = (): N => {
+  const p: N = (positionWorld as N).xz.sub(passing.xy).mul(Math.PI / 80);
+  const w: N = sin(p.x.add(sin(p.y.mul(2)).mul(0.9))).add(sin(p.y.mul(2).sub(sin(p.x).mul(1.1)).add(1.3))).add(sin(p.x.mul(3).add(p.y)).mul(0.45));
+  return smoothstep(0.3, 0.95, w).mul(passing.z).oneMinus();
+};
 
 /** Teinte écrite comme sur une palette de peintre. */
 export const ink = (hex: string): N => {
@@ -83,7 +106,7 @@ export const manner = <M extends THREE.Material>(m: M, how: Manner): M => {
   return m;
 };
 
-interface Direct { lightDirection: N; lightColor: N; reflectedLight: { directDiffuse: N; directSpecular: N } }
+interface Direct { lightNode: { light: THREE.Light }; lightDirection: N; lightColor: N; reflectedLight: { directDiffuse: N; directSpecular: N } }
 interface Around { context: { ambientOcclusion: N; reflectedLight: { indirectDiffuse: N; indirectSpecular: N } } }
 const Base = THREE.LightingModel as unknown as new () => { start(builder: unknown): void };
 const matte = (tone: N): N => (BRDF_Lambert as unknown as (i: object) => N)({ diffuseColor: tone });
@@ -99,10 +122,15 @@ class DrawnLight extends Base {
     super.start(builder);
   }
 
-  direct({ lightDirection, lightColor, reflectedLight }: Direct): void {
+  direct({ lightNode, lightDirection, lightColor, reflectedLight }: Direct): void {
     const facing: N = (normalView as N).dot(lightDirection).toVar();
-    const lit: N = this.how === 'feuille' ? ramp(facing, -0.5, 0.22, 0.55, 0.1) : this.how === 'chair' ? smoothstep(-0.02, 0.2, facing) : ramp(facing, -0.12, 0.2, 0.5);
-    reflectedLight.directDiffuse.addAssign(lit.mul(lightColor).mul(matte(this.tone)));
+    const sunny = (lightNode.light as THREE.DirectionalLight).isDirectionalLight, way: N = sunny ? between().toVertexStage().toVar() : float(1), lit: N = this.how === 'feuille' ? ramp(facing, -0.5, 0.22, 0.55, 0.1) : this.how === 'chair' ? smoothstep(-0.02, 0.2, facing) : ramp(facing, -0.12, 0.2, 0.5);
+    reflectedLight.directDiffuse.addAssign(lit.mul(way).mul(lightColor).mul(matte(this.tone)));
+    if (sunny) {
+      // Là où l'ombre rencontre la lumière, un trait plus chaud et plus vif : au bord des ombres portées comme au tournant des formes.
+      const open: N = lit.mul((lightColor as N).g.div(PAINT.sun.y.mul(lamp).max(0.05)).clamp(0, 1)).toVar();
+      reflectedLight.directDiffuse.addAssign(PAINT.edge.mul(open.mul(open.oneMinus()).mul(4)).mul(lamp).mul(way).mul(this.how === 'feuille' ? 0.16 : 0.3).mul(matte(this.tone)));
+    }
     if (this.how === 'chair') {
       const rim: N = smoothstep(0.55, 0.8, float(1).sub((normalView as N).dot(positionViewDirection).abs())).mul(smoothstep(0, 0.4, facing));
       reflectedLight.directDiffuse.addAssign(rim.mul(lightColor).mul(matte(this.tone)).mul(0.28));
@@ -116,8 +144,10 @@ class DrawnLight extends Base {
 
   indirect({ context: { ambientOcclusion, reflectedLight } }: Around): void {
     // Le sol renvoie toujours un peu de sa chaleur : une ombre toute au ciel vire au gris.
-    const up: N = (normalWorld as N).y.mul(0.34).add(0.42);
-    reflectedLight.indirectDiffuse.addAssign(mix(PAINT.earth, PAINT.sky, up).mul(fill).mul(mix(vec3(0.5, 0.56, 0.7), vec3(1), smoothstep(0.35, 0.95, ambientOcclusion))).mul(matte(this.how === 'chair' ? this.tone.mul(vec3(1.18, 0.98, 0.96)) : this.tone)));
+    const up: N = (normalWorld as N).y.mul(0.42).add(0.46);
+    // Dans l'ombre, une couleur se resserre et se densifie ; elle ne grisonne pas.
+    const own: N = this.how === 'chair' ? this.tone.mul(vec3(1.18, 0.98, 0.96)) : this.tone, dense: N = mix(vec3(dot(own, vec3(0.3, 0.6, 0.1))), own, 1.22).max(0);
+    reflectedLight.indirectDiffuse.addAssign(mix(PAINT.earth, PAINT.sky, up).mul(this.how === 'feuille' ? fill.mul(1.22) : fill).mul(mix(vec3(0.36, 0.42, 0.62), vec3(1), smoothstep(0.3, 0.95, ambientOcclusion))).mul(matte(dense)));
   }
 }
 
@@ -215,9 +245,13 @@ export function drawnFilm(image: N, halo: N): N {
     const c: N = image.rgb.add(halo).toVar(), most: N = max(c.r, max(c.g, c.b));
     c.assign(mix(c, exp(c.mul(-1.35)).oneMinus(), smoothstep(0.55, 1.5, most)));
     const l: N = dot(c, vec3(0.25, 0.65, 0.1)).toVar();
-    c.assign(mix(vec3(l), c, 1.12).max(0));
-    c.assign(mix(c.mul(c).mul(c.min(1).mul(-2).add(3)), c, 0.72));
-    c.assign(mix(c, c.add(PAINT.shade.mul(0.05)), smoothstep(0.4, 0, l)));
+    // Ce qui est déjà vif n'est pas poussé davantage : seules les teintes ternes gagnent.
+    const dull: N = max(c.r, max(c.g, c.b)).sub(c.r.min(c.g).min(c.b)).oneMinus().clamp(0, 1);
+    c.assign(mix(vec3(l), c, dull.mul(0.17).add(1.04)).max(0));
+    c.assign(mix(c.mul(c).mul(c.min(1).mul(-2).add(3)), c, 0.52));
+    // Deux tons : les creux tirent vers la couleur de l'ombre, les clartés vers celle du soleil.
+    c.assign(mix(c, c.mul(0.86).add(PAINT.shade.mul(0.045)), smoothstep(0.3, 0, l)));
+    c.assign(mix(c, c.mul(mix(vec3(1), PAINT.sun, 0.22)).mul(1.05), smoothstep(0.35, 0.85, l)));
     const v: N = screenUV.sub(0.5);
     return vec4(c.mul(dot(v, v).mul(-0.28).add(1)), 1);
   })() as N;

@@ -9,8 +9,10 @@ import type { Quality } from '../core/quality';
 import { Clouds, cloudTone } from './clouds';
 import type { Climate } from '../survival/climate';
 import type { Textures } from './textures';
-import { PAINT, airTone, drawnSky, paintHour } from './drawn';
+import { PAINT, airTone, drawnSky, driftShade, paintHour } from './drawn';
 import { mistTo } from './mist';
+import { wind } from './wind';
+import { WEST } from '../survival/climate';
 import type { N } from './tsl';
 import { brumes, pluies, rousse } from './year';
 
@@ -222,7 +224,8 @@ export class SkyCycle {
 
     if (!this.clouds) {
       // Style Dessin : sa propre palette, et rien d'autre à calculer que l'heure.
-      const { power, daylight: clear, fog: air } = paintHour(sun[1], grey, mist);
+      const { power, daylight: clear, fog: air } = paintHour(sun[1], grey, mist, sun[0] * WEST[0] + sun[2] * WEST[1] < 0);
+      driftShade(wind.x * wind.force, wind.z * wind.force, dt);
       hazeBase.value.copy(PAINT.low.value).lerp(PAINT.mid.value, 0.5);
       zenith.value.copy(PAINT.top.value);
       cloudLit.value.copy(PAINT.lit.value);
