@@ -3,11 +3,11 @@ import { STORMS, stormAt, stormOf } from './climate';
 import { seasonOf, type Season } from './seasons';
 
 /**
- * Ce que l'île amène sans qu'on le demande : un échouage après la tempête, un banc de poissons, une grande marée,
+ * Ce que l'île amène sans qu'on le demande : un échouage ou un arbre couché après la tempête, un banc de poissons, une grande marée,
  * une pluie d'étoiles. Comme le reste du temps, tout se déduit de `days` : même jour, même surprise.
  * Chacun s'annonce par un signe, et aucun ne prend rien à personne. Sans Three.js.
  */
-export const EVENTS = ['echouage', 'banc', 'maree', 'etoiles', 'natte'] as const;
+export const EVENTS = ['echouage', 'banc', 'maree', 'etoiles', 'natte', 'chablis'] as const;
 export type EventId = (typeof EVENTS)[number];
 
 /** `n` le distingue des autres du même genre ; le signe paraît à `omen`, l'événement va de `from` à `to`. */
@@ -20,9 +20,10 @@ const ODDS: Record<EventId, Record<Season, number>> = {
   maree: { claire: 0.6, rousse: 0.5, brumes: 0.45, pluies: 0.65 },
   etoiles: { claire: 0.55, rousse: 0.8, brumes: 0.25, pluies: 0.6 },
   natte: { claire: 0.7, rousse: 0.75, brumes: 0.4, pluies: 0.5 },
+  chablis: { claire: 0.55, rousse: 0.7, brumes: 0.6, pluies: 0.4 },
 };
 /** Chaque chose arrive une première fois de bonne heure, pour qu'on la connaisse. */
-const FIRST: Record<EventId, number> = { echouage: 1, banc: 1, maree: 2, etoiles: 0, natte: 2 };
+const FIRST: Record<EventId, number> = { echouage: 1, banc: 1, maree: 2, etoiles: 0, natte: 2, chablis: 1 };
 
 /** Durées, en jours. */
 const LEFT_ASHORE = 1.8, SHOAL = 0.14, FALL = 0.045, LOW = 0.16, RISE = 0.06, SHOWER = 0.12, STONE = 0.95;
@@ -34,7 +35,7 @@ const chance = (n: number, salt: number) => {
 const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 /** Jamais deux jours de suite : ce qui revient tous les matins ne surprend plus. */
 const comes = (id: EventId, n: number, days: number): boolean =>
-  n === FIRST[id] || (n > FIRST[id] && chance(n, EVENTS.indexOf(id)) < ODDS[id][seasonOf(days)] && (id === 'echouage' || !comes(id, n - 1, days - 1)));
+  n === FIRST[id] || (n > FIRST[id] && chance(n, EVENTS.indexOf(id)) < ODDS[id][seasonOf(days)] && (id === 'echouage' || id === 'chablis' || !comes(id, n - 1, days - 1)));
 
 /** L'échouage que laisse la dépression de rang `i`. */
 function wreckage(i: number): Happening | null {
@@ -43,6 +44,17 @@ function wreckage(i: number): Happening | null {
   const from = s.center + s.width * 0.7;
   return { id: 'echouage', n: i, omen: s.center, from, to: from + LEFT_ASHORE };
 }
+
+/** Au plus fort du vent, un grand arbre cède. Il reste là près de deux jours, puis la jungle le recouvre. */
+function windfall(i: number): Happening | null {
+  const s = stormOf(i);
+  if (!s || !comes('chablis', i, s.center)) return null;
+  const omen = s.center + s.width * 0.3, from = omen + 0.03;
+  return { id: 'chablis', n: i, omen, from, to: from + LEFT_ASHORE };
+}
+/** Coups qu'il faut pour le débiter, et ce qui est tombé avec lui. */
+export const LOGS = 6;
+export const STREWN: BaseId[] = ['bois', 'liane', 'bois', 'fougere', 'liane', 'resine', 'bois'];
 
 function springTide(day: number): Happening | null {
   if (!comes('maree', day, day)) return null;
@@ -85,8 +97,8 @@ function visit(day: number): Happening | null {
 
 /** L'événement d'un genre en cours ou qui s'annonce ; le plus récent s'il y en a deux. */
 export function eventAt(id: EventId, days: number): Happening | null {
-  const day = Math.floor(days), make = { echouage: wreckage, banc: shoal, maree: springTide, etoiles: shower, natte: visit }[id];
-  const last = id === 'echouage' ? Math.floor(days * STORMS) + 1 : day + 1;
+  const day = Math.floor(days), make = { echouage: wreckage, banc: shoal, maree: springTide, etoiles: shower, natte: visit, chablis: windfall }[id];
+  const last = id === 'echouage' || id === 'chablis' ? Math.floor(days * STORMS) + 1 : day + 1;
   for (let n = last; n >= 0 && n > last - 7; n--) {
     const h = make(n);
     if (h && days >= h.omen && days < h.to) return h;
@@ -138,6 +150,7 @@ export const OMENS: Record<EventId, string> = {
   maree: 'Le ressac s’éloigne. La mer se retire, bien plus loin que d’ordinaire.',
   etoiles: 'Une lueur file au-dessus de la mer, sans un bruit. Puis une autre.',
   natte: 'Une pirogue a mouillé au large, sans accoster. Sur la plage, quelque chose est déroulé.',
+  chablis: 'Un long craquement, sous les arbres. Quelque chose de très grand vient de céder.',
 };
 /** Ce qu'en garde le journal. */
 export const TRACES: Record<EventId, string> = {
@@ -146,5 +159,6 @@ export const TRACES: Record<EventId, string> = {
   maree: 'La mer s’est retirée très loin, puis elle est revenue.',
   etoiles: 'Il a plu des étoiles, et l’une est tombée ici.',
   natte: 'Une pirogue est venue, une natte s’est déroulée sur la plage.',
+  chablis: 'Le vent a couché un géant, dans la jungle.',
 };
 export const FLOOD = 'Un grondement, au large. La mer revient.';

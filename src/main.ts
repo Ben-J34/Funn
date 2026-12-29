@@ -211,14 +211,14 @@ async function boot(): Promise<void> {
   Person.floor = (x, z) => camp.deckAt(x, z) ?? camp.stepAt(x, z) ?? heightAt(x, z);
   // Ceux qui viendront peut-être : chargés seulement quand un grenier est debout.
   let ready = false;
-  const settlers = !home ? null : new Settlers(items, solid, camp, async (who) => {
+  const settlers = !home && !isle.far ? null : new Settlers(items, solid, camp, async (who) => {
     const guests = await loadPeople(who, tex, q.folkRange);
     for (const g of guests) {
       scene.add(g.group);
       if (ready) await renderer.compileAsync(g.group, camera, scene).catch(() => {});
     }
     return guests;
-  }, load()?.lands.grande?.village, load()?.days ?? climate.days, q.kin);
+  }, load()?.lands[isle.id]?.village, load()?.days ?? climate.days, isle.far ? Math.max(3, q.kin) : q.kin);
   if (settlers) {
     scene.add(settlers.marks.group);
     settlers.twin = (of, r) => {
@@ -230,7 +230,7 @@ async function boot(): Promise<void> {
   scene.add(raft.group, animals.group, swarms.group, camp.group, tackle.group);
   const awakening = !home ? null : new Awakening(new Circle(load()?.lands.grande?.waking, load()?.days ?? climate.days), items, q);
   if (awakening) scene.add(awakening.group);
-  const arrivals = new Arrivals(q, tex, items, effects, camp, forest);
+  const arrivals = new Arrivals(q, tex, items, effects, camp, forest, dead.log);
   const veins = new Veins(tex, items, camp, forest);
   scene.add(arrivals.group, veins.group);
   // Sur téléphone, l'ombre qui attache chaque chose au sol ; sur PC, l'occlusion s'en charge.

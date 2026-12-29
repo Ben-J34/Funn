@@ -690,9 +690,11 @@ export class Animals {
   }
 
   private night = false;
+  /** Part de chaque espèce que l'on voit vraiment, selon la chasse et les jours. */
+  plenty: (s: Species) => number = () => 1;
   private asleep(a: Animal): boolean {
     if (a.kind.hours && (a.kind.hours === 'nuit') !== this.night) return true;
-    return a.rank > ASTIR[a.species](this.days);
+    return a.rank > ASTIR[a.species](this.days) * this.plenty(a.species);
   }
 
   /** En l'air : une montée brusque, un long glissé, les pattes devant pour finir. */

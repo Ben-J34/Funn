@@ -5,13 +5,14 @@ import { rng } from '../core/noise';
 import { DETAIL } from '../core/renderer';
 import { FISH } from '../craft/fish';
 import { BASES } from '../craft/matter';
-import { EVENTS, HOLES, ebbAt, eventAt, flowing, landing, lot, showerAt, type EventId, type Happening, type WreckId } from '../survival/events';
+import { EVENTS, HOLES, LOGS, STREWN, ebbAt, eventAt, flowing, landing, lot, showerAt, type EventId, type Happening, type WreckId } from '../survival/events';
 import type { Camp } from './camp';
 import type { Effects } from './effects';
 import { UPRIGHT } from './fishes';
 import { BARREL, CRATE, HOOPS, MOUND, WASHED } from './finds';
 import type { Forest } from './forest';
 import { stall } from '../survival/barter';
+import type { Matter } from '../craft/matter';
 import { Stall } from './stall';
 import { HEARTH, RUINS } from './grande';
 import { isle } from './isle';
@@ -37,6 +38,8 @@ const TAKEN = [-8.5, 9.5, 17, -5.2, 5.5];
 const CLAMS = 8;
 /** Durée de la chute d'une étoile, en secondes et en jours. */
 const DROP = 1.7, DAY = 1200;
+/** Taille de l'arbre couché : près de cinq mètres. */
+const GIANT = 1.2;
 /** Portée du banc autour de son centre. */
 export const SHOAL = 5;
 
@@ -53,7 +56,7 @@ export class Arrivals {
 
   /** La natte de passage, et ce qui décide de ce qu'elle porte ; personne ne vient tant que `trade` est nul. */
   readonly stall: Stall;
-  trade: { seed: number; era: number } | null = null;
+  trade: { seed: number; era: number; far?: readonly Matter[] } | null = null;
 
   onOmen: (id: EventId) => void = () => {};
   onFlood: () => void = () => {};
@@ -70,6 +73,9 @@ export class Arrivals {
   private marks: Mark[] = [];
   private readonly bodies: Record<WreckId, THREE.Group>;
   private readonly mounds: THREE.Mesh[];
+  private readonly trunk: THREE.Mesh;
+  /** L'arbre que le vent a couché. */
+  private down: { h: Happening; x: number; z: number; yaw: number } | null = null;
   private readonly leapers: { object: THREE.Object3D; t: number; x: number; z: number; yaw: number; high: number }[];
   private readonly sparks: THREE.InstancedMesh;
   private readonly rate: N = uniform(0);
@@ -83,7 +89,7 @@ export class Arrivals {
   private lit = false;
   private spot: [number, number] | null = null;
 
-  constructor(q: Quality, tex: Textures, private readonly items: Items, private readonly effects: Effects, private readonly camp: Camp, private readonly forest: Forest) {
+  constructor(q: Quality, tex: Textures, private readonly items: Items, private readonly effects: Effects, private readonly camp: Camp, private readonly forest: Forest, log: THREE.Mesh | null = null) {
     const wood = woodMaterial(tex, 0x4c3f33, 0.5), mesh = (g: THREE.BufferGeometry, m: THREE.Material) => {
       const o = new THREE.Mesh(g, m);
       o.castShadow = o.receiveShadow = true;
@@ -95,6 +101,8 @@ export class Arrivals {
     barrel.position.y = 0.24;
     lying.add(barrel);
     this.bodies = { caisse: new THREE.Group().add(mesh(CRATE, wood)), tonneau: lying, voile: new THREE.Group().add(mesh(WASHED, items.looks.toile.mat), mesh(new THREE.CylinderGeometry(0.045, 0.06, 2.6, 9).rotateZ(Math.PI / 2).translate(0, 0.07, -0.38), wood)) };
+    this.trunk = mesh(log?.geometry ?? new THREE.CylinderGeometry(0.26, 0.36, 4, 12).rotateZ(Math.PI / 2).translate(0, 0.32, 0), (log?.material as THREE.Material | undefined) ?? wood);
+    this.trunk.scale.setScalar(GIANT);
     const sand = wetSand(tex);
     this.mounds = Array.from({ length: HOLES }, () => mesh(MOUND, sand));
     this.crater = mesh(MOUND, items.works.terre);
@@ -142,7 +150,7 @@ export class Arrivals {
     }
     for (const l of this.leapers) l.object.scale.setScalar(2.1);
     this.stall = new Stall(tex, items);
-    this.shy = [this.sparks, this.comet, this.beam, this.crater, ...this.mounds, ...Object.values(this.bodies), ...this.leapers.map((l) => l.object), ...this.stall.shy];
+    this.shy = [this.sparks, this.comet, this.beam, this.crater, this.trunk, ...this.mounds, ...Object.values(this.bodies), ...this.leapers.map((l) => l.object), ...this.stall.shy];
     for (const o of this.shy) o.visible = false;
     this.group.add(...this.shy);
   }
@@ -185,6 +193,7 @@ export class Arrivals {
     }
     this.drift(clock, days, eye, forward, jumped);
     this.leap(dt, days, eye);
+    this.topple(days, eye, forward, jumped);
     this.shower(days, eye, jumped);
     this.stall.update(dt, clock, days, eye, forward);
   }
@@ -212,6 +221,7 @@ export class Arrivals {
       }
     }
     if (this.ashore) live.add(`echouage:${this.ashore.n}:`);
+    if (this.down) live.add(`chablis:${this.down.h.n}:`);
     for (const k of this.found) if (![...live].some((p) => k.startsWith(p))) this.found.delete(k);
   }
 
@@ -227,14 +237,14 @@ export class Arrivals {
 
   /** Déroule la natte sur le sable sec, à l'écart des arbres et des ouvrages. */
   private spread(h: Happening): void {
-    const { seed, era } = this.trade!;
+    const { seed, era, far } = this.trade!;
     for (let t = 0; t < 40; t++) {
       const x = -17 + 34 * lot(h, 90 + t);
       let z = shoreZ(x);
       for (let i = 0; i < 80 && heightAt(x, z) < 0.95; i++) z -= 0.25;
       if (heightAt(x, z) < 0.6 || slopeAt(x, z) > 0.35 || !this.free(x, z, 1.1)) continue;
       this.camp.bare('natte', [{ x, z, radius: 1.5 }]);
-      return this.stall.open(h, [x, z], stall(h, seed, era).map((g, i) => (this.found.has(this.key(h, i)) ? null : g)));
+      return this.stall.open(h, [x, z], stall(h, seed, era, far).map((g, i) => (this.found.has(this.key(h, i)) ? null : g)));
     }
   }
   /** Ombre de contact sous la natte. */
@@ -344,6 +354,65 @@ export class Arrivals {
     }
   }
 
+  /** Le vent couche un arbre là où l'on n'est pas ; débité ou recouvert, il s'en va quand on a le dos tourné. */
+  private topple(days: number, eye: THREE.Vector3, forward: THREE.Vector3, jumped: boolean): void {
+    const h = this.now.chablis ?? null, seen = (x: number, z: number, near: number) => {
+      const dx = x - eye.x, dz = z - eye.z, d = Math.hypot(dx, dz);
+      return !jumped && (d < near || (d < 45 && dx * forward.x + dz * forward.z > 0));
+    };
+    const { down } = this;
+    if (down && down.h.n !== h?.n && !seen(down.x, down.z, 9)) {
+      this.trunk.visible = false;
+      this.down = null;
+      for (const p of this.items.pickups.filter((o) => o.tag?.startsWith('chablis:'))) this.items.collect(p);
+      this.harden();
+    }
+    if (!h || this.down || days < h.from) return;
+    const at = this.lair(h, (x, z) => seen(x, z, 12));
+    if (!at) return;
+    this.down = { h, ...at };
+    if (this.cuts() < LOGS) {
+      this.lay(this.trunk, at.x, at.z, at.yaw);
+      this.trunk.position.y -= 0.12 * GIANT;
+      this.trunk.visible = true;
+    }
+    STREWN.forEach((id, i) => {
+      const tag = this.key(h, `branche${i}`), a = lot(h, 200 + i) * 6.283, r = 1.3 + 1.6 * lot(h, 220 + i), x = at.x + Math.sin(a) * r, z = at.z + Math.cos(a) * r;
+      if (!this.found.has(tag) && this.free(x, z, 0.2)) this.items.drop(BASES[id], x, z).tag = tag;
+    });
+    this.harden();
+  }
+  /** Sous les arbres, là où cinq mètres de tronc tiennent sans rien écraser. */
+  private lair(h: Happening, seen: (x: number, z: number) => boolean): { x: number; z: number; yaw: number } | null {
+    const wide = isle.id === 'grande' ? 95 : isle.far ? isle.far.radius * 0.8 : 46;
+    for (let i = 0; i < 260; i++) {
+      const a = lot(h, 300 + i * 3) * 6.283, r = Math.sqrt(lot(h, 301 + i * 3)) * wide, x = Math.sin(a) * r, z = Math.cos(a) * r, y = heightAt(x, z);
+      if (y < 1 || slopeAt(x, z) > 0.34 || jungle(x, z, y) < (i < 170 ? 0.35 : 0.05) || seen(x, z) || this.camp.built.some((s) => Math.hypot(s.x - x, s.z - z) < 6)) continue;
+      if (isle.id === 'grande' && (Math.hypot(x - HEARTH.x, z - HEARTH.z) < 9 || Math.hypot(x - RUINS.x, z - RUINS.z) < 13)) continue;
+      const yaw = lot(h, 302 + i * 3) * 6.283;
+      if ([-2, -1, 0, 1, 2].every((k) => this.free(x + Math.cos(yaw) * k * GIANT, z - Math.sin(yaw) * k * GIANT, 0.6))) return { x, z, yaw };
+    }
+    return null;
+  }
+  private cuts(): number {
+    return this.down ? Array.from({ length: LOGS }, (_, i) => this.found.has(this.key(this.down!.h, `coup${i}`))).filter(Boolean).length : LOGS;
+  }
+  /** Le tronc couché devant soi, et ce qu'il en reste. */
+  fallen(eye: THREE.Vector3, forward: THREE.Vector3): { x: number; z: number; left: number } | null {
+    const d = this.down;
+    if (!d || !this.trunk.visible) return null;
+    const c = Math.cos(d.yaw), s = Math.sin(d.yaw), t = Math.min(2, Math.max(-2, ((eye.x - d.x) * c - (eye.z - d.z) * s) / GIANT)) * GIANT, at = { x: d.x + c * t, z: d.z - s * t };
+    return ahead(at, eye, forward, 2.1) ? { ...at, left: LOGS - this.cuts() } : null;
+  }
+  /** Un morceau de moins ; au dernier, il ne reste que des copeaux. */
+  split(): void {
+    const n = this.cuts();
+    this.found.add(this.key(this.down!.h, `coup${n}`));
+    if (n + 1 < LOGS) return;
+    this.trunk.visible = false;
+    this.harden();
+  }
+
   /** Ce que ni le joueur ni un objet lancé ne traverse. */
   private harden(): void {
     const { asides } = this.camp;
@@ -355,6 +424,11 @@ export class Arrivals {
       asides.push(shell);
       this.shells.push(shell);
     }
+    if (!this.down || !this.trunk.visible) return;
+    const { x, z, yaw } = this.down, c = Math.cos(yaw) * 1.8 * GIANT, k = Math.sin(yaw) * 1.8 * GIANT, r = 0.36 * GIANT;
+    const shell = { x, z, solids: [rod([x - c, heightAt(x - c, z + k) + r * 0.7, z + k], [x + c, heightAt(x + c, z - k) + r * 0.7, z - k], r)] };
+    asides.push(shell);
+    this.shells.push(shell);
   }
   private readonly shells: Camp['asides'] = [];
 

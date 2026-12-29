@@ -51,11 +51,15 @@ export interface Structure {
   frame?: Frame;
   /** Hauteur du plancher où il est posé ; absent : sur la terre. */
   y?: number;
+  /** Bâti par d'autres, sur une île où ils vivent : on n'y prend rien, on ne le démonte pas. */
+  theirs?: true;
 }
 
 /** Une construction libre n'est faite que de ses pièces : elle n'a pas de matière à elle. */
 export const WORKS: Matter = { key: 'construction', name: 'Construction', mass: 0, content: {}, props: { durete: 0, inflammabilite: 0, souplesse: 0, vivant: 0, instabilite: 0 } };
 
+/** Chez les autres, on boit ; le reste est à eux. */
+const SHARED = new Set<Matter['plan']>(['puits', 'citerne']);
 /** Ouvrages où l'on range. */
 const STASHES: Matter['plan'][] = ['coffre', 'grenier', 'atelier'];
 
@@ -400,7 +404,7 @@ export class Camp {
   chestNear(eye: THREE.Vector3, reach: number, forward?: THREE.Vector3): Structure | null {
     return this.built.find((s) => {
       const x = s.x - eye.x, z = s.z - eye.z, d = Math.hypot(x, z);
-      return !!s.stash && d < reach && this.abreast(s, eye) && (!forward || (x * forward.x + z * forward.z) / (d * Math.hypot(forward.x, forward.z) || 1) > 0.6);
+      return !!s.stash && !s.theirs && d < reach && this.abreast(s, eye) && (!forward || (x * forward.x + z * forward.z) / (d * Math.hypot(forward.x, forward.z) || 1) > 0.6);
     }) ?? null;
   }
 
@@ -412,7 +416,7 @@ export class Camp {
   near(plan: Matter['plan'], eye: THREE.Vector3, reach: number, forward?: THREE.Vector3): Structure | null {
     return this.built.find((s) => {
       const x = s.x - eye.x, z = s.z - eye.z, d = Math.hypot(x, z);
-      return s.matter.plan === plan && d < reach && this.abreast(s, eye) && (!forward || d < 0.5 || (x * forward.x + z * forward.z) / (d * Math.hypot(forward.x, forward.z) || 1) > 0.6);
+      return s.matter.plan === plan && (!s.theirs || SHARED.has(plan)) && d < reach && this.abreast(s, eye) && (!forward || d < 0.5 || (x * forward.x + z * forward.z) / (d * Math.hypot(forward.x, forward.z) || 1) > 0.6);
     }) ?? null;
   }
 

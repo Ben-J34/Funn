@@ -7,6 +7,7 @@ import { isKnack, type Knack } from './eras';
 import { isPlace, type FarId } from './isles';
 import { readHerd, type Herd } from './herd';
 import { readLodes, type Lode } from './lodes';
+import { readToll, type Toll } from './wild';
 import { FOLK, type Bond } from './meeting';
 import { readWaking, type Waking } from './stones';
 import { readVillage, type Village } from './village';
@@ -20,6 +21,8 @@ export type Place = 'epave' | 'grande' | FarId;
 export interface Ground {
   /** On y a déjà posé le pied : ce que d'autres y avaient laissé est en place, et compte parmi les ouvrages. */
   met?: true;
+  /** Le jour où l'on y a posé le pied : d'autres peuvent être venus depuis. */
+  since?: number;
   /** Ouvrages, tels que `Camp` les rend. */
   camp: { x: number; z: number }[];
   /** Objets laissés au sol. */
@@ -39,6 +42,8 @@ export interface Ground {
   lodes?: (Lode | null)[];
   /** Bêtes sorties de leur enclos, qui te suivent ou t'attendent. */
   drove?: { x: number; z: number; herd: Herd };
+  /** Ce que la chasse a pris aux bêtes d'ici. */
+  wild?: Toll;
   /** La carte dressée en marchant. */
   chart?: Charted;
 }
@@ -92,12 +97,12 @@ function bond(b: Partial<Bond> | undefined): { folk?: Bond } {
   return { folk: { trust: b.trust, credit: row(b.credit, 100), turn, ...(typeof b.last === 'string' && { last: b.last }) } };
 }
 
-function ground(g: Partial<Ground> | undefined, isle: Place, seed = 0): Ground {
-  const village = readVillage(g?.village), waking = readWaking(g?.waking), found = list(g?.found, (id: string) => typeof id === 'string').slice(-60), chart = readChart(g?.chart), herd = readHerd(g?.drove?.herd);
+function ground(g: Partial<Ground> | undefined, isle: Place, seed = 0, days = DAWN): Ground {
+  const village = readVillage(g?.village), waking = readWaking(g?.waking), found = list(g?.found, (id: string) => typeof id === 'string').slice(-60), chart = readChart(g?.chart), herd = readHerd(g?.drove?.herd), wild = readToll(g?.wild);
   return {
     camp: list(g?.camp, (s) => num(s.x, -1e3, 1e3) && num(s.z, -1e3, 1e3)),
     left: list(g?.left, (o: Ground['left'][number]) => Array.isArray(o) && isMatter(o[0]) && num(o[1], -1e3, 1e3) && num(o[2], -1e3, 1e3) && (o[3] === undefined || num(o[3], -1e3, 1e3))),
-    ...(g?.met && { met: true as const }), ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk), ...(village && { village }), ...(chart && { chart }), ...(herd && num(g!.drove!.x, -1e3, 1e3) && num(g!.drove!.z, -1e3, 1e3) && { drove: { x: g!.drove!.x, z: g!.drove!.z, herd } }), ...(waking && { waking }), ...(Array.isArray(g?.lodes) && { lodes: readLodes(g.lodes, isle, seed) }), ...(found.length && { found }),
+    ...(g?.met && { met: true as const, since: num(g.since, 0, 1e6) ? g.since : days }), ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk), ...(village && { village }), ...(chart && { chart }), ...(wild && { wild }), ...(herd && num(g!.drove!.x, -1e3, 1e3) && num(g!.drove!.z, -1e3, 1e3) && { drove: { x: g!.drove!.x, z: g!.drove!.z, herd } }), ...(waking && { waking }), ...(Array.isArray(g?.lodes) && { lodes: readLodes(g.lodes, isle, seed) }), ...(found.length && { found }),
   };
 }
 
@@ -126,7 +131,7 @@ export function parse(text: string | null): Save | null {
       ...(Array.isArray(s.diary) && { diary: s.diary }),
       ...(s.thoughts && typeof s.thoughts === 'object' && { thoughts: Object.fromEntries(Object.entries(s.thoughts).filter(([, n]) => num(n, 1, 20)).slice(0, 200)) }),
       raft: { ...(num(s.raft?.x, -1e3, 1e3) && num(s.raft?.z, -1e3, 1e3) && { x: s.raft!.x, z: s.raft!.z }), parts: list(s.raft?.parts, isMatter) },
-      lands: Object.fromEntries(Object.entries(lands).flatMap(([id, g]) => (isPlace(id) && g ? [[id, ground(g, id, seed)]] : []))),
+      lands: Object.fromEntries(Object.entries(lands).flatMap(([id, g]) => (isPlace(id) && g ? [[id, ground(g, id, seed, num(s.days, DAWN, 1e6) ? s.days : DAWN)]] : []))),
     };
   } catch {
     return null;

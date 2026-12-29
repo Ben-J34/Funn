@@ -139,17 +139,17 @@ export function hoardOf(seed: number, n: number): { matter: Matter; count: numbe
 
 /** Combien de terres inconnues se laissent deviner à la fois. */
 const SIGNS = 2;
-export interface Route { to: Place; /** Le bouton. */ toward: string; /** Ce qui l'annonce ; absent quand on y est déjà allé. */ sign?: string }
+export interface Route { to: Place; /** Le bouton. */ toward: string; /** Ce qui l'annonce ; absent quand on y est déjà allé, sauf si quelqu'un y vit. */ sign?: string }
 
 /**
  * Où mène la barre. `side` : 1 au couchant, -1 au levant ; `seen` : îles où l'on a déjà posé le pied. Le levant ramène toujours chez soi,
  * le couchant ouvre : les îles connues, et deux signes à suivre. Celui qu'on laisse attendra.
  */
-export function routes(from: Place, side: 1 | -1, seen: readonly Place[], seed: number): Route[] {
+export function routes(from: Place, side: 1 | -1, seen: readonly Place[], seed: number, smoke: (id: Place) => boolean = () => false): Route[] {
   if (from === 'epave') return side > 0 ? [{ to: 'grande', toward: 'Suivre la fumée' }] : [];
   if (side < 0) return [from === 'grande' ? { to: 'epave', toward: 'Vers l’île à l’épave' } : { to: 'grande', toward: 'Rentrer à la grande île' }];
   const been = new Set(seen.concat(from)), out: Route[] = [];
   for (let n = 1; out.length < SIGNS; n++) if (!been.has(farId(n))) out.push({ to: farId(n), ...OMENS[farOf(seed, n).face] });
   const old = [...been].flatMap((p) => (p !== from && farNumber(p) ? [farNumber(p)!] : [])).sort((a, b) => a - b);
-  return [...out, ...old.map((n) => ({ to: farId(n), toward: `Retourner à ${farOf(seed, n).name}`.replace('à le ', 'au ') }))];
+  return [...out, ...old.map((n) => ({ to: farId(n), toward: `Retourner à ${farOf(seed, n).name}`.replace('à le ', 'au '), ...(smoke(farId(n)) && { sign: `Une fumée droite, là où tu sais qu’est ${farOf(seed, n).name}.` }) }))];
 }

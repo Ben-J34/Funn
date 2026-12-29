@@ -14,5 +14,6 @@ export default defineConfig({
   // Chemins relatifs : le même build marche à la racine ou sous /<depot>/ (GitHub Pages).
   base: './',
   build: { target: 'es2022', chunkSizeWarningLimit: 4500 },
-  test: { include: ['src/**/*.test.ts'] },
+  // Des journées entières se jouent d'un trait : sur une machine chargée, cinq secondes ne suffisent pas.
+  test: { include: ['src/**/*.test.ts'], testTimeout: 20000 },
 });

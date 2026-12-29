@@ -28,7 +28,7 @@ const CARGO: { from: number; matter: () => Matter; rare: number }[] = [
 const SEEDS = [B.igname, B.baies, B.liane], SOILS = [B.algue, B.bois, B.chair, B.bambou, B.palourde];
 
 /** Ce qui est sur la natte ce jour-là : une chose de l'époque, une plus courante, une semence ou une rareté. */
-export function stall(h: Happening, seed: number, era: number): Good[] {
+export function stall(h: Happening, seed: number, era: number, far: readonly Matter[] = []): Good[] {
   const roll = (k: number) => draw(seed, 1200 + h.n, k), open = CARGO.filter((c) => c.from <= era + 1);
   const newest = open.filter((c) => c.from >= Math.min(5, era)), out: Good[] = [];
   const add = (matter: Matter, rare: number) => !out.some((g) => g.matter.key === matter.key) && out.push({ matter, rare });
@@ -38,6 +38,8 @@ export function stall(h: Happening, seed: number, era: number): Good[] {
   };
   if (newest.length) from(newest, 1);
   if (roll(2) < 0.5) add(cross(SEEDS[Math.floor(roll(3) * SEEDS.length)], SOILS[Math.floor(roll(4) * SOILS.length)], 0.4 + 0.6 * roll(5)), 1.9);
+  // Les pirogues passent aussi par les îles où d'autres se sont installés.
+  if (far.length && roll(6) < 0.6) add(far[Math.floor(roll(7) * far.length)], 1.6);
   for (let k = 10; out.length < 3 && k < 40; k++) from(open, k);
   return out;
 }

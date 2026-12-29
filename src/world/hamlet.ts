@@ -18,6 +18,9 @@ import type { Items } from './items';
 import type { Person } from './people';
 import { JETTY } from './steading';
 import { PEN } from './homestead';
+import { LANDED, TRUSTED, thank } from '../survival/neighbours';
+import { lay } from './colony';
+import { isle } from './isle';
 import { heightAt, slopeAt } from './terrain';
 import { between, dice, hello } from './whims';
 import { wind as breeze } from './wind';
@@ -33,10 +36,10 @@ const FAR = 62;
 const HURT = 80;
 
 /** Ce que le jeu doit savoir. */
-export type Word = 'voisin' | 'bourg' | 'village' | 'vient' | 'feu' | 'maison' | 'foule' | 'pose' | 'famille' | 'ouvrage' | 'traversee';
+export type Word = 'voisin' | 'bourg' | 'village' | 'vient' | 'feu' | 'maison' | 'foule' | 'pose' | 'famille' | 'ouvrage' | 'traversee' | 'ailleurs';
 /** Quelqu'un du village, venu de lui-même ou à la suite d'un autre. */
 export type Villager = Guest | KinId;
-export interface Answer { text: string; taken: boolean }
+export interface Answer { text: string; taken: boolean; /** Ce qu'il met dans ta main en retour. */ back?: Matter }
 
 export class Settlers extends Company<Anyone> {
   readonly rules: Hamlet;
@@ -83,9 +86,37 @@ export class Settlers extends Company<Anyone> {
 
   /** Un grenier est debout : ceux qui pourraient venir se chargent. */
   async prepare(): Promise<void> {
-    if (this.summoned || !this.camp.built.some((s) => s.matter.plan === 'grenier')) return;
+    if (this.rules.colony) {
+      // Loin de chez toi, on ne charge que les familles qui y vivent.
+      const want = [...new Set(this.rules.kin.map((k) => rootOf(k.id) as Guest))].filter((g) => !this.asked.has(g));
+      if (!want.length) return;
+      want.forEach((g) => this.asked.add(g));
+      return this.fetch(want);
+    }
+    if (isle.far || this.summoned || !this.camp.built.some((s) => s.matter.plan === 'grenier')) return;
     this.summoned = true;
     await this.fetch(GUESTS.slice(0, HAMLET));
+  }
+  private readonly asked = new Set<Guest>();
+  private patient = 0;
+  /** Ceux qui s'installent ici sans toi : ce qui aurait dû être fait l'est, hors de ta vue. `quiet` : au chargement, tout d'un coup. */
+  found(days: number, quiet = false): void {
+    const { rules } = this, { colony } = rules, v = this.view;
+    if (!colony || (!quiet && this.time < this.patient)) return;
+    const near = (x: number, z: number) => !quiet && !!v && (Math.hypot(x - v.eye.x, z - v.eye.z) < 12 || this.seen(v, x, z));
+    for (; rules.laid < colony.stages.length && colony.stages[rules.laid].day <= days; rules.laid++) {
+      const { what, day } = colony.stages[rules.laid];
+      if (what === 'gens') {
+        // Personne ne vient dormir dehors.
+        if (bedsOf(this.camp.built.filter((s) => s.theirs)) > rules.people) rules.settle(rules.newcomer(), day);
+        continue;
+      }
+      const s = lay(what, colony, this.camp, (x, z, pad) => this.closed(x, z, pad), day, near);
+      // Sous tes yeux, on attend un peu ; sans place pour un grenier, personne ne reste.
+      if (s === 'attendre' || (what === 'grenier' && !s)) return void (this.patient = s ? this.time + 12 : Infinity);
+      if (what === 'grenier' && !quiet) this.onSee(LANDED, 'Quelqu’un a débarqué ici, pour de bon.');
+      if (s && !quiet) this.onWord('pose', s);
+    }
   }
   /** Les suivants ne se chargent que lorsque le village vit déjà. */
   private more = false;
@@ -104,8 +135,8 @@ export class Settlers extends Company<Anyone> {
   /** Relève les ouvrages autour du grenier. */
   private survey(friend: boolean): void {
     const { built } = this.camp;
-    this.heart = built.find((s) => s.matter.plan === 'grenier') ?? null;
-    const near = (this.around = this.heart ? built.filter((s) => Math.hypot(s.x - this.heart!.x, s.z - this.heart!.z) < REACH) : []);
+    this.heart = built.find((s) => s.matter.plan === 'grenier' && !!s.theirs === !!isle.far) ?? null;
+    const near = (this.around = this.heart ? built.filter((s) => !!s.theirs === !!isle.far && Math.hypot(s.x - this.heart!.x, s.z - this.heart!.z) < REACH) : []);
     const of = (plan: Matter['plan']) => near.find((s) => s.matter.plan === plan);
     this.site = {
       beds: bedsOf(near),
@@ -162,7 +193,7 @@ export class Settlers extends Company<Anyone> {
     }
     const at = this.lot(), v = this.view;
     if (!at || (v && Math.hypot(at.x - v.eye.x, at.z - v.eye.z) < 30 && (Math.hypot(at.x - v.eye.x, at.z - v.eye.z) < 5 || this.seen(v, at.x, at.z)))) return false;
-    const s: Structure = { matter: m, ...at };
+    const s: Structure = { matter: m, ...at, ...(isle.far && { theirs: true as const }) };
     this.camp.place(s);
     this.around.push(s);
     this.onWord('pose', s);
@@ -228,7 +259,7 @@ export class Settlers extends Company<Anyone> {
   /** À force d'aller et venir, l'herbe s'use entre le grenier et chaque porte. */
   private trodden = '';
   private tread(near: Structure[]): void {
-    const doors = this.rules.folk.length ? near.filter((s) => s !== this.heart && (kindOf(s.matter) || ['atelier', 'puits', 'four', 'foyer', 'enclos', 'ponton', 'fumoir'].includes(s.matter.plan ?? ''))) : [];
+    const doors = this.rules.people ? near.filter((s) => s !== this.heart && (kindOf(s.matter) || ['atelier', 'puits', 'four', 'foyer', 'enclos', 'ponton', 'fumoir'].includes(s.matter.plan ?? ''))) : [];
     const key = doors.map((s) => `${s.x.toFixed(1)},${s.z.toFixed(1)}`).join();
     if (key === this.trodden) return;
     this.trodden = key;
@@ -247,10 +278,13 @@ export class Settlers extends Company<Anyone> {
     this.time += dt;
     this.eye.copy(v.eye);
     this.view = v;
+    this.days = days;
+    if (this.rules.colony) friend = this.rules.ties.warm >= TRUSTED;
     const { trip } = this.rules;
     this.marks.update(dt, breeze.force);
     if ((this.look -= dt) <= 0) {
       this.look = 1;
+      this.found(days);
       void this.prepare();
       this.survey(friend);
       this.marks.show(this.rules.works, this.rules.yard, this.rules.seed);
@@ -285,6 +319,7 @@ export class Settlers extends Company<Anyone> {
     this.exchange(v, days);
   }
   private wet = 0;
+  private days = 0;
 
   /** Qui l'on croise aujourd'hui parmi les proches : les derniers venus, puis les autres à tour de rôle. Le reste est aux champs. */
   private out = new Set<Anyone>();
@@ -339,7 +374,11 @@ export class Settlers extends Company<Anyone> {
   /** Le prochain, s'il a une raison de venir : il arrive à pied, d'où l'on ne regarde pas. */
   private invite(v: Visitor, days: number): void {
     const who = this.rules.caller(this.site!, days), m = who && (isKin(who) ? this.body(who) : this.mind(who));
-    if (!m) return;
+    if (!m) {
+      const like = who && isKin(who) && this.rules.colony ? (rootOf(who) as Guest) : null;
+      if (like && !this.asked.has(like)) this.asked.add(like), void this.fetch([like]);
+      return;
+    }
     if (isKin(who)) {
       // On lui fait place : il n'arrive que lorsqu'un autre est parti vaquer plus loin.
       this.out = new Set([who, ...this.out].slice(0, this.room));
@@ -543,7 +582,7 @@ export class Settlers extends Company<Anyone> {
       }
     }
     const gap = Math.hypot(at.x - v.eye.x, at.z - v.eye.z);
-    if (gap < 12 && !m.visit) this.onWord('voisin');
+    if (gap < 12 && !m.visit) this.onWord(this.rules.colony ? 'ailleurs' : 'voisin');
     if (gap < 20 && this.rules.folk.length >= HAMLET) this.onWord('village');
     if (gap < 20 && this.rules.folk.length === GUESTS.length) this.onWord('foule');
     if (m.chore?.it.id === 'veillee' && m.chore.since) this.kindle();
@@ -587,6 +626,12 @@ export class Settlers extends Company<Anyone> {
 
   /** Tendre une chose : elle va où elle sert au village, sinon elle revient. */
   give(who: Villager, matter: Matter): Answer {
+    const a = this.accept(who, matter), { colony, ties, seed } = this.rules;
+    if (!a.taken || !colony) return a;
+    const back = thank(ties, colony, seed, this.days);
+    return back ? { ...a, back, text: `${a.text} Puis ${isShe(who) ? 'elle' : 'il'} te met quelque chose dans la main : ${back.name.toLowerCase()}.` } : a;
+  }
+  private accept(who: Villager, matter: Matter): Answer {
     const m = this.mind(who), he = isShe(who) ? 'Elle' : 'Il', { store, bench } = this.site!;
     if (this.time < this.sulk) return { text: this.shyly(who), taken: false };
     const say = (sign: Sign, text: string, taken: boolean): Answer => {

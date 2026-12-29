@@ -16,7 +16,7 @@ import { REFUSALS, atSea, eatenOnTheWay, epilogue, obstacle, passage, rations, s
 import { SAVE_KEY, STATE_KEY, crossTo, leaveWith, load, read, write, type Place, type Save } from './survival/save';
 import { Chart, outlook, rarities, signsOf } from './survival/atlas';
 import type { Climate } from './survival/climate';
-import { FLOOD, OMENS, TRACES, buried, washedUp, type Haul } from './survival/events';
+import { FLOOD, LOGS, OMENS, TRACES, buried, washedUp, type Haul } from './survival/events';
 import { DRIFT, PLOT, mingle, reap, sprouts, type Crop } from './survival/garden';
 import { chronicle, murmur, hear } from './survival/stones';
 import { isVariety } from './craft/breed';
@@ -63,7 +63,9 @@ import { HEARTH as HEARTHSIDE, SIGHTS } from './world/grande';
 import { isle, isleOf, type IsleId } from './world/isle';
 import { plan } from './world/large';
 import { layRelic } from './world/relics';
-import { RELIC_NOTES, farNumber, routes } from './survival/isles';
+import { RELIC_NOTES, farNumber, farOf, routes } from './survival/isles';
+import { Wild } from './survival/wild';
+import { SMOKE, cargo, colonyOf, smoking, townSeed } from './survival/neighbours';
 import { settleTrees } from './world/plants';
 import type { Raft } from './world/raft';
 import type { Swarms } from './world/swarms';
@@ -250,6 +252,10 @@ export class Game {
   private chart = new Chart(isle.size);
   private rare: ReadonlySet<string> = new Set();
   private readonly shelf = new Map<Place, Chart>();
+  /** Les bêtes sauvages : ce que la chasse et les jours en font. */
+  private wild = new Wild();
+  /** Premier jour ici. */
+  private landed = 0;
   /** Bêtes sans enclos, menées ailleurs. */
   private drove: (Pen & { herd: Herd }) | null = null;
   private surveyIn = 0;
@@ -312,6 +318,13 @@ export class Game {
     this.builder = new Builder(world.camp, (ax, az, bx, bz, wide, top) => this.blocked(ax, az, bx, bz, wide, top));
     this.restoreState();
     if (isle.far && !this.lands[isle.id]?.met) layRelic(this.camp, this.climate.days);
+    this.landed = this.lands[isle.id]?.since ?? this.climate.days;
+    this.wild = new Wild(this.lands[isle.id]?.wild, this.seed, farNumber(isle.id) ?? (isle.id === 'grande' ? 0 : -1));
+    for (const { species, pen } of this.animals.list) if (!pen) this.wild.here[species] = (this.wild.here[species] ?? 0) + 1;
+    this.animals.plenty = (s) => this.wild.share(s, this.climate.days);
+    this.wild.begin(this.climate.days);
+    this.attune();
+    world.settlers?.found(this.climate.days, true);
     // Réveillé dans sa maison : sur le plancher, pas dessous.
     const floor = this.camp.standAt(world.spawn.x, world.spawn.z);
     if (floor !== null) this.player.land(world.spawn.x, world.spawn.z, floor);
@@ -453,6 +466,8 @@ export class Game {
     // Un clic dans la scène reprend la souris ; pendant l'atelier, il ne doit rien capturer.
     this.player.setActive(false);
     if (world.settlers) world.settlers.onWord = (w, at) => {
+      // Chez les autres, leur vie ne fait pas la tienne.
+      if (isle.far && w !== 'feu' && w !== 'pose' && w !== 'ailleurs') return;
       if (w === 'feu') return this.rekindle(at!);
       if (w === 'pose') {
         const far = Math.hypot(at!.x - this.eye.x, at!.z - this.eye.z);
@@ -478,6 +493,7 @@ export class Game {
     arrivals.onOmen = (id) => {
       if (!this.started) return;
       if (id === 'maree') this.sound.play('reflux');
+      if (id === 'chablis') for (const [i, s] of (['grincer', 'casse', 'frapper'] as const).entries()) this.later(i * 0.7, () => this.sound.play(s));
       this.toast(OMENS[id]);
       this.diary.note(this.climate.days, 'signe', TRACES[id]);
     };
@@ -667,7 +683,7 @@ export class Game {
     this.gone = true;
     this.player.setActive(false);
     this.discover('large');
-    const { x, z } = this.raft.group.position, ways = routes(isle.id, sideOf(x, z), this.seen, this.seed);
+    const { x, z } = this.raft.group.position, ways = routes(isle.id, sideOf(x, z), this.seen, this.seed, (id) => smoking(this.seed, id, this.lands[id]?.since, this.climate.days));
     if (ways.length === 1) return this.tell(ways[0].to);
     const signs = ways.flatMap((w) => w.sign ?? []);
     this.unroll([isle.far ? 'La barre est derrière toi. Le couchant est vide, à première vue.' : 'La barre s’ouvre de ce côté-là aussi. Le couchant est vide, à première vue.', ...signs], '', ways.map((w) => [w.toward, () => this.tell(w.to)]));
@@ -836,6 +852,11 @@ export class Game {
   /** Au matin : une idée qui revient, et parfois un présent sur la pierre plate. */
   private dawn(): void {
     this.morning = Math.floor(this.climate.days);
+    this.attune();
+    const wild = this.wild.news(this.climate.days);
+    if (wild) this.diary.note(this.climate.days, 'signe', wild);
+    if (this.lookout()) return;
+    if (wild) return this.later(5, () => this.toast(wild));
     const gift = Math.random() < 0.6 ? this.world.folk?.leavePresent() : null;
     if (gift) {
       this.diary.note(this.climate.days, 'present', gift.name);
@@ -845,16 +866,27 @@ export class Game {
     if (idea) this.later(5, () => !this.bench.open && this.toast(`Au réveil, une idée te revient. ${idea}`));
   }
 
+  /** Une fumée neuve à l'horizon : quelqu'un vit sur une île que l'on croyait vide. Dite une fois pour chacune. */
+  private lookout(): boolean {
+    const { days } = this.climate, id = (Object.keys(this.lands) as Place[]).find((p) => p !== isle.id && !this.looted.has(`${p}:fumee`) && smoking(this.seed, p, this.lands[p]?.since, days));
+    if (!id) return false;
+    const text = SMOKE(farOf(this.seed, farNumber(id)!).name);
+    this.looted.add(`${id}:fumee`);
+    this.diary.note(days, 'signe', text);
+    this.later(4, () => this.toast(text));
+    return true;
+  }
+
   /** Pour qui revient : où l'on en était, et ce qui attend. Vide pour une partie qui commence. */
   recap(): string {
     if (!this.known.size && !this.diary.leaves.length) return '';
-    const { days } = this.climate, { built } = this.camp, waiting: string[] = [], ripe = built.filter((s) => s.crop && this.camp.ripe(s, days) >= 1).length;
+    const { days } = this.climate, { built } = this.camp, waiting: string[] = [], ripe = built.filter((s) => s.crop && !s.theirs && this.camp.ripe(s, days) >= 1).length;
     if (built.some((s) => s.matter.plan === 'four' && this.camp.baked(s, days).length)) waiting.push('Au four, une fournée est faite.');
     if (built.some((s) => s.matter.plan === 'fumoir' && this.camp.baked(s, days).length)) waiting.push('Au fumoir, c’est prêt.');
     if (built.some((s) => s.matter.plan === 'nasse' && this.camp.caught(s, days) > 0)) waiting.push('Dans la nasse, quelque chose bouge.');
-    const laid = this.camp.pens.reduce((n, s) => n + (s.herd ? given(s.herd, days) : 0), 0);
+    const laid = this.camp.pens.reduce((n, s) => n + (s.herd && !s.theirs ? given(s.herd, days) : 0), 0);
     if (laid) waiting.push('Dans l’enclos, on t’attend.');
-    else if (this.camp.pens.some((s) => s.herd && hungry(s.herd, days))) waiting.push('L’auge de l’enclos est vide.');
+    else if (this.camp.pens.some((s) => s.herd && !s.theirs && hungry(s.herd, days))) waiting.push('L’auge de l’enclos est vide.');
     if (ripe) waiting.push(ripe > 1 ? `${ripe} parcelles sont mûres.` : 'Une parcelle est mûre.');
     const n = this.bench.ready;
     if (n) waiting.push(n > 1 ? `Pour ${n} idées du carnet, tu as déjà de quoi essayer.` : 'Pour une idée du carnet, tu as déjà de quoi essayer.');
@@ -1437,7 +1469,7 @@ export class Game {
       const step = Math.min(d - 3.4, dt * Math.min(5, 1 + d * 0.5)), x = drove.x + (dx / d) * step, z = drove.z + (dz / d) * step;
       if (heightAt(x, z) > seaAt(x, z) - 0.2) [drove.x, drove.z] = [x, z];
     }
-    const { herd } = drove, pen = this.camp.pens.find((s) => room(s.herd, herd.species) && Math.hypot(s.x - drove.x, s.z - drove.z) < PEN.r + 3);
+    const { herd } = drove, pen = this.camp.pens.find((s) => !s.theirs && room(s.herd, herd.species) && Math.hypot(s.x - drove.x, s.z - drove.z) < PEN.r + 3);
     if (!pen) return;
     const old = pen.herd, n = old ? Math.min(herd.n, STOCK[herd.species].most - old.n) : herd.n;
     if (old) old.n += n;
@@ -1462,7 +1494,7 @@ export class Game {
   /** La faucille : tout ce qui est mûr alentour d'un seul geste, ou les hautes herbes. */
   private reapGesture(m: Matter): Gesture | null {
     if (m.plan !== 'faucille') return null;
-    const { days } = this.climate, ripe = this.camp.built.filter((s) => s.crop && Math.hypot(s.x - this.eye.x, s.z - this.eye.z) < SWATH && this.camp.ripe(s, days) >= 1);
+    const { days } = this.climate, ripe = this.camp.built.filter((s) => s.crop && !s.theirs && Math.hypot(s.x - this.eye.x, s.z - this.eye.z) < SWATH && this.camp.ripe(s, days) >= 1);
     if (ripe.length) return { label: ripe.length > 1 ? `Moissonner (${ripe.length})` : 'Moissonner', motion: 'frapper', run: () => {
       for (const s of ripe) if (s.crop && this.camp.ripe(s, this.climate.days) >= 1) this.harvest(s, 1);
       this.blunt(m, 0.4);
@@ -1761,10 +1793,11 @@ export class Game {
   }
   /** Ce que les tours de main et l'époque changent autour de soi. */
   private attune(): void {
+    const far = cargo(this.seed, this.lands, this.climate.days);
     const { folk, arrivals } = this.world, charm = 1 + 0.25 * this.skill('troc');
     if (folk) Object.assign(folk.meeting, { era: this.era, charm });
-    if (this.world.settlers) Object.assign(this.world.settlers.rules, { seed: this.seed, era: this.era, known: this.seen.flatMap((id) => farNumber(id) || []) });
-    arrivals.trade = this.known.has('terre') ? { seed: this.seed, era: this.era } : null;
+    if (this.world.settlers) Object.assign(this.world.settlers.rules, { seed: townSeed(this.seed, isle.id), colony: isle.far ? colonyOf(this.seed, isle.far.n, this.landed) : null, cargo: far, era: this.era, known: this.seen.flatMap((id) => farNumber(id) || []) });
+    arrivals.trade = this.known.has('terre') ? { seed: this.seed, era: this.era, far } : null;
     this.camp.haste = 1 / (1 + 0.6 * this.skill('four'));
     this.vitals.hunger = 1 / (1 + 0.3 * this.skill('faim'));
     this.raft.drive = 1 + 0.12 * this.skill('mer');
@@ -2089,7 +2122,7 @@ export class Game {
       this.saveState();
     } };
     const work = settlers.workAhead(this.eye, this.forward);
-    if (!work || !rules.people) return null;
+    if (!work || rules.colony || !rules.people) return null;
     return { label: `Faire déplacer : ${TITLES[work.kind]}`, motion: 'prendre', run: () => {
       if (rules.yard || rules.bundle) return this.toast('Ils ont déjà un chantier sur les bras. Un seul à la fois.');
       if (this.asked.n !== work.n || this.climate.days - this.asked.at > 0.02) {
@@ -2190,6 +2223,7 @@ export class Game {
       ? { label: `Tendre : ${m.name}`, motion: 'poser', run: () => {
         const r = settlers.give(mate, m);
         if (r.taken) this.spend(m);
+        if (r.back) this.later(1.4, () => this.gain(r.back!));
         this.toast(r.text);
         this.saveState();
       } }
@@ -2291,6 +2325,7 @@ export class Game {
       this.saveState();
     } };
     const hearth = ground && (this.camp.near('four', this.eye, 2.3, this.forward) ?? this.camp.near('fumoir', this.eye, 2.3, this.forward) ?? this.camp.near('foyer', this.eye, 2, this.forward) ?? this.camp.near('puits', this.eye, 2, this.forward) ?? this.camp.near('ponton', this.eye, 2, this.forward) ?? this.camp.near('citerne', this.eye, 2.2, this.forward) ?? this.camp.near('reverbere', this.eye, 1.9, this.forward) ?? this.camp.near('conduite', this.eye, 2.3, this.forward) ?? this.camp.near('roue', this.eye, 3.6, this.forward) ?? [this.camp.penNear(this.eye, 1.2, this.forward)][0]);
+    if (hearth && hearth.theirs) return null;
     if (hearth && hearth.blown) return { label: 'Reprendre le soufflet', motion: 'prendre', run: () => {
       if (hearth.batch?.length) return this.toast('Une fournée est en cours : il doit souffler jusqu’au bout.');
       this.receive(hearth.blown!);
@@ -2301,7 +2336,7 @@ export class Game {
     } };
     if (hearth && !this.effects.fireNear(new THREE.Vector3(hearth.x, 0, hearth.z), 0.6)) return { label: `Démonter : ${hearth.matter.name}`, motion: 'prendre', run: () => (hearth.herd ? this.unpen(hearth) : hearth.batch?.length ? this.toast(hearth.matter.plan === 'fumoir' ? 'La claie est encore chargée.' : 'Une fournée est encore dedans.') : this.dismantle(hearth, -1)) };
     const s = this.camp.shelterNear(this.eye.x, this.eye.z, 2.8);
-    if (!s) return null;
+    if (!s || s.theirs) return null;
     const i = this.camp.aimed(s, this.eye, this.forward), name = (s.parts?.[i]?.matter ?? s.matter).name;
     return { label: `Démonter : ${name}`, motion: 'prendre', run: () => this.dismantle(s, i) };
   }
@@ -2342,6 +2377,8 @@ export class Game {
         return { label: 'Nourrir le feu', motion: 'poser', again: this.bag.count(m.key), run: () => this.spend(m) && this.effects.feed(fire, burnTime(m) * (1 + 0.5 * this.skill('feu')) * this.shielded(fire.mesh.position.x, fire.mesh.position.z)) };
       }
     }
+    const log = bite > ABLE ? this.world.arrivals.fallen(this.eye, this.forward) : null;
+    if (log) return { label: `Débiter le tronc (${log.left})`, motion: 'frapper', again: true, run: () => this.hew(log, bite * keen * (EDGE[m.plan ?? ''] ?? 1)) && this.blunt(m) };
     const tree = this.world.forest.at(this.eye, this.forward);
     if (tree >= 0 && bite > ABLE) return { label: 'Entailler l’arbre', motion: 'frapper', again: true, run: () => this.chop(tree, bite * keen * (EDGE[m.plan ?? ''] ?? 1)) && this.blunt(m) };
     const stone = ashore && wearOf(m).dull ? this.whetstone() : null;
@@ -2499,6 +2536,7 @@ export class Game {
 
   /** Rend les pièces une à une : on ne perd rien à s'être trompé. */
   private dismantle(s: Structure, index: number): void {
+    if (s.theirs) return this.toast('Quelqu’un vit ici. Tu laisses cela où c’est.');
     const back = this.camp.undo(s, index);
     this.receive(back);
     this.sound.play('batir');
@@ -2654,7 +2692,10 @@ export class Game {
     }
     const unseen = surprise(this.stalking, a.alert, a.state === 'fuite' || a.state === 'charge');
     if (unseen > 1) this.toast('Rien vu venir.');
-    if (this.animals.hurt(a, damage * unseen)) this.later(FALL, () => this.carve(a));
+    if (this.animals.hurt(a, damage * unseen)) {
+      this.wild.took(a.species, this.climate.days);
+      this.later(FALL, () => this.carve(a));
+    }
   }
 
   /** Ce que laisse une bête abattue. */
@@ -2859,6 +2900,22 @@ export class Game {
     return true;
   }
 
+  private hewn = 0;
+  /** Un arbre couché se débite bien plus vite qu'un arbre debout. */
+  private hew({ x, z, left }: { x: number; z: number; left: number }, bite: number): boolean {
+    const at = new THREE.Vector3(x, heightAt(x, z) + 0.6, z), away = this.eye.clone().sub(at).setY(0).normalize();
+    this.sound.play('entailler');
+    this.effects.particles.burst('copeau', at, 14, away);
+    this.hewn += bite * 0.9 * (1 + 0.5 * this.skill('bois'));
+    if (this.hewn < 1) return true;
+    this.hewn = 0;
+    this.world.arrivals.split();
+    this.toss(BASES.bois, at.clone().addScaledVector(away, 0.35), away.clone().multiplyScalar(0.8).setY(1.3));
+    if (left % 2) this.toss(left === LOGS - 1 ? BASES.resine : BASES.bois, at.clone().addScaledVector(away, 0.35), away.clone().multiplyScalar(0.5).setY(1.8));
+    if (left === 1) this.toast('Il n’en reste que des copeaux. La jungle fera le reste.');
+    return true;
+  }
+
   private fall(t: Trunk, w: { left: number }, cut: THREE.Vector3, i: number): void {
     const gift = TREE_GIFT[t.species];
     w.left--;
@@ -2973,7 +3030,7 @@ export class Game {
       lands: {
         ...this.lands,
         [isle.id]: {
-          ...(isle.far && this.started && { met: true as const }), lodes: this.world.veins.save(), ...(this.world.arrivals.found.size && { found: [...this.world.arrivals.found] }), ...(this.world.awakening && { waking: this.world.awakening.circle.toJSON() }), ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), ...(this.world.settlers?.rules.folk.length && { village: this.world.settlers.rules.toJSON() }), chart: this.chart.save(), ...(this.drove && { drove: { x: +this.drove.x.toFixed(2), z: +this.drove.z.toFixed(2), herd: this.drove.herd } }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
+          ...(isle.far && this.started && { met: true as const, since: this.landed }), lodes: this.world.veins.save(), ...(this.world.arrivals.found.size && { found: [...this.world.arrivals.found] }), ...(this.world.awakening && { waking: this.world.awakening.circle.toJSON() }), ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), ...((this.world.settlers?.rules.people || this.world.settlers?.rules.laid) && { village: this.world.settlers.rules.toJSON() }), chart: this.chart.save(), ...(this.wild.save(this.climate.days) && { wild: this.wild.save(this.climate.days) }), ...(this.drove && { drove: { x: +this.drove.x.toFixed(2), z: +this.drove.z.toFixed(2), herd: this.drove.herd } }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
           // Ce qui vole ou flotte encore est gardé là où il finira.
           left: [...this.items.pickups.filter((p) => !p.natural && !p.tag).map(({ matter, home }) => [matter, home.x, home.z, this.camp.floorAt(home.x, home.z, home.y, 0.05, true) === null ? undefined : home.y] as const), ...this.thrown.map((t) => [t.matter, ...this.ashore(t.object.position.x, t.object.position.z)] as const)]
             .slice(-MAX_LEFT).map(([m, x, z, y]) => [m, +x.toFixed(2), +z.toFixed(2), ...(y === undefined ? [] : [+y.toFixed(2)])] as [Matter, number, number, number?]),

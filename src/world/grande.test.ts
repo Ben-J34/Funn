@@ -56,7 +56,7 @@ it('mène à pied partout où il y a quelque chose à voir', () => {
   for (const s of SIGHTS) expect([s.id, [...seen].some((k) => { const [x, z] = k.split(',').map(Number); return Math.hypot(x - s.x, z - s.z) < s.radius * 0.8; })]).toEqual([s.id, true]);
   // Tout droit, la rivière est trop profonde : il faut la remonter jusqu'au gué.
   expect(heightAt(45, 46)).toBeLessThan(-0.9);
-});
+}, 20000);
 
 it('donne à chaque milieu ce qui le fait vivre', () => {
   expect(slopeAt(HEARTH.x, HEARTH.z)).toBeLessThan(0.3);

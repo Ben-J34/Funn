@@ -1,3 +1,4 @@
+import { townSeed } from './neighbours';
 import { BASES, type BaseId, type Matter } from '../craft/matter';
 import { kindOf } from '../craft/shelter';
 import { farNumber, farOf, RELIC_NOTES } from './isles';
@@ -151,7 +152,7 @@ function matterOf(key: string, id: Place, seed: number): Matter | null {
 }
 
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
-type Built = { x: number; z: number; frame?: unknown; matter?: Matter };
+type Built = { x: number; z: number; frame?: unknown; matter?: Matter; theirs?: true };
 /** Tout ce que la carte d'une île montre, du plus discret au plus important. Ce qui se touche n'est noté qu'une fois. */
 export function signsOf(id: Place, seed: number, land: Partial<Ground>, notes: readonly Note[], raft?: { x: number; z: number } | null): Sign[] {
   const out: Sign[] = [], far = farNumber(id);
@@ -166,6 +167,11 @@ export function signsOf(id: Place, seed: number, land: Partial<Ground>, notes: r
     }
   }
   for (const s of (land.camp ?? []) as Built[]) {
+    if (s.theirs) {
+      // Un seul signe pour tout leur campement.
+      if (s.matter?.plan === 'grenier') add({ glyph: 'maison', name: 'Des voisins', x: s.x, z: s.z });
+      continue;
+    }
     const plan = s.matter?.plan ?? '', glyph = s.frame ? 'maison' : (DRAWN[plan] ?? (s.matter && kindOf(s.matter) ? 'maison' : null));
     if (glyph) add({ glyph, name: s.frame ? 'Construction' : s.matter!.name, x: s.x, z: s.z }, glyph === 'champ' || glyph === 'coffre' ? 13 : 7);
   }
@@ -181,7 +187,7 @@ export function signsOf(id: Place, seed: number, land: Partial<Ground>, notes: r
       if (glyph) out.push({ glyph, name: name!, x, z });
     }
   }
-  for (const w of land.village?.works ?? []) out.push({ glyph: 'ouvrage', name: capital(TITLES[kindAt(seed, w.n)]), x: w.x, z: w.z });
+  for (const w of land.village?.works ?? []) out.push({ glyph: 'ouvrage', name: capital(TITLES[kindAt(townSeed(seed, id), w.n)]), x: w.x, z: w.z });
   const { yard } = land.village ?? {};
   if (yard) out.push({ glyph: 'piquets', name: 'Un chantier', x: yard.x, z: yard.z, faint: true });
   if (raft) out.push({ glyph: 'radeau', name: 'Ton bateau', ...raft });

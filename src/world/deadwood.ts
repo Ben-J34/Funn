@@ -50,6 +50,8 @@ export function fallenWood(taken: readonly Round[]): Fallen[] {
 }
 
 export interface Deadwood {
+  /** Un grand tronc de plus, à coucher où l'on veut ; null sans son modèle. */
+  log: THREE.Mesh | null;
   pieces: { mesh: THREE.Mesh; radius: number }[];
   /** Forme allégée, à fondre dans celle des rochers. */
   solid: THREE.BufferGeometry[];
@@ -108,6 +110,7 @@ const TINT: Record<Wreckage, [number, number, number]> = { chablis: [1.5, 1.32, 
 
 export async function createDeadwood(tex: Textures, models: Models, spots: readonly Fallen[]): Promise<Deadwood> {
   const pieces: Deadwood['pieces'] = [], solid: THREE.BufferGeometry[] = [], feet: Round[] = [];
+  let log: THREE.Mesh | null = null;
   const kinds = (Object.keys(REACH) as Wreckage[]).filter((k) => models[k]);
   if (kinds.length) {
     const tool = (await import('meshoptimizer/simplifier')).MeshoptSimplifier;
@@ -115,6 +118,7 @@ export async function createDeadwood(tex: Textures, models: Models, spots: reado
     for (const kind of kinds) {
       const model = models[kind]!, lying = kind === 'chablis' || kind === 'tronc', m = tex.paint ? paintedLog(tex, lying) : scanMaterial(model, TINT[kind], 0.6, 0.95, 1, 2.2);
       if (!tex.paint) mossy(m, tex, lying);
+      if (kind === 'chablis') log = new THREE.Mesh(model.geo, m);
       const from = model.geo, at = from.attributes.position.array as Float32Array, all = Uint32Array.from(from.index!.array);
       const [index] = tool.simplify(all, at, 3, 420, 0.2), light = new THREE.BufferGeometry(), used = [...new Set(index)], rank = new Map(used.map((v, i) => [v, i]));
       for (const name of ['position', 'normal']) {
@@ -138,7 +142,7 @@ export async function createDeadwood(tex: Textures, models: Models, spots: reado
     }
   }
   const plots = new Plots(feet);
-  return { pieces, solid, feet, near: (x, z, reach) => plots.near(x, z, reach) };
+  return { log, pieces, solid, feet, near: (x, z, reach) => plots.near(x, z, reach) };
 }
 
 /** Rochers et bois mort ne font qu'un pour ce qui s'y cogne, s'y pose ou les contourne. */

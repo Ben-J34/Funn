@@ -18,7 +18,7 @@ import { runeMaterial, runestone } from './traces';
  * complète, on le démonte. Seules la coque et les pierres levées, trop lourdes, restent où elles sont.
  */
 const make = (...m: Matter[]): Matter => assemble(m).item;
-function stock() {
+export function stock() {
   const B = BASES, claie = make(B.bois, B.bois, B.liane), nappe = make(B.fougere, B.bois, B.liane), torchis = make(B.argile, B.fougere);
   return { claie, toit: nappe, tente: make(nappe, B.bois), epais: make(nappe, B.fougere), litiere: make(B.fougere, B.fougere), moellon: make(B.pierre, B.pierre, torchis), foyer: make(B.pierre, B.pierre, B.argile), coffre: make(claie, claie, B.toile, B.liane) };
 }

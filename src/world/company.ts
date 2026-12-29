@@ -10,6 +10,7 @@ import type { Person } from './people';
 import type { Gesture } from './signs';
 import { seekWay } from './steer';
 import { HEARTH } from './grande';
+import { isle } from './isle';
 import { heightAt, slopeAt } from './terrain';
 import { FURNITURE } from './traces';
 import { between, dice, pick, reply, spell, talk, temper, type Temper } from './whims';
@@ -431,7 +432,7 @@ export abstract class Company<S extends Anyone> {
     this.toil++;
     if (this.planks(x, z)) return false;
     if (this.rough(x, z) || this.solid(x, z, 0.3 + pad)) return true;
-    if (Math.abs(x - HEARTH.x) > 14 || Math.abs(z - HEARTH.z) > 14) return false;
+    if (isle.id !== 'grande' || Math.abs(x - HEARTH.x) > 14 || Math.abs(z - HEARTH.z) > 14) return false;
     return FURNITURE.some(({ ax, az, bx, bz, thick }) => {
       const dx = bx - ax, dz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
       return Math.hypot(ax + dx * t - x, az + dz * t - z) < thick + pad;
