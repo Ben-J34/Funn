@@ -27,6 +27,9 @@ export function familyOf(m: Matter): Family {
   return pieceCount(m) === 1 ? 'matiere' : 'creation';
 }
 
+/** Famille de ce que donne un plan, avant même de l'avoir fait. */
+export const familyOfPlan = (plan: PlanId): Family => familyOf({ key: '', name: '', mass: 0, content: {}, props: { durete: 0, inflammabilite: 0, souplesse: 0, vivant: 0, instabilite: 0 }, uses: { frapper: 0, trancher: 0, lier: 0, bruler: 0, eclairer: 0, nourrir: 0 }, plan });
+
 /** Range par famille, puis par utilité pour les outils et par nom pour le reste. */
 export function sorted(stacks: readonly Stack[]): Stack[] {
   const rank = (m: Matter) => (isTool(m) ? TOOLS.indexOf(m.plan!) : 0);

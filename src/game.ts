@@ -270,7 +270,7 @@ export class Game {
     return this.shelter !== null;
   }
 
-  constructor(private readonly world: World, private readonly touch: boolean) {
+  constructor(private readonly world: World, private readonly touch: boolean, settings: (redraw: () => void) => HTMLElement[]) {
     ({ player: this.player, items: this.items, effects: this.effects, raft: this.raft, animals: this.animals, camp: this.camp, tackle: this.tackle, climate: this.climate, sound: this.sound, hand: this.hand } = world);
     this.foot = new THREE.Vector2(world.spawn.x, world.spawn.z);
     this.wake = new THREE.Vector2(0, shoreZ(0) - 9);
@@ -281,11 +281,15 @@ export class Game {
     this.bag.onChange = () => this.syncBag();
     this.beltBar = new BeltBar(this.bag, this.belt, world.thumbs, (i) => this.draw(i), () => this.letGo());
     this.bench = new Bench(this.bag, this.belt, this.known, world.thumbs, {
+      settings,
       assemble: (parts, n) => this.assemble(parts, n),
       drop: (matter, all) => this.drop(matter, all ? this.bag.count(matter.key) : 1),
       eat: (matter) => this.eat(matter, portionsOf(matter)),
       strap: (matter) => {
-        if (this.belt.slots.includes(matter.key)) this.belt.remove(matter.key);
+        if (familyOf(matter) === 'vivre') {
+          this.belt.pick(matter.key);
+          this.provision();
+        } else if (this.belt.slots.includes(matter.key)) this.belt.remove(matter.key);
         else this.belt.place(matter.key, (k) => this.isToolKey(k));
         this.beltBar.show(this.held);
       },
@@ -350,7 +354,7 @@ export class Game {
     this.pickButton.addEventListener('contextmenu', (e) => e.preventDefault());
     this.pickButton.addEventListener('pointerdown', (e) => this.grasp(e.pointerId));
     this.pickButton.addEventListener('click', () => this.pick());
-    document.getElementById('open-bench')!.addEventListener('click', () => this.toggleBench(true));
+    for (const [id, page] of [['open-make', 'atelier'], ['open-bench', 'sac'], ['open-settings', 'reglages']] as const) document.getElementById(id)!.addEventListener('click', () => this.toggleBench(true, page));
     document.getElementById('open-book')!.addEventListener('click', () => this.toggleBench(true, 'carnet'));
     // Toucher le monde referme le panneau.
     document.getElementById('shade')!.addEventListener('click', () => this.toggleBench(false));
@@ -373,13 +377,14 @@ export class Game {
         this.letGo();
       } else if (e.code === 'KeyG' && !this.bench.open && this.held) {
         this.drop(this.held, 1);
-      } else if (/^Digit[1-7]$/.test(e.code) && !this.bench.open) {
+      } else if (/^Digit[1-9]$/.test(e.code) && !this.bench.open) {
         // Par position : les chiffres d'un clavier AZERTY marchent sans Maj.
-        if (Number(e.code[5]) <= this.belt.slots.length) this.draw(Number(e.code[5]) - 1);
-      } else if (e.code === 'KeyC') {
-        // D'une autre page, on y passe ; du carnet, on referme.
-        if (this.bench.open && this.bench.at !== 'carnet') this.bench.go('carnet');
-        else this.toggleBench(!this.bench.open, 'carnet');
+        if (Number(e.code[5]) <= this.belt.all.length) this.draw(Number(e.code[5]) - 1);
+      } else if (e.code === 'KeyC' || e.code === 'KeyB') {
+        // D'une autre page, on y passe ; de la même, on referme.
+        const page = e.code === 'KeyC' ? 'carnet' : 'atelier';
+        if (this.bench.open && this.bench.at !== page) this.bench.go(page);
+        else this.toggleBench(!this.bench.open, page);
       } else if (this.bench.open && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
         this.bench.turn(e.code === 'ArrowRight' ? 1 : -1);
       }
@@ -476,11 +481,14 @@ export class Game {
     if (open === this.bench.open) return;
     if (!open) this.chest = null;
     this.bench.toggle(open, page, this.chest?.stash ?? null, SHELVES[this.chest?.matter.plan ?? 'coffre']);
-    this.player.setActive(!open);
+    // Depuis l'accueil, on ne vient que régler : le jeu attend toujours.
+    this.player.setActive(!open && this.started);
     document.getElementById('belt')!.hidden = open;
+    document.getElementById('menu')!.hidden = open;
     document.getElementById('bag')!.hidden = open;
     document.getElementById('shade')!.hidden = !open;
     this.tellNews();
+    if (!this.started) return;
     if (!open) this.saveState();
     if (!open && !this.touch) document.getElementById('view')!.requestPointerLock()?.catch?.(() => {});
   }
@@ -1380,7 +1388,6 @@ export class Game {
     this.world.awakening?.circle.note(m);
     if (!this.bag.count(m.key)) this.bench.mark(m);
     if (isTool(m)) this.belt.place(m.key, (k) => this.isToolKey(k));
-    else if (m.plan) this.belt.offer(m.key);
     this.bag.add(m, n);
   }
 
@@ -1436,7 +1443,6 @@ export class Game {
 
   private hold(matter: Matter | null): void {
     if (matter && matter.key === this.held?.key) {
-      this.belt.place(matter.key, (k) => this.isToolKey(k));
       this.beltBar.show(matter);
       return;
     }
@@ -1445,7 +1451,7 @@ export class Game {
     this.lit = this.lamp = null;
     this.held = matter;
     if (matter) this.free = false;
-    if (matter) this.belt.place(matter.key, (k) => this.isToolKey(k));
+    if (matter && isTool(matter)) this.belt.place(matter.key, (k) => this.isToolKey(k));
     this.beltBar.show(matter);
     const o = this.hand.hold(matter, this.items);
     if (!matter || !o) return;
@@ -1474,7 +1480,7 @@ export class Game {
 
   /** Prend l'objet d'une place de la ceinture ; s'il est déjà en main, le range. */
   private draw(slot: number): void {
-    const key = this.belt.slots[slot], s = key && this.bag.list().find((x) => x.matter.key === key);
+    const key = this.belt.all[slot], s = key && this.bag.list().find((x) => x.matter.key === key);
     if (!s) return this.toggleBench(true);
     if (key === this.held?.key) return this.letGo();
     this.hold(s.matter);
@@ -2236,7 +2242,7 @@ export class Game {
     const { warmth, food } = this.vitals, { home, parts } = this.raft;
     return {
       isle: isle.id, ...(!this.started && this.from && { from: this.from }),
-      warmth, food, belt: this.belt.slots, held: this.held?.key ?? null, ...(this.strain.size && { strain: Object.fromEntries([...this.strain].map(([k, n]) => [k, +n.toFixed(3)])) }), oil: Math.round(this.oil), days: this.climate.days, seed: this.seed, ...(this.knacks.length && { knacks: this.knacks }), looted: [...this.looted], ...(this.beasts.pages.size && { beasts: this.beasts.toJSON() }), known: [...this.known], ...(this.diary.leaves.length && { diary: this.diary.leaves }), ...(this.pondered.size && { thoughts: Object.fromEntries(this.pondered) }),
+      warmth, food, belt: this.belt.save(), held: this.held?.key ?? null, ...(this.strain.size && { strain: Object.fromEntries([...this.strain].map(([k, n]) => [k, +n.toFixed(3)])) }), oil: Math.round(this.oil), days: this.climate.days, seed: this.seed, ...(this.knacks.length && { knacks: this.knacks }), looted: [...this.looted], ...(this.beasts.pages.size && { beasts: this.beasts.toJSON() }), known: [...this.known], ...(this.diary.leaves.length && { diary: this.diary.leaves }), ...(this.pondered.size && { thoughts: Object.fromEntries(this.pondered) }),
       raft: { x: home.x, z: home.y, parts },
       lands: {
         ...this.lands,
@@ -2255,7 +2261,7 @@ export class Game {
     if (!s) return;
     this.vitals.warmth = s.warmth;
     this.vitals.food = s.food;
-    this.belt.restore(s.belt);
+    this.belt.restore(s.belt, (k) => this.isToolKey(k));
     this.recall = s.held ?? null;
     this.strain = new Map(Object.entries(s.strain ?? {}));
     this.climate.days = s.days;
@@ -2293,11 +2299,17 @@ export class Game {
     const room = this.owns('panier') ? BELT_WIDE : BELT_SIZE;
     if (room !== this.belt.slots.length) this.belt.resize(room);
     this.belt.prune((k) => this.bag.count(k) > 0);
+    this.provision();
     if (this.held && !this.bag.count(this.held.key)) {
       // Le dernier vient de partir (lancé, mangé, posé) : la main est déjà vide.
       this.hand.release();
       this.hold(null);
     } else this.beltBar.show(this.held);
+  }
+
+  /** Les deux places de vivres, d'après le sac. */
+  private provision(): void {
+    this.belt.feed(this.bag.list().filter((s) => familyOf(s.matter) === 'vivre').map(({ matter: m }) => ({ key: m.key, ready: !!(m.cooked || m.smoked || m.plan), feeds: portionsOf(m) })));
   }
 
   /** Point au sol devant le joueur. */

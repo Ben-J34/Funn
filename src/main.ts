@@ -11,6 +11,7 @@ import { Player } from './player/player';
 import { bindTaps, bindTouch } from './player/touch';
 import { Hud } from './ui/hud';
 import { offerCopies } from './ui/keep';
+import { settingsPage } from './ui/settings';
 import { bindFullscreen, onResize, resumeFullscreen } from './ui/screen';
 import { Thumbs } from './ui/thumbs';
 import { Sound } from './audio/sound';
@@ -88,7 +89,7 @@ async function boot(): Promise<void> {
   const { renderer } = view;
   const sound = new Sound();
   const climate = new Climate();
-  const hud = new Hud(q, view.backend, sound, view.adapt);
+  const hud = new Hud(view.backend, sound, view.adapt);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 1200);
@@ -218,7 +219,7 @@ async function boot(): Promise<void> {
   const thumbs = new Thumbs(renderer, items, view.backend === 'WebGL2');
   const hand = new Hand(tex, models, isTouch);
   hand.aspect = camera.aspect;
-  const game = new Game({ folk, settlers, awakening, arrivals, veins, swarms, thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
+  const game = new Game({ folk, settlers, awakening, arrivals, veins, swarms, thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch, (redraw) => settingsPage(q, sound, () => hud.record(), redraw));
 
   bindFullscreen(isTouch, (text) => game.toast(text));
   onResize(() => {
@@ -301,7 +302,7 @@ async function boot(): Promise<void> {
   offerCopies();
   document.getElementById('keys')!.textContent = isTouch
     ? 'Pouce gauche : marcher (pousser loin pour courir). Pouce droit : regarder. Garder un bouton appuyé recommence le geste.'
-    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser (maintenir pour recommencer) · 1 à 7 ou molette : changer d’objet · X : mains vides · G : poser · Tab : sac · C : carnet · M : son · P : plein écran';
+    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser (maintenir pour recommencer) · chiffres ou molette : changer d’objet · X : mains vides · G : poser · Tab : sac · B : assembler · C : carnet · M : son · P : plein écran';
   start.onclick = () => {
     document.getElementById('intro')!.classList.add('gone');
     document.getElementById('game')!.hidden = false;

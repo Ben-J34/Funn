@@ -42,6 +42,34 @@ describe('ceinture', () => {
     expect(b.slots).toEqual([null, 'x', null, null, 'y', 'trop', null].slice(0, b.slots.length));
   });
 
+  it('relit une ancienne ceinture en n’y gardant que ce qui y a encore sa place', () => {
+    const b = new Belt();
+    b.restore(['hache', 'caillou'], (k) => k === 'hache');
+    expect(b.slots.slice(0, 2)).toEqual(['hache', null]);
+    const c = new Belt();
+    b.pick('soupe');
+    c.restore(JSON.parse(JSON.stringify(b.save())));
+    c.feed([{ key: 'soupe', ready: false, feeds: 0.1 }, { key: 'x', ready: true, feeds: 1 }, { key: 'y', ready: true, feeds: 2 }]);
+    expect([c.slots[0], ...c.meals]).toEqual(['hache', 'soupe', 'y']);
+  });
+
+  it('garde deux places aux vivres, le cuit d’abord, sans jamais prendre celle d’un outil', () => {
+    const b = new Belt(), cru = { key: 'cru', ready: false, feeds: 2 }, cuit = { key: 'cuit', ready: true, feeds: 0.6 }, baie = { key: 'baie', ready: false, feeds: 0.3 };
+    for (let i = 0; i < BELT_SIZE; i++) b.place(`k${i}`);
+    b.feed([baie, cru]);
+    expect(b.meals).toEqual(['cru', 'baie']);
+    b.feed([baie, cru, cuit]);
+    expect(b.meals).toEqual(['cru', 'cuit']);
+    // Ce que le joueur a choisi passe devant, tant qu'il en reste.
+    b.pick('baie');
+    b.feed([baie, cru, cuit]);
+    expect(b.meals).toEqual(['baie', 'cuit']);
+    b.feed([cuit]);
+    expect(b.meals).toEqual([null, 'cuit']);
+    expect(b.slots).toHaveLength(BELT_SIZE);
+    expect(b.next('k4', 1)).toBe('cuit');
+  });
+
   it('s’élargit et se resserre sans rien perdre tant qu’il y a la place', () => {
     const b = new Belt();
     b.place('a');

@@ -1,13 +1,13 @@
 import { edgeState, wearOf } from '../craft/wear';
-import { MAX_PARTS, canAssemble, omen, usesOf, type Assembly, type EffectKind } from '../craft/assemble';
+import { MAX_PARTS, assemble, canAssemble, omen, usesOf, type Assembly, type EffectKind } from '../craft/assemble';
 import { Bag, type Stack } from '../craft/bag';
 import type { Belt } from '../craft/belt';
 import { BRANCHES, PLANS, ROLE_INFO, begins, discovery, fits, formula, gather, handy, insight, planOf, ponder, rolesOf, type Discovery, type DiscoveryId, type PlanId, type Role } from '../craft/plans';
 import { PROPERTIES, USES, type Matter, type Property, type Use } from '../craft/matter';
-import { FAMILIES, FAMILY_LABELS, byProperty, familyOf, isTool, sorted } from '../craft/sort';
+import { FAMILIES, FAMILY_LABELS, byProperty, familyOf, familyOfPlan, isTool, sorted, type Family } from '../craft/sort';
 import { REALMS, isFish, weight, type BeastId, type Page as Page_ } from '../survival/bestiary';
 import { KNACKS, type Knack } from '../survival/eras';
-import { read, write } from '../survival/save';
+import { readAid } from './aid';
 import type { Thumbs } from './thumbs';
 
 const SORTS: Record<Property, string> = { durete: 'Dur', souplesse: 'Souple', inflammabilite: 'Inflammable', vivant: 'Vivant', instabilite: 'Instable' };
@@ -34,7 +34,7 @@ export const SHELVES: Partial<Record<string, Shelf>> = {
   grenier: { name: 'Grenier', title: 'Dans le grenier', into: 'Mettre au grenier', family: 'vivre' },
   atelier: { name: 'Établi', title: 'Sur l’établi', into: 'Poser sur l’établi', family: 'matiere' },
 };
-const PAGES = { coffre: 'Coffre', sac: 'Sac', atelier: 'Assembler', carnet: 'Carnet' } as const;
+const PAGES = { coffre: 'Coffre', atelier: 'Assembler', sac: 'Sac', carnet: 'Carnet', reglages: 'Réglages' } as const;
 export type Page = keyof typeof PAGES;
 /** Un trait par page : on les reconnaît sans lire, au bout du pouce. */
 const ICONS: Record<Page | 'fermer', string> = {
@@ -42,19 +42,13 @@ const ICONS: Record<Page | 'fermer', string> = {
   sac: 'M8 8V6a4 4 0 0 1 8 0v2M6 8h12l1.5 12h-15zM9 13h6',
   atelier: 'M4 20l9-9M11 5l8 8M9 7l4-4 8 8-4 4',
   carnet: 'M12 6c-2-1.6-5-2-9-2v14c4 0 7 .4 9 2 2-1.6 5-2 9-2V4c-4 0-7 .4-9 2zM12 6v14',
+  reglages: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
   fermer: 'M6 6l12 12M18 6L6 18',
 };
 /** Les quatre parts du carnet : ce qui reste à trouver, ce qui l'est, ce qui vit ici, et les jours passés. */
 type Part = 'idees' | 'trouve' | 'vivant' | 'jours';
-/** Combien d'indices au plus par création, au choix du joueur ; `Infinity` les donne tous. */
-export const AIDS = [0, 1, 2, 3, Infinity];
-const AID_KEY = 'funn.aide';
-const readAid = (): number => {
-  const text = read(AID_KEY), n = text === null ? Infinity : text === 'tous' ? Infinity : Number(text);
-  return AIDS.includes(n) ? n : Infinity;
-};
-/** Ce que montre l'atelier : tout, une qualité, un rôle recherché, ou ce qu'on sait déjà refaire. */
-type View = Property | 'refaire' | `r:${Role}` | null;
+/** Ce que montre l'atelier quand on compose : tout, une qualité, ou un rôle recherché. */
+type View = Property | `r:${Role}` | null;
 
 export interface BenchActions {
   assemble(parts: Matter[], n: number): Assembly | null;
@@ -84,6 +78,8 @@ export interface BenchActions {
   /** Combien de fois on a réfléchi à chaque pressentiment ; gardé avec la partie. */
   pondered: Map<DiscoveryId, number>;
   portray(el: HTMLElement, id: BeastId): void;
+  /** La page des réglages ; `redraw` la redessine après un choix. */
+  settings(redraw: () => void): HTMLElement[];
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = ''): HTMLElementTagNameMap[K] {
@@ -136,6 +132,8 @@ export class Bench {
   /** Combien en faire d'un coup. */
   private count = 1;
   private page: Page = 'sac';
+  /** Où revenir en quittant les réglages. */
+  private back: Page = 'sac';
   /** Contenu du coffre ouvert. */
   private chest: Bag | null = null;
   private where: Shelf = COFFRE;
@@ -144,9 +142,11 @@ export class Bench {
   /** Objet dont on lit le détail, par sa clé. */
   private chosen: string | null = null;
   private sort: View = null;
+  /** Composer à partir des matières, ou refaire ce que l'on connaît ; et, là, de quelle famille. */
+  private redoing = false;
+  private kind: Family | null = null;
   /** Idée que l'on suit à l'atelier : les rôles déjà éclairés, dans l'ordre où les poser. */
   private quest: Role[] = [];
-  private aid = readAid();
   /** Question en attente avant un mélange sans nom ; tout autre toucher l'efface. */
   private doubt = false;
   /** Catégories, trouvailles et bêtes dépliées dans le carnet. */
@@ -166,7 +166,7 @@ export class Bench {
     this.told = new Set(this.ideas().map((d) => d.id));
     // Un glissement du doigt passe d'une page à l'autre.
     let from: PointerEvent | null = null;
-    this.root.addEventListener('pointerdown', (e) => (from = e.pointerType === 'mouse' || (e.target as HTMLElement).closest('.sorter') ? null : e));
+    this.root.addEventListener('pointerdown', (e) => (from = e.pointerType === 'mouse' || (e.target as HTMLElement).closest('.sorter .chips') ? null : e));
     this.root.addEventListener('pointerup', (e) => {
       const dx = from ? e.clientX - from.clientX : 0, dy = from ? e.clientY - from.clientY : 0;
       from = null;
@@ -178,6 +178,10 @@ export class Bench {
   private ideas(): Discovery[] {
     const all = BRANCHES.flatMap((b) => b.items).filter((d) => insight(d.id, this.known) === 'pressenti');
     return this.told ? [...all.filter((d) => !this.told.has(d.id)), ...all.filter((d) => this.told.has(d.id))] : all;
+  }
+
+  private get aid(): number {
+    return readAid();
   }
 
   /** Nombre d'idées que le carnet n'a pas encore montrées. */
@@ -197,7 +201,7 @@ export class Bench {
   }
 
   private get pages(): Page[] {
-    return (Object.keys(PAGES) as Page[]).filter((p) => p !== 'coffre' || this.chest);
+    return (Object.keys(PAGES) as Page[]).filter((p) => p !== 'reglages' && (p !== 'coffre' || this.chest));
   }
 
   get at(): Page {
@@ -206,6 +210,7 @@ export class Bench {
 
   /** Ouvre une page, du haut. */
   go(page: Page): void {
+    if (page === 'reglages') this.back = this.page;
     this.page = page;
     this.last = null;
     this.render();
@@ -244,7 +249,11 @@ export class Bench {
 
   render(): void {
     const scroll = this.root.querySelector('.scroll')?.scrollTop ?? 0;
-    const head = el('header'), tabs = el('nav');
+    // En haut, les réglages ; en bas, sous le pouce, les pages et la fermeture.
+    const top = el('header'), gear = button('', () => this.go(this.page === 'reglages' ? this.back : 'reglages')), tabs = el('nav');
+    gear.append(icon('reglages'), el('span', PAGES.reglages));
+    gear.setAttribute('aria-pressed', String(this.page === 'reglages'));
+    top.append(gear);
     for (const page of this.pages) {
       const b = button('', () => this.go(page)), news = page === 'carnet' ? this.news : 0;
       b.append(icon(page), el('span', page === 'coffre' ? this.where.name : PAGES[page]));
@@ -255,16 +264,17 @@ export class Bench {
     const close = button('', () => this.actions.close(), 'close');
     close.append(icon('fermer'));
     close.setAttribute('aria-label', 'Fermer');
-    head.append(tabs, close);
+    tabs.append(close);
 
     const body = el('div', '', 'scroll');
     const foot: HTMLElement[] = [];
-    if (this.page === 'carnet') body.append(...this.journal());
+    if (this.page === 'reglages') body.append(...this.actions.settings(() => this.open && this.page === 'reglages' && this.render()));
+    else if (this.page === 'carnet') body.append(...this.journal());
     else if (this.page === 'coffre' && this.chest) body.append(...this.store(this.chest));
     else if (this.page === 'atelier') {
-      this.root.replaceChildren(head, this.table(), body);
+      this.root.replaceChildren(top, this.table(), body, tabs);
       if (this.last) body.append(this.outcome(this.last));
-      body.append(this.sorter(), this.sort === 'refaire' ? this.again() : this.grid(this.shown()));
+      body.append(this.sorter(), ...(this.redoing ? this.again() : [this.grid(this.shown())]));
       body.scrollTop = scroll;
       return;
     } else {
@@ -277,7 +287,7 @@ export class Bench {
       const s = stacks.find((x) => x.matter.key === this.chosen);
       if (s) foot.push(this.detail(s));
     }
-    this.root.replaceChildren(head, body, ...foot);
+    this.root.replaceChildren(top, body, ...foot, tabs);
     body.scrollTop = scroll;
   }
 
@@ -382,48 +392,85 @@ export class Bench {
   /** Ce que l'atelier propose, selon ce que l'on cherche. */
   private shown(): Stack[] {
     const all = this.bag.list(), by = this.sort;
-    if (!by || by === 'refaire') return sorted(all);
+    if (!by) return sorted(all);
     if (!by.startsWith('r:')) return byProperty(all, by as Property);
     return sorted(all).filter(({ matter }) => fits(by.slice(2) as Role, matter, usesOf(matter)));
   }
 
-  /** Choix de ce qu'on voit : les rôles de l'idée suivie d'abord, puis ce qu'on sait refaire, puis les qualités. */
+  /** Composer ou refaire, puis de quoi trier : les rôles de l'idée suivie et les qualités d'un côté, les familles de l'autre. */
   private sorter(): HTMLElement {
-    const row = el('div', '', 'chips sorter');
-    const views: [View, string][] = [
-      [null, 'Tout'],
-      ...[...new Set(this.quest)].map((r): [View, string] => [`r:${r}`, ROLE_INFO[r].name]),
-      ...(PLANS.some((p) => this.known.has(p.id)) ? [['refaire', 'Refaire'] as [View, string]] : []),
-      ...(Object.keys(SORTS) as Property[]).map((k): [View, string] => [k, SORTS[k]]),
-    ];
-    for (const [view, name] of views) {
-      const b = button(name, () => this.after(() => (this.sort = view)), view?.startsWith('r:') ? 'sought' : '');
-      b.setAttribute('aria-pressed', String(this.sort === view));
-      row.append(b);
+    const box = el('div', '', 'sorter'), pair = el('div', '', 'pair'), row = el('div', '', 'chips');
+    const pick = (into: HTMLElement, name: string, on: boolean, run: () => void, className = '') => {
+      const b = button(name, () => this.after(run), className);
+      b.setAttribute('aria-pressed', String(on));
+      into.append(b);
+    };
+    if (PLANS.some((p) => this.known.has(p.id))) {
+      pick(pair, 'Composer', !this.redoing, () => (this.redoing = false));
+      pick(pair, 'Refaire', this.redoing, () => (this.redoing = true));
+      box.append(pair);
     }
-    return row;
+    if (this.redoing) {
+      const has = new Set(PLANS.filter((p) => this.known.has(p.id)).map((p) => familyOfPlan(p.id)));
+      pick(row, 'Tout', !this.kind, () => (this.kind = null));
+      for (const f of FAMILIES) if (has.has(f)) pick(row, FAMILY_LABELS[f], this.kind === f, () => (this.kind = f));
+    } else {
+      pick(row, 'Tout', !this.sort, () => (this.sort = null));
+      for (const r of new Set(this.quest)) pick(row, ROLE_INFO[r].name, this.sort === `r:${r}`, () => (this.sort = `r:${r}`), 'sought');
+      for (const k of Object.keys(SORTS) as Property[]) pick(row, SORTS[k], this.sort === k, () => (this.sort = k));
+    }
+    box.append(row);
+    return box;
   }
 
-  /** Les créations connues dont on a toutes les pièces : un toucher les réunit. */
-  private again(): HTMLElement {
-    const list = el('div', '', 'redo');
+  /** Ce que donnerait ce mélange, pour en montrer l'image ; gardé, car l'atelier se redessine à chaque toucher. */
+  private preview(parts: Matter[]): Matter {
+    const key = parts.map((m) => m.key).join('+');
+    let item = this.previews.get(key);
+    if (!item) this.previews.set(key, (item = assemble(parts).item));
+    return item;
+  }
+  private readonly previews = new Map<string, Matter>();
+
+  /** Les créations connues, par famille : ce que le sac permet d'abord, puis ce qu'il manque aux autres. */
+  private again(): HTMLElement[] {
+    const out: HTMLElement[] = [], short: HTMLElement[] = [];
     // Un outil déjà monté pourrait servir de lame à un autre : on peut le choisir soi-même, jamais on ne le propose ici.
     const mounted = (m: Matter) => isTool(m) && PLANS.some((p) => p.id === m.plan && (p.roles.includes('manche') || p.roles.includes('lien')));
-    const stacks = this.bag.list().filter((s) => !mounted(s.matter));
-    for (const plan of PLANS) {
-      if (!this.known.has(plan.id)) continue;
-      const parts = handy(plan.id, stacks, usesOf);
-      if (!parts) continue;
-      const b = button('', () => this.after(() => (this.parts = [...parts]))), pics = el('div');
-      pics.append(...parts.map((m) => this.picture(m)));
-      b.append(pics, el('span', discovery(plan.id).name));
-      const n = this.bag.times(parts);
-      if (n > 1) b.append(el('b', `×${n}`));
-      b.setAttribute('aria-pressed', String(this.parts.length === parts.length && this.parts.every((m, i) => m.key === parts[i].key)));
-      list.append(b);
+    const stacks = this.bag.list().filter((s) => !mounted(s.matter)), matters = stacks.map((s) => s.matter);
+    for (const family of FAMILIES) {
+      if (this.kind && this.kind !== family) continue;
+      const list = el('div', '', 'grid redo');
+      for (const plan of PLANS) {
+        if (!this.known.has(plan.id) || familyOfPlan(plan.id) !== family) continue;
+        const parts = handy(plan.id, stacks, usesOf), name = discovery(plan.id).name;
+        if (!parts) {
+          const lack = formula(plan.roles, matters, usesOf).filter((f) => !f.with.length), first = plan.roles.find((r) => lack.some((l) => l.name === ROLE_INFO[r].name));
+          const b = button('', () => this.after(() => {
+            this.redoing = false;
+            this.sort = `r:${first ?? plan.roles[0]}`;
+          }), 'short');
+          b.append(el('span', name), el('small', lack.length ? `il manque : ${lack.map((l) => l.name).join(', ')}` : 'pas assez de pièces'));
+          short.push(b);
+          continue;
+        }
+        const item = this.preview(parts), n = this.bag.times(parts), own = this.bag.count(item.key);
+        const tile = button('', () => this.after(() => (this.parts = [...parts])), 'tile');
+        tile.append(this.picture(item), el('span', name));
+        if (n > 1) tile.append(el('b', `×${n}`));
+        if (own) tile.append(el('small', `déjà ${own}`));
+        tile.setAttribute('aria-pressed', String(this.parts.length === parts.length && this.parts.every((m, i) => m.key === parts[i].key)));
+        list.append(tile);
+      }
+      if (list.children.length) out.push(el('h3', FAMILY_LABELS[family]), list);
     }
-    if (!list.children.length) list.append(el('p', 'Rien de ce que tu sais faire ne peut se refaire avec ce sac.', 'none'));
-    return list;
+    if (!out.length) out.push(el('p', 'Rien de ce que tu sais faire ne peut se refaire avec ce sac.', 'none'));
+    if (short.length) {
+      const list = el('div', '', 'shorts');
+      list.append(...short);
+      out.push(el('h3', 'Il manque une pièce'), list);
+    }
+    return out;
   }
 
   private picture(matter: Matter): HTMLElement {
@@ -464,7 +511,7 @@ export class Bench {
         }
       } else {
         tile.setAttribute('aria-pressed', String(this.chosen === matter.key));
-        if (this.belt.slots.includes(matter.key)) tile.classList.add('strapped');
+        if (this.belt.has(matter.key)) tile.classList.add('strapped');
       }
       if (this.fresh.has(matter.key)) tile.classList.add('fresh');
       list.append(tile);
@@ -486,11 +533,12 @@ export class Bench {
       button('Assembler', () => {
         this.parts = [matter];
         this.sort = null;
+        this.redoing = false;
         this.go('atelier');
       }),
     );
     more.append(
-      button(this.belt.slots.includes(matter.key) ? 'Ôter de la ceinture' : 'À la ceinture', () => this.after(() => this.actions.strap(matter))),
+      button((food ? this.belt.chosen(matter.key) : this.belt.slots.includes(matter.key)) ? 'Ôter de la ceinture' : food ? 'Garder à la ceinture' : 'À la ceinture', () => this.after(() => this.actions.strap(matter))),
       button('Poser', () => this.after(() => this.actions.drop(matter, false))),
     );
     if (count > 1) more.append(button('Tout poser', () => this.after(() => this.actions.drop(matter, true))));
@@ -545,7 +593,6 @@ export class Bench {
   private musings(ideas: Discovery[]): HTMLElement[] {
     const out: HTMLElement[] = [this.epoch(), el('p', this.actions.almanac(), 'almanac')], news = this.actions.chronicle(), stacks = this.reach();
     if (news) out.push(el('p', news, 'almanac'));
-    out.push(this.helper());
     if (!ideas.length) out.push(el('p', 'Aucune idée pour l’instant. Ramasse, assemble, observe : il en viendra.', 'none'));
     // Ce qui est faisable tout de suite passe devant ; sans aide, on ne le dit pas.
     const ripe = new Set(this.aid ? ideas.filter((d) => handy(d.id, stacks, usesOf)) : []);
@@ -582,19 +629,6 @@ export class Bench {
     const mine = [...new Set(have)];
     if (mine.length) box.append(el('p', `Tours de main : ${mine.map((k) => KNACKS[k][0].toLowerCase() + (have.filter((h) => h === k).length > 1 ? ` (${have.filter((h) => h === k).length} fois)` : '')).join(', ')}.`));
     return box;
-  }
-
-  /** Réglage de l'aide : combien d'indices au plus pour chaque création. */
-  private helper(): HTMLElement {
-    const row = el('div', '', 'aids');
-    row.append(el('span', 'Indices par idée, au plus'));
-    for (const n of AIDS) {
-      const b = button(n === Infinity ? 'Tous' : String(n), () => this.after(() => write(AID_KEY, (this.aid = n) === Infinity ? 'tous' : String(n))));
-      b.setAttribute('aria-label', n ? (n === Infinity ? 'Tous les indices' : `${n} indice${n > 1 ? 's' : ''} au plus`) : 'Aucun indice');
-      b.setAttribute('aria-pressed', String(this.aid === n));
-      row.append(b);
-    }
-    return row;
   }
 
   /** Ce qui vit ici : une page s'ouvre quand on l'a vu, se complète quand on l'a pris. */
@@ -703,6 +737,7 @@ export class Bench {
         this.quest = thoughts.flatMap((t) => Array<Role>(t.count).fill(t.role));
         this.sort = `r:${this.quest[0]}`;
         this.parts = [];
+        this.redoing = false;
         this.go('atelier');
       }, 'again'));
     }

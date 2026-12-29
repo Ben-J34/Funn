@@ -29,18 +29,20 @@
       </div>
       <div id="bag"></div>
       <button id="release" title="Libérer les mains (X)" hidden><kbd>X</kbd><span></span></button>
-      <div id="belt"><button id="open-bench" aria-label="Sac"><kbd>Tab</kbd><i class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8V6a4 4 0 0 1 8 0v2M6 8h12l1.5 12h-15zM9 13h6"/></svg></i><span>Sac</span></button><button id="open-book" aria-label="Carnet"><kbd>C</kbd><i class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-1.6-5-2-9-2v14c4 0 7 .4 9 2 2-1.6 5-2 9-2V4c-4 0-7 .4-9 2zM12 6v14"/></svg></i><span>Carnet</span><b></b></button></div>
+      <div id="belt"></div>
+      <div id="menu">
+        <button id="open-make" aria-label="Assembler"><kbd>B</kbd><i class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l9-9M11 5l8 8M9 7l4-4 8 8-4 4"/></svg></i><span>Assembler</span></button>
+        <button id="open-bench" aria-label="Sac"><kbd>Tab</kbd><i class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8V6a4 4 0 0 1 8 0v2M6 8h12l1.5 12h-15zM9 13h6"/></svg></i><span>Sac</span></button>
+        <button id="open-book" aria-label="Carnet"><kbd>C</kbd><i class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-1.6-5-2-9-2v14c4 0 7 .4 9 2 2-1.6 5-2 9-2V4c-4 0-7 .4-9 2zM12 6v14"/></svg></i><span>Carnet</span><b></b></button>
+      </div>
     </div>
 
     <div id="shade" hidden></div>
     <section id="bench" hidden aria-label="Sac et atelier"></section>
 
     <div id="stats">
+      <button id="open-settings" aria-label="Réglages" title="Réglages"><i class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></svg></i></button>
       <span id="fps">– FPS</span>
-      <span id="backend"></span>
-      <button id="sound" title="Couper ou remettre le son (M)"></button>
-      <button id="quality" title="Changer de qualité (recharge la page)"></button>
-      <button id="fullscreen" title="Entrer ou sortir du plein écran (P)">Plein écran</button>
     </div>
 
     <div id="toast" role="status"></div>

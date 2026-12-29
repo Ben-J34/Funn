@@ -4,7 +4,8 @@ import { Belt } from '../craft/belt';
 import { BASES } from '../craft/matter';
 import { BRANCHES, insight, type DiscoveryId } from '../craft/plans';
 import type { BeastId, Page } from '../survival/bestiary';
-import type { AIDS, Bench } from './bench';
+import { AIDS } from './aid';
+import type { Bench } from './bench';
 import type { Thumbs } from './thumbs';
 
 /** Juste assez de page web pour dessiner le panneau et appuyer sur ses boutons. */
@@ -33,17 +34,19 @@ class Node {
   querySelector(s: string): Node | null { return this.all.find((n) => (s[0] === '.' ? n.className.split(' ').includes(s.slice(1)) : n.tag === s)) ?? null; }
 }
 const root = new Node('div');
-let make: typeof Bench, aids: typeof AIDS;
+let make: typeof Bench;
+const store = new Map<string, string>();
 beforeAll(async () => {
   vi.stubGlobal('document', { getElementById: () => root, createElement: (t: string) => new Node(t) });
-  ({ Bench: make, AIDS: aids } = await import('./bench'));
+  vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
+  ({ Bench: make } = await import('./bench'));
 });
 
 const buttons = (text: string) => root.all.filter((n) => n.tag === 'button' && n.textContent.startsWith(text));
 function open(known: Set<DiscoveryId>, beasts = new Map<BeastId, Page>(), pondered = new Map<DiscoveryId, number>()) {
   const bag = new Bag(), none = () => {};
   for (const m of Object.values(BASES)) bag.add(m, 2);
-  const bench = new make(bag, new Belt(), known, { paint: none } as unknown as Thumbs, { assemble: () => null, drop: none, hold: none, eat: none, release: none, holding: () => null, stow: none, strap: none, close: none, chronicle: () => null, era: () => ({ name: 'L’âge de la pierre taillée', share: 0, scent: '', offer: [], have: [] }), learn() {}, almanac: () => '', beasts, pondered, diary: () => [{ title: 'Jour 1', lines: ['Une vague.'] }], portray: none });
+  const bench = new make(bag, new Belt(), known, { paint: none } as unknown as Thumbs, { assemble: () => null, drop: none, hold: none, eat: none, release: none, holding: () => null, stow: none, strap: none, close: none, chronicle: () => null, era: () => ({ name: 'L’âge de la pierre taillée', share: 0, scent: '', offer: [], have: [] }), learn() {}, almanac: () => '', beasts, pondered, settings: () => [], diary: () => [{ title: 'Jour 1', lines: ['Une vague.'] }], portray: none });
   bench.toggle(true, 'carnet');
   return bench;
 }
@@ -61,7 +64,7 @@ it('on peut réfléchir à chaque pressentiment jusqu’au bout, et le carnet s�
     expect(root.all.filter((n) => n.tag === 'strong').map((n) => n.textContent).sort()).toEqual([...felt.map((d) => d.name), 'L’âge de la pierre taillée'].sort());
     for (const page of ['Sac', 'Assembler', 'Carnet']) {
       buttons(page)[0].onclick!();
-      expect(root.all.find((n) => n.attributes['aria-pressed'] === 'true')!.textContent).toContain(page);
+      expect(root.all.find((n) => n.tag === 'nav')!.all.find((n) => n.attributes['aria-pressed'] === 'true')!.textContent).toContain(page);
     }
     // Tout ce qui est trouvé se retrouve à sa page, et se relit.
     buttons('Trouvailles')[0].onclick!();
@@ -88,10 +91,10 @@ it('le bestiaire montre ce qu’on a vu, et ne nomme pas le reste', () => {
 
 it('le niveau d’aide borne les indices de chaque création', () => {
   const known = new Set<DiscoveryId>(), felt = BRANCHES.flatMap((b) => b.items).filter((d) => insight(d.id, known) === 'pressenti');
-  for (const most of aids) {
+  for (const most of AIDS) {
     const pondered = new Map(felt.map((d) => [d.id, 9]));
+    store.set('funn.aide', most === Infinity ? 'tous' : String(most));
     open(known, undefined, pondered);
-    buttons(most === Infinity ? 'Tous' : String(most)).find((b) => b.attributes['aria-label'])!.onclick!();
     const ideas = root.all.filter((n) => n.className.startsWith('idea'));
     expect(ideas.length).toBe(felt.length);
     // Avoir déjà réfléchi ne donne pas plus que ce qu'on a choisi.
@@ -117,7 +120,7 @@ it('ce que l’on sait faire se fabrique en série, d’autant de pièces que le
   bench.toggle(false);
   bench.toggle(true, 'atelier');
   buttons('Refaire')[0].onclick!();
-  root.all.find((n) => n.className === 'redo')!.children[0].onclick!();
+  root.all.find((n) => n.className === 'grid redo')!.children[0].onclick!();
   const most = inner.bag.times((bench as unknown as { parts: [] }).parts);
   expect(most).toBeGreaterThan(1);
   buttons('+').at(-1)!.onclick!();

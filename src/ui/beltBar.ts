@@ -16,31 +16,32 @@ export class BeltBar {
     this.fit();
   }
 
-  /** Autant de cases que de places : un panier en ajoute. */
+  /** Autant de cases que de places : un panier en ajoute. Les vivres viennent après, à part. */
   private fit(): void {
-    const n = this.belt.slots.length, open = document.getElementById('open-bench')!;
-    while (this.tiles.length > n) this.tiles.pop()!.remove();
-    for (let i = this.tiles.length; i < n; i++) {
+    const n = this.belt.slots.length, all = this.belt.all.length;
+    this.tiles.length = 0;
+    for (let i = 0; i < all; i++) {
       const b = document.createElement('button');
-      b.className = 'slot';
+      b.className = i < n ? 'slot' : i === n ? 'slot meal first' : 'slot meal';
       b.innerHTML = `<i class="thumb"></i><kbd>${i + 1}</kbd><b></b>`;
       b.onclick = () => this.onPick(i);
-      this.root.insertBefore(b, open);
       this.tiles.push(b);
     }
+    this.root.replaceChildren(...this.tiles);
     this.root.classList.toggle('wide', n > BELT_SIZE);
   }
 
   show(held: Matter | null): void {
-    if (this.tiles.length !== this.belt.slots.length) this.fit();
+    const keys = this.belt.all, tools = this.belt.slots.length;
+    if (this.tiles.length !== keys.length) this.fit();
     this.release.hidden = !held;
     if (held) this.release.lastElementChild!.textContent = `Ranger : ${held.name}`;
     const byKey = new Map(this.bag.list().map((s) => [s.matter.key, s]));
     this.tiles.forEach((b, i) => {
-      const key = this.belt.slots[i], s = key ? byKey.get(key) : undefined, pic = b.firstElementChild as HTMLElement;
+      const key = keys[i], s = key ? byKey.get(key) : undefined, pic = b.firstElementChild as HTMLElement;
       b.classList.toggle('empty', !s);
       b.setAttribute('aria-pressed', String(!!s && s.matter.key === held?.key));
-      b.setAttribute('aria-label', s ? `Tenir : ${s.matter.name}` : 'Place libre');
+      b.setAttribute('aria-label', s ? `Tenir : ${s.matter.name}` : i < tools ? 'Place d’outil, libre' : 'Place de vivres, libre');
       b.title = s?.matter.name ?? '';
       b.dataset.dull = String(s ? wearOf(s.matter).dull : 0);
       b.lastElementChild!.textContent = s && s.count > 1 ? String(s.count) : '';
