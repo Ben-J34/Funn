@@ -1,4 +1,5 @@
 import type { FishId } from './fish';
+import type { Make } from './make';
 import type { PlanId } from './plans';
 
 /** Matières et objets : un objet assemblé est lui-même une matière, donc réassemblable. */
@@ -50,6 +51,8 @@ export interface Matter {
   /** Espèce de ce poisson, et combien de repas il porte. */
   fish?: FishId;
   flesh?: number;
+  /** Ce que valent ensemble les pièces d'un outil (voir make.ts). */
+  make?: Make;
   /** Usure du fil ; absente d'un outil neuf (voir wear.ts). */
   wear?: { dull: number; thin: number };
   /** Accord du nom, pour « cuit » ou « cuite ». */

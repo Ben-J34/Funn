@@ -192,6 +192,8 @@ body:has(#intro:not(.gone)) :is(#stats, #toast, #shade, #bench) { z-index: 11; }
 .tile span { font-size: 12px; line-height: 1.15; overflow-wrap: anywhere; }
 .tile small { font-size: 11px; line-height: 1.1; color: var(--dim); }
 .tile b { position: absolute; right: 6px; top: 4px; font-size: 12px; }
+.tile u { position: absolute; left: 6px; top: 3px; font: 700 13px/1 system-ui, sans-serif; letter-spacing: 1px; text-decoration: none; color: var(--ember); }
+.tile.fresh u { left: 17px; }
 .tile em { width: 86%; height: 4px; border-radius: 2px; margin-top: auto; background: linear-gradient(to right, var(--ink) calc(var(--v) * 100%), var(--line) 0); }
 .tile[aria-pressed='true'] { border-color: var(--ember); background: rgb(240 163 94 / 0.12); }
 .tile.fresh::before { content: ''; position: absolute; left: 6px; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--ember); }

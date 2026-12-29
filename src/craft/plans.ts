@@ -161,14 +161,16 @@ export const PLANS: Plan[] = [
   { id: 'corde', name: 'Corde', roles: ['lien', 'lien'] },
 ];
 
-/** Reconnaît le plan suivi, quel que soit l'ordre des pièces. */
-export function planOf(parts: readonly Matter[], usesOf: (m: Matter) => Uses): Plan | null {
-  const uses = parts.map(usesOf);
+/** Reconnaît le plan suivi, quel que soit l'ordre des pièces, et le rôle que chacune y tient. */
+export function castOf(parts: readonly Matter[], usesOf: (m: Matter) => Uses): { plan: Plan; seats: Role[] } | null {
+  const uses = parts.map(usesOf), seats: Role[] = [];
   const fill = (roles: Role[], left: number[]): boolean =>
-    roles.length === 0 ? left.length === 0 : left.some((i) => fits(roles[0], parts[i], uses[i]) && fill(roles.slice(1), left.filter((k) => k !== i)));
+    roles.length === 0 ? left.length === 0 : left.some((i) => fits(roles[0], parts[i], uses[i]) && fill(roles.slice(1), left.filter((k) => k !== i)) && ((seats[i] = roles[0]), true));
   const all = parts.map((_, i) => i);
-  return PLANS.find((p) => [p.roles, p.or].some((r) => r?.length === parts.length && fill(r, all))) ?? null;
+  for (const plan of PLANS) for (const r of [plan.roles, plan.or]) if (r?.length === parts.length && fill(r, all)) return { plan, seats };
+  return null;
 }
+export const planOf = (parts: readonly Matter[], usesOf: (m: Matter) => Uses): Plan | null => castOf(parts, usesOf)?.plan ?? null;
 
 /**
  * Réunit dans le sac de quoi refaire un plan déjà connu, ou null s'il manque une pièce.

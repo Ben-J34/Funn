@@ -4,6 +4,7 @@ import { Bag, type Stack } from '../craft/bag';
 import type { Belt } from '../craft/belt';
 import { BRANCHES, PLANS, ROLE_INFO, begins, discovery, fits, formula, gather, handy, insight, planOf, ponder, rolesOf, type Discovery, type DiscoveryId, type PlanId, type Role } from '../craft/plans';
 import { PROPERTIES, USES, type Matter, type Property, type Use } from '../craft/matter';
+import { makeState, rankOfMake } from '../craft/make';
 import { FAMILIES, FAMILY_LABELS, byProperty, familyOf, familyOfPlan, isTool, sorted, type Family } from '../craft/sort';
 import { REALMS, isFish, weight, type BeastId, type Page as Page_ } from '../survival/bestiary';
 import { KNACKS, type Knack } from '../survival/eras';
@@ -117,7 +118,8 @@ function purpose(matter: Matter): HTMLElement[] {
   // Une pièce à bâtir ne se juge pas à son tranchant : on rappelle ce qu'on en a compris.
   if (matter.plan && familyOf(matter) === 'camp') out.push(el('p', discovery(matter.plan).note));
   else if (best.length) out.push(el('p', `Bon pour : ${best.map((u) => USE_LABELS[u].toLowerCase()).join(', ')}`));
-  const edge = edgeState(matter);
+  const make = makeState(matter.make), edge = edgeState(matter);
+  if (make) out.push(el('p', make));
   if (edge) out.push(el('p', edge));
   return out.length ? out : [el('p', 'Une matière, rien de plus pour l’instant.')];
 }
@@ -343,7 +345,7 @@ export class Bench {
     // En série : seulement ce que l'on sait faire, et sans mauvaise surprise.
     const most = right && mood === 'calme' ? this.bag.times(this.parts) : 1, times = (this.count = Math.max(1, Math.min(this.count, most)));
     this.doubt = false;
-    const line = el('p', this.parts.length < 2 ? 'Deux pièces au moins. La première, le cœur, pèse plus.' : right ? 'Les pièces s’accordent.' : started && mood === 'calme' ? 'Un début d’idée. Il manque encore quelque chose.' : OMENS[mood], mood);
+    const line = el('p', this.parts.length < 2 ? 'Deux pièces au moins. La première, le cœur, pèse plus.' : right ? `Les pièces s’accordent. ${makeState(this.preview(this.parts).make) ?? ''}` : started && mood === 'calme' ? 'Un début d’idée. Il manque encore quelque chose.' : OMENS[mood], mood);
     line.id = 'omen';
     const build = () => {
       const n = right ? times : 1, result = this.actions.assemble(this.parts, n);
@@ -459,6 +461,7 @@ export class Bench {
         tile.append(this.picture(item), el('span', name));
         if (n > 1) tile.append(el('b', `×${n}`));
         if (own) tile.append(el('small', `déjà ${own}`));
+        this.rate(tile, item);
         tile.setAttribute('aria-pressed', String(this.parts.length === parts.length && this.parts.every((m, i) => m.key === parts[i].key)));
         list.append(tile);
       }
@@ -471,6 +474,11 @@ export class Bench {
       out.push(el('h3', 'Il manque une pièce'), list);
     }
     return out;
+  }
+
+  /** Un à quatre points au coin d'un outil : sa facture, sans un mot. */
+  private rate(tile: HTMLElement, m: Matter): void {
+    if (m.make) tile.append(el('u', '•'.repeat(rankOfMake(m.make) + 1)));
   }
 
   private picture(matter: Matter): HTMLElement {
@@ -499,6 +507,7 @@ export class Bench {
       }, 'tile');
       tile.append(this.picture(matter), el('span', matter.name));
       tile.setAttribute('data-dull', String(wearOf(matter).dull));
+      this.rate(tile, matter);
       if (left !== 1) tile.append(el('b', String(left)));
       if (building) {
         const roles = rolesOf(matter, usesOf(matter));

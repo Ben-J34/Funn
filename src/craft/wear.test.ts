@@ -15,7 +15,7 @@ const times = (n: number, f: (m: Matter) => Matter, m: Matter) => Array.from({ l
 it('émousse sans jamais rendre un outil inutile', () => {
   const dead = times(9, dulled, hache);
   expect(wearOf(dead)).toEqual({ dull: DULLEST, thin: 0 });
-  expect(keenness(hache)).toBe(1);
+  expect(keenness(hache)).toBeCloseTo(1, 1);
   expect(keenness(dead)).toBeGreaterThan(0.3);
   expect([dead.name, dead.plan, plainKey(dead)]).toEqual([hache.name, hache.plan, hache.key]);
   expect(hache.wear).toBeUndefined();
@@ -71,5 +71,5 @@ it('ne nomme aucune matière', () => {
 
 it('supporte un état illisible venu d’une sauvegarde', () => {
   const odd = { ...hache, wear: { dull: 'x', thin: 40 } } as unknown as Matter;
-  expect([wearOf(odd), keenness(odd)]).toEqual([{ dull: 0, thin: THINNEST }, 1]);
+  expect([wearOf(odd), keenness(odd) === keenness(hache)]).toEqual([{ dull: 0, thin: THINNEST }, true]);
 });

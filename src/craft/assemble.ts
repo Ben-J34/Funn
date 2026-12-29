@@ -1,5 +1,6 @@
 import { PROPERTIES, USES, pieceCount, type BaseId, type Matter, type Properties, type Property, type Use } from './matter';
-import { PLANS, fits, planOf, type Plan } from './plans';
+import { judge } from './make';
+import { PLANS, castOf, fits, planOf, type Plan } from './plans';
 import { plainKey } from './wear';
 
 /**
@@ -223,9 +224,11 @@ export function assemble(parts: readonly Matter[]): Assembly {
   for (const part of parts) {
     for (const [id, n] of Object.entries(part.content) as [BaseId, number][]) content[id] = (content[id] ?? 0) + n;
   }
-  const plan = planOf(parts, usesOf);
+  const cast = castOf(parts, usesOf), plan = cast?.plan ?? null;
   const item: Matter = { key: '', name: plan?.name ?? nameOf(use, props, t.cohesion), props, mass: t.mass, content, uses };
   if (plan) item.plan = plan.id;
+  const make = cast && judge(cast.plan.id, cast.seats, parts, usesOf);
+  if (make) item.make = make;
   // Un outil garde le nom et la valeur du meilleur métal qu'il porte.
   const forged = plan?.roles.some((r) => r === 'lame' || r === 'fonte') && !plan.keeps ? parts.map((p) => p.forged).sort((a, b) => (b?.grade ?? 0) - (a?.grade ?? 0))[0] : undefined;
   if (forged) Object.assign(item, { forged, name: `${item.name} ${forged.of}` });

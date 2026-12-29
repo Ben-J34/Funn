@@ -8,6 +8,7 @@ import { bake, filled, heatOf, smoke } from './craft/kiln';
 import { FLOATS_NEEDED, fitsRaft, isFloat, isRaftPart, raftSpot } from './craft/raft';
 import { advice, kindOf, placeFor, slotOf, type ShelterState } from './craft/shelter';
 import { familyOf, isTool } from './craft/sort';
+import { might, stamina } from './craft/make';
 import { DULLEST, dulled, edged, honed, keenness, lasts, THINNEST, wearOf } from './craft/wear';
 import type { Ground, Sound } from './audio/sound';
 import { REFUSALS, eatenOnTheWay, epilogue, obstacle, passage, rations, tooHeavy, weigh } from './survival/voyage';
@@ -741,7 +742,7 @@ export class Game {
     const torch = this.held?.plan === 'torche', lamp = this.burn(dt);
     const exposure = (this.climate.chill - (boots ? 0.85 * frost(this.climate.days) : 0)) * (1 - 0.35 * this.gift('inflammabilite')) * (this.shelter?.exposure ?? 1) * (this.owns('manteau') ? 0.45 : 1) * (torch ? 0.5 : lamp ? 0.7 : 1) / (1 + 0.25 * this.skill('froid'));
     const fainted = v.update(dt, { depth, exposure, nearFire: !!this.effects.fireNear(p, FIRE_REACH) });
-    if (torch && (this.torchLeft -= dt * (this.sheltered ? 1 : 1 + 2 * this.climate.rain)) <= 0) {
+    if (torch && (this.torchLeft -= (dt / stamina(this.held!)) * (this.sheltered ? 1 : 1 + 2 * this.climate.rain)) <= 0) {
       this.torchLeft = TORCH_SECONDS;
       this.spend(this.held!);
       this.toast('La torche s’éteint, consumée.');
@@ -982,7 +983,7 @@ export class Game {
     // Au milieu du banc, le bouchon n'a pas le temps de se poser.
     const rush = this.inShoal(x, z) ? 5 : 1;
     const id = speciesAt(this.spotAt(x, z), Math.random());
-    this.line = new Line(rush * abundance({ depth: seaAt(x, z) - heightAt(x, z), sun: c.sun[1], rain: c.rain, tired: rush > 1 ? 0 : pool.tired, shoals: shoals(c.days) }) * (1 + 0.7 * this.gift('souplesse')), id, weighFish(id, Math.random()), Math.min(1, (this.held?.props.souplesse ?? 0.4) + 0.22 * this.skill('ligne')));
+    this.line = new Line(rush * abundance({ depth: seaAt(x, z) - heightAt(x, z), sun: c.sun[1], rain: c.rain, tired: rush > 1 ? 0 : pool.tired, shoals: shoals(c.days) }) * (1 + 0.7 * this.gift('souplesse')), id, weighFish(id, Math.random()), Math.min(1, (this.held?.props.souplesse ?? 0.4) + 0.22 * this.skill('ligne') + 0.35 * (might(this.held!) - 1)));
     this.tackle.cast(x, z);
     this.sound.play('lancer');
   }

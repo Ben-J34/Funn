@@ -1,3 +1,4 @@
+import { might } from '../craft/make';
 import { BASES, type BaseId, type Matter } from '../craft/matter';
 import { draw } from './eras';
 import type { Place } from './save';
@@ -30,10 +31,10 @@ const toughness = (ore: BaseId): number => (BASES[ore].props.durete >= 0.8 ? 1.4
 export function bite(tool: Matter | null, ore: BaseId): number | null {
   if (tool?.plan === 'pic') {
     const grade = tool.forged?.grade ?? 1;
-    return grade < toughness(ore) ? 0 : 0.5 * grade;
+    return grade < toughness(ore) ? 0 : 0.5 * grade * might(tool);
   }
   // Une masse ne fait qu'écraser : cinq coups pour une pierre tendre.
-  return tool?.plan === 'masse' ? (toughness(ore) ? 0 : 0.2) : null;
+  return tool?.plan === 'masse' ? (toughness(ore) ? 0 : 0.2 * might(tool)) : null;
 }
 
 export const LODE_NAMES: Partial<Record<BaseId, string>> = { minerai: 'veine verte', lourde: 'veine grise', rouge: 'veine rouge' };

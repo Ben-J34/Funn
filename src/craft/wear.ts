@@ -1,4 +1,5 @@
 import { BASES, type BaseId, type Matter } from './matter';
+import { might, stamina } from './make';
 import type { PlanId } from './plans';
 
 /**
@@ -14,7 +15,7 @@ export interface Wear {
 
 export const DULLEST = 3;
 export const THINNEST = 3;
-/** Ce qu'il reste de mordant à chaque état du fil. */
+/** Ce qu'il reste de mordant à chaque état du fil ; la facture de l'outil s'y ajoute. */
 const KEEN = [1, 0.8, 0.6, 0.42];
 /** Seul un tranchant s'émousse : une masse cogne aussi bien ronde. */
 const EDGED: PlanId[] = ['eclat', 'couteau', 'hache', 'lance', 'coupecoupe', 'cognee', 'fonte'];
@@ -25,7 +26,7 @@ export const edged = (m: Matter): boolean => !!m.plan && EDGED.includes(m.plan);
 /** Un nombre venu d'une sauvegarde abîmée ne doit pas rendre l'outil inutile. */
 const notch = (n: unknown, most: number) => Math.min(most, Math.max(0, Math.round(Number(n)) || 0));
 export const wearOf = (m: Matter): Wear => ({ dull: notch(m.wear?.dull, DULLEST), thin: notch(m.wear?.thin, THINNEST) });
-export const keenness = (m: Matter): number => KEEN[wearOf(m).dull];
+export const keenness = (m: Matter): number => KEEN[wearOf(m).dull] * might(m);
 
 /** La clé d'un outil sans son usure : même aspect, même image. */
 export const plainKey = (m: Matter): string => m.key.replace(/#\d\d$/, '');
@@ -42,7 +43,7 @@ function worn(m: Matter, wear: Wear): Matter {
  */
 export function lasts(m: Matter): number {
   const { durete, souplesse } = (Object.keys(m.content) as BaseId[]).map((id) => BASES[id].props).reduce((a, b) => (b.durete > a.durete ? b : a));
-  return BLOWS * (souplesse >= 0.1 ? 3 : durete >= 0.98 ? 0.6 : 1) * (m.forged?.grade ?? 1) * (1 - 0.2 * wearOf(m).thin);
+  return BLOWS * (souplesse >= 0.1 ? 3 : durete >= 0.98 ? 0.6 : 1) * (m.forged?.grade ?? 1) * stamina(m) * (1 - 0.2 * wearOf(m).thin);
 }
 
 /** Un cran de moins ; au plus bas, il n'y a plus rien à perdre. */
