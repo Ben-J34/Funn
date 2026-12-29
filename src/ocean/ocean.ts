@@ -8,8 +8,7 @@ import type { Textures } from '../world/textures';
 import { force, hue } from '../world/awake';
 import { dark, daylight, hazeColor, sunColor, sunDir, zenith } from '../world/sky';
 import { drawnWater } from '../world/drawn';
-import { isle } from '../world/isle';
-import { WORLD_SIZE, calm, heightAt } from '../world/terrain';
+import { WORLD_SIZE, calm, heightAt, layOf } from '../world/terrain';
 import { clean, seaAt, seaLevel } from '../world/tide';
 import type { N as Node } from '../world/tsl';
 import { SHOAL_DEPTH, SHOAL_MIN, WaveProbe } from './probe';
@@ -25,8 +24,8 @@ function seabed(tex: Textures, xz: Node): Node {
   return (texture(tex.height, xz.div(WORLD_SIZE).add(0.5)) as Node).level(0).r;
 }
 
-/** Eau abritée, de 0 à 1 : le relevé la porte en négatif à la place de l'herbe. Seule la grande île en a. */
-const SHELTERED = isle.id === 'grande';
+/** Eau abritée, de 0 à 1 : le relevé la porte en négatif à la place de l'herbe. Toutes les îles n'en ont pas. */
+const SHELTERED = layOf().sheltered;
 const shelter = (tex: Textures, xz: Node): Node =>
   SHELTERED ? (texture(tex.height, xz.div(WORLD_SIZE).add(0.5)) as Node).level(0).g.negate().clamp(0, 1) : float(0);
 

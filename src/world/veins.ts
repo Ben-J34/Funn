@@ -8,6 +8,7 @@ import type { Camp } from './camp';
 import type { Forest } from './forest';
 import { HEARTH, RUINS, VOLCANO } from './grande';
 import { isle } from './isle';
+import { heart, plan } from './large';
 import type { Items } from './items';
 import { rockMaterial } from './materials';
 import { rockGeometry } from './rocks';
@@ -51,7 +52,7 @@ export class Veins {
     const cell: N = (texture(tex.noise, p.xy.mul(3.3).add(p.z.mul(2.1))) as N).r, view: N = (cameraPosition as N).sub(positionWorld).normalize();
     const spark: N = smoothstep(0.9, 1, sin(fract(cell.mul(7)).mul(31).add(view.x.mul(9)).add(view.z.mul(7)).add(time.mul(0.35)))).mul(smoothstep(0.5, 0.62, cell));
     skin.emissiveNode = own('glint').mul(vein).mul(spark.mul(1.5).add(0.05)).mul((daylight as N).mul(0.85).add(float(0.12)));
-    this.bodies = Array.from({ length: veins(isle.id) }, () => {
+    this.bodies = Array.from({ length: veins(isle.seed, isle.id) }, () => {
       const o = new THREE.Mesh(shape, skin);
       Object.assign(o.userData, { stone: new THREE.Vector3(1, 1, 1), glint: new THREE.Vector3(1, 1, 1), much: 1 });
       o.castShadow = o.receiveShadow = true;
@@ -88,7 +89,7 @@ export class Veins {
       const x = (draw(this.seed, 5000 + n * 7, i) - 0.5) * 2 * half, z = (draw(this.seed, 5003 + n * 7, i) - 0.5) * 2 * half, h = heightAt(x, z), slope = slopeAt(x, z);
       if (h < 1.7 || slope > 0.55 || !this.free(x, z)) continue;
       // La pierre verte ne vient qu'autour du volcan ; les autres aiment la hauteur.
-      const ember = isle.id === 'grande' ? Math.hypot(x - VOLCANO.x, z - VOLCANO.z) : 0;
+      const ember = isle.id === 'grande' ? Math.hypot(x - VOLCANO.x, z - VOLCANO.z) : isle.far?.face === 'croissant' ? Math.hypot(x - heart().x, z - heart().z) - 24 : 0;
       if (ore === 'minerai' && ember > 48) continue;
       const score = slope * 1.4 + Math.min(1, h / 14) * 0.5 + draw(this.seed, 5005 + n * 7, i);
       found++;
@@ -102,6 +103,7 @@ export class Veins {
     if (!bare(0, 0) || !SIDES.every(([a, b]) => bare(a * 0.8, b * 0.8)) || this.forest.near(x, z, 1.5) || this.camp.closed(x, z, 1.2)) return false;
     if (SIDES.filter(([a, b]) => slopeAt(x + a * 1.9, z + b * 1.9) < 0.6 && bare(a * 1.9, b * 1.9)).length < 6) return false;
     if (isle.id === 'grande' && (Math.hypot(x - HEARTH.x, z - HEARTH.z) < 13 || Math.hypot(x - RUINS.x, z - RUINS.z) < RUINS.radius + 3)) return false;
+    if (isle.far && Math.hypot(x - plan().relic.x, z - plan().relic.z) < 9) return false;
     return this.camp.built.every((s) => Math.hypot(s.x - x, s.z - z) > 6) && this.slots.every((l) => !l || Math.hypot(l.x - x, l.z - z) > 15);
   }
 
@@ -140,7 +142,7 @@ export class Veins {
       // Un filon mort s'éboule quand on n'est plus là pour le voir, et un autre affleure ailleurs.
       if (l.gone === undefined || days - l.gone < REST || away < 45) continue;
       this.slots[i] = null;
-      const next = this.sprout(l.n + veins(isle.id));
+      const next = this.sprout(l.n + veins(this.seed, isle.id));
       this.slots[i] = next && Math.hypot(next.x - eye.x, next.z - eye.z) > 30 ? next : l;
       this.show(i);
       this.weed();

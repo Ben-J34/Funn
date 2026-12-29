@@ -5,10 +5,9 @@ import {
 import { force, hue } from './awake';
 import { blown, gustAt, windForce } from './gusts';
 import { dark, daylight, sunColor, sunDir } from './sky';
-import { ASH, LAGOON, MANGROVE, RUINS, VOLCANO } from './grande';
-import { isle } from './isle';
+import { RUINS, VOLCANO } from './grande';
 import { paintedGround, paintedRock, paintedShoal, paintedWood } from './painted';
-import { WORLD_SIZE } from './terrain';
+import { WORLD_SIZE, layOf } from './terrain';
 import { REEFS, SOILS, type Textures } from './textures';
 import { ebb } from './tide';
 import type { N } from './tsl';
@@ -159,11 +158,12 @@ function embers(p: N, tex: Textures, bare: N, volcanic: N): N {
 
 /** Autour du volcan, tout vire au noir et à la rouille ; null là où il n'y en a pas. */
 export function ashen(p: N, tex: Textures): { much: N; tone: N } | null {
-  if (isle.id !== 'grande') return null;
-  const patch: N = (texture(tex.noise, p.xz.mul(0.019).add(p.y.mul(0.012))) as N).r, away: N = p.xz.distance(vec2(VOLCANO.x, VOLCANO.z));
+  const { ash } = layOf();
+  if (!ash) return null;
+  const patch: N = (texture(tex.noise, p.xz.mul(0.019).add(p.y.mul(0.012))) as N).r, away: N = p.xz.distance(vec2(ash.x, ash.z));
   // Scories rouges par plaques, vers le cratère surtout.
-  const rust: N = smoothstep(0.52, 0.66, patch).mul(smoothstep(46, 14, away));
-  return { much: smoothstep(ASH[0], ASH[1], away.add(patch.sub(0.5).mul(34))).toVar(), tone: mix(vec3(0.3, 0.29, 0.31), vec3(0.62, 0.3, 0.2), rust) };
+  const rust: N = smoothstep(0.52, 0.66, patch).mul(smoothstep(ash.to + 10, ash.to * 0.4, away));
+  return { much: smoothstep(ash.from, ash.to, away.add(patch.sub(0.5).mul(34))).toVar(), tone: mix(vec3(0.3, 0.29, 0.31), vec3(0.62, 0.3, 0.2), rust) };
 }
 
 export function rockMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
@@ -276,7 +276,7 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
         const fine: N = reef('sable', at).toVar();
         // Le lagon a son sable à lui : du corail broyé, presque blanc ; la mangrove, une vase sombre.
         const shore: N = mix(vec3(0.24, 0.205, 0.16), vec3(0.4, 0.345, 0.27), blotch);
-        const sand: N = (isle.id === 'grande' ? mix(mix(shore, vec3(0.56, 0.52, 0.44).mul(blotch.mul(0.35).add(0.82)), coral(p)), vec3(0.17, 0.135, 0.09), mud(p, blotch)) : shore)
+        const sand: N = mix(mix(shore, vec3(0.56, 0.52, 0.44).mul(blotch.mul(0.35).add(0.82)), coral(p)), vec3(0.17, 0.135, 0.09), mud(p, blotch))
           .mul(smoothstep(0.2, 0.75, ride.a).mul(0.24).add(0.86))
           .mul(shot)
           // Laisses de mer : débris sombres déposés en lignes par les marées.
@@ -338,12 +338,18 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
     out.open.assign(hollow.mul(float(1).sub(plan.b.mul(0.6))));
     // Les creux restent mats, les grains lavés accrochent un peu la lumière.
     out.rough.assign(mix(float(0.99).sub(grain.mul(0.13)), float(0.17), wet.max(runs.mul(float(1).sub(steep)).mul(0.42).mul(float(1).sub(deep))).mul(mix(float(0.8), float(1), steep)).mul(float(1).sub(deep.mul(0.45)))));
-    return varied.mul(mix(float(1), float(0.4), wet)).mul(submerged(p, tex).mul(isle.id === 'grande' ? float(1.15).sub(mud(p, blotch)) : 1.15).add(1));
+    return varied.mul(mix(float(1), float(0.4), wet)).mul(submerged(p, tex).mul(float(1.15).sub(mud(p, blotch))).add(1));
   });
 }
-/** Le lagon de corail et la vase de la mangrove, sur la grande île. */
-const coral = (p: N): N => smoothstep(2, 1.25, p.xz.sub(vec2(LAGOON.x, LAGOON.z)).div(vec2(LAGOON.wide, LAGOON.deep)).length());
-const mud = (p: N, blotch: N): N => smoothstep(MANGROVE.radius + 3, MANGROVE.radius - 8, p.xz.distance(vec2(MANGROVE.x, MANGROVE.z)).add(blotch.sub(0.5).mul(16)));
+/** Le sable de corail et la vase, là où il y en a. */
+const coral = (p: N): N => {
+  const { coral: c } = layOf();
+  return c ? smoothstep(2, 1.25, p.xz.sub(vec2(c.x, c.z)).div(vec2(c.wide, c.deep)).length()) : float(0);
+};
+const mud = (p: N, blotch: N): N => {
+  const { mud: m } = layOf();
+  return m ? smoothstep(m.radius + 3, m.radius - 8, p.xz.distance(vec2(m.x, m.z)).add(blotch.sub(0.5).mul(16))) : float(0);
+};
 
 /** Sable que la mer vient de quitter, pour les bosses qui s'y dressent. */
 export function wetSand(tex: Textures): THREE.MeshStandardNodeMaterial {
@@ -351,7 +357,7 @@ export function wetSand(tex: Textures): THREE.MeshStandardNodeMaterial {
   const p: N = positionWorld, m = new THREE.MeshStandardNodeMaterial({ roughness: 0.42 });
   const shot: N = gain((texture(tex.soil, p.xz.mul(0.4)) as N).depth(SOILS.indexOf('sable')).rgb), blotch: N = (texture(tex.noise, p.xz.mul(0.045)) as N).r;
   const shore: N = mix(vec3(0.24, 0.205, 0.16), vec3(0.4, 0.345, 0.27), blotch);
-  m.colorNode = (isle.id === 'grande' ? vec3(0.5, 0.46, 0.38) as N : shore).mul(shot).mul(0.44);
+  m.colorNode = (layOf().coral ? vec3(0.5, 0.46, 0.38) as N : shore).mul(shot).mul(0.44);
   return m;
 }
 

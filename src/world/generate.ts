@@ -87,9 +87,9 @@ function relief(size: number): Float32Array {
 }
 
 /** Un fil séparé ne sait pas quelle île est chargée : on le lui dit. */
-export interface Order { job: Job; isle: IsleId }
-export function obey({ job, isle: id }: Order): Uint8Array | Float32Array {
-  setIsle(id);
+export interface Order { job: Job; isle: IsleId; seed: number }
+export function obey({ job, isle: id, seed }: Order): Uint8Array | Float32Array {
+  setIsle(id, seed);
   return generate(job);
 }
 
@@ -116,7 +116,7 @@ export function forge(jobs: readonly Job[]): Promise<Uint8Array | Float32Array>[
     const feed = () => {
       if (next >= jobs.length) return worker.terminate();
       current = next++;
-      worker.postMessage({ job: jobs[current], isle: isle.id });
+      worker.postMessage({ job: jobs[current], isle: isle.id, seed: isle.seed });
     };
     worker.onmessage = (e: MessageEvent<Uint8Array | Float32Array>) => {
       results[current].done(e.data);

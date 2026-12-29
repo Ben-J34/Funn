@@ -15,6 +15,7 @@ import type { N } from './tsl';
 import { normalView, positionViewDirection, uniform, vec3 } from 'three/tsl';
 import type { Forest, Trunk } from './forest';
 import { LAGOON, PLAIN } from './grande';
+import type { Face } from '../survival/isles';
 import { isle } from './isle';
 import { WORLD_SIZE, beachMask, calm, freshAt, heightAt, jungle, shoreZ, slopeAt } from './terrain';
 import { seaAt } from './tide';
@@ -34,7 +35,7 @@ const LIVES: Record<Species, (x: number, z: number) => boolean> = {
   chevre: onLand(isle.id === 'grande' ? 7 : 5.5, 60, 1.05),
   sarcelle: (x, z) => heightAt(x, z) < seaAt(x, z) - 0.32 && still(x, z),
   tortue: (x, z) => { const h = heightAt(x, z); return h > -0.45 && h < 1.5 && beachMask(x, z) > 0.4; },
-  heron: (x, z) => { const h = heightAt(x, z) - seaAt(x, z); return h > -0.3 && h < (isle.id === 'grande' ? 0.12 : 0.25) && (isle.id === 'epave' || still(x, z)); },
+  heron: (x, z) => { const h = heightAt(x, z) - seaAt(x, z); return h > -0.3 && h < (isle.id === 'grande' ? 0.12 : 0.25) && (isle.id !== 'grande' || still(x, z)); },
   grenouille: (x, z) => { const h = heightAt(x, z); return h > 0.12 && h < (isle.id === 'grande' ? 2.2 : 5) && slopeAt(x, z) < 0.7; },
   cerf: (x, z) => { const h = heightAt(x, z); return h > 1.6 && h < 14 && slopeAt(x, z) < 0.65 && jungle(x, z, h) < 0.75; },
   faisan: onLand(1.4, 12, 0.6),
@@ -43,6 +44,17 @@ const LIVES: Record<Species, (x: number, z: number) => boolean> = {
   phoque: (x, z) => { const h = heightAt(x, z); return h > -0.95 && h < 1.1 && beachMask(x, z) > 0.35; },
   bernard: (x, z) => { const h = heightAt(x, z); return h > 0.3 && h < 1.6 && beachMask(x, z) > 0.5; },
 };
+/** Ce qui vit sur une île lointaine, selon son visage : espèce, nombre, et largeur de la bande si elle va en bande. */
+const FAUNA: Record<Face, [Species, number, number?][]> = {
+  foret: [['rale', 10], ['lezard', 12], ['sanglier', 4], ['cerf', 3, 12], ['faisan', 5], ['grenouille', 5, 12]],
+  dent: [['chevre', 4, 9], ['chevre', 4, 10], ['chevre', 3, 9], ['rale', 6], ['lezard', 14], ['lapin', 6], ['iguane', 3]],
+  croissant: [['iguane', 9], ['chevre', 3, 9], ['lezard', 10], ['lapin', 5], ['rale', 4]],
+  table: [['cerf', 5, 14], ['cerf', 4, 12], ['lapin', 16], ['faisan', 8], ['renard', 2], ['lezard', 6]],
+  atoll: [['sarcelle', 4, 8], ['heron', 2], ['lezard', 6], ['iguane', 2]],
+  marais: [['heron', 4], ['sarcelle', 4, 8], ['sarcelle', 4, 8], ['grenouille', 5, 7], ['grenouille', 5, 7], ['grenouille', 4, 7], ['rale', 9], ['sanglier', 3], ['lezard', 8]],
+};
+/** Celles que l'on cherche d'abord sous les arbres. */
+const SHADY: readonly Species[] = ['rale', 'lezard', 'sanglier'];
 /** Clarté au bord des bêtes, à l'affût seulement : elles se détachent des feuilles. */
 export const sense: N = uniform(0);
 /** Celles que le renard poursuit, sans jamais les prendre. */
@@ -175,15 +187,17 @@ export class Animals {
     };
     spawn('crabe', 12, () => { const x = (this.rand() - 0.5) * 46; return [x, shoreZ(x) - 1 - this.rand() * 6]; });
     if (isle.id === 'grande') spawn('lapin', 14, () => [PLAIN.x + (this.rand() - 0.5) * 90, PLAIN.z + (this.rand() - 0.5) * 80]);
-    spawn('lapin', 9, () => { const x = (this.rand() - 0.5) * 50; return [x, shoreZ(x) - 14 - this.rand() * 18]; });
-    const wild = forest.trunks.filter((t) => t.species !== 'pin');
+    if (!isle.far) spawn('lapin', 9, () => { const x = (this.rand() - 0.5) * 50; return [x, shoreZ(x) - 14 - this.rand() * 18]; });
+    const face = isle.far?.face, wild = forest.trunks.filter((t) => t.species !== 'pin');
     const under = (): [number, number] => {
       const t = wild[Math.floor(this.rand() * wild.length)] ?? { x: 0, z: 0 }, a = this.rand() * 6.28, d = 1 + this.rand() * 3;
       return [t.x + Math.cos(a) * d, t.z + Math.sin(a) * d];
     };
     const crowd = isle.id === 'grande' ? 2 : 1;
-    spawn('rale', 10 * crowd, under);
-    spawn('lezard', many * crowd, under);
+    if (!isle.far) {
+      spawn('rale', 10 * crowd, under);
+      spawn('lezard', many * crowd, under);
+    }
     // Par bandes, autour d'un lieu tiré une fois pour toutes ; seul, chacun chez soi.
     const spread = WORLD_SIZE * 0.72, anywhere = (): [number, number] => [(this.rand() - 0.5) * spread, (this.rand() - 0.5) * spread];
     const band = (species: Species, n: number, near: number, from = anywhere) => {
@@ -194,7 +208,12 @@ export class Animals {
       }
       if (at) spawn(species, n, () => [at[0] + (this.rand() - 0.5) * near, at[1] + (this.rand() - 0.5) * near]);
     };
-    band('chevre', 3, 9);
+    if (face) for (const [species, n, near] of FAUNA[face]) {
+      const count = species === 'lezard' && many < 12 ? Math.ceil(n / 2) : n, from = SHADY.includes(species) && wild.length > 9 ? under : anywhere;
+      if (near) band(species, count, near, from);
+      else spawn(species, count, from);
+    }
+    else band('chevre', 3, 9);
     if (isle.id === 'grande') {
       band('chevre', 4, 10);
       spawn('sanglier', 5, under);
@@ -203,23 +222,23 @@ export class Animals {
       spawn('heron', 3, anywhere);
       const damp = (): [number, number] => { const q = anywhere(); return freshAt(q[0] + 3, q[1]) || freshAt(q[0] - 3, q[1]) || freshAt(q[0], q[1] + 3) ? q : [0, 9e3]; };
       for (let i = 0; i < 4; i++) band('grenouille', 3, 5, damp);
-    } else {
+    } else if (!isle.far) {
       spawn('heron', 1, () => { const x = (this.rand() - 0.5) * 60; return [x, shoreZ(x) + this.rand() - 0.5]; });
       band('grenouille', 5, 12, under);
     }
-    spawn('tortue', 2, () => { const x = (this.rand() - 0.5) * 60; return [x, shoreZ(x) + 0.4 + this.rand()]; });
+    spawn('tortue', face === 'atoll' ? 5 : 2, () => { const x = (this.rand() - 0.5) * 60; return [x, shoreZ(x) + 0.4 + this.rand()]; });
     // Les derniers venus : tirés après les autres, ils ne déplacent personne.
-    const meadow = (): [number, number] => (isle.id === 'grande' ? [PLAIN.x + (this.rand() - 0.5) * 100, PLAIN.z + (this.rand() - 0.5) * 90] : (() => { const x = (this.rand() - 0.5) * 54; return [x, shoreZ(x) - 12 - this.rand() * 26]; })());
-    const strand = (): [number, number] => { const x = (this.rand() - 0.5) * 70; return [x, shoreZ(x) - this.rand() * 5 + 1]; };
+    const meadow = (): [number, number] => (isle.id === 'grande' ? [PLAIN.x + (this.rand() - 0.5) * 100, PLAIN.z + (this.rand() - 0.5) * 90] : isle.far ? anywhere() : (() => { const x = (this.rand() - 0.5) * 54; return [x, shoreZ(x) - 12 - this.rand() * 26]; })());
+    const strand = (): [number, number] => { const x = (this.rand() - 0.5) * 70; return [x, shoreZ(x) - this.rand() * (isle.far ? 17 : 5) + 1]; };
     if (isle.id === 'grande') {
       band('cerf', 4, 12, meadow);
       band('cerf', 3, 12);
       spawn('renard', 2, meadow);
     }
-    spawn('faisan', isle.id === 'grande' ? 7 : 4, meadow);
-    spawn('iguane', isle.id === 'grande' ? 6 : 3, anywhere);
-    band('phoque', 3, 7, () => { const [x, z] = strand(); return heightAt(x, z + 9) < -0.75 ? [x, z] : [0, 9e3]; });
-    spawn('bernard', 7, strand);
+    if (!isle.far) spawn('faisan', isle.id === 'grande' ? 7 : 4, meadow);
+    if (!isle.far) spawn('iguane', isle.id === 'grande' ? 6 : 3, anywhere);
+    if (face !== 'marais' && face !== 'foret') band('phoque', 3, 7, () => { const [x, z] = strand(); return heightAt(x, z + 9) < -0.75 ? [x, z] : [0, 9e3]; });
+    spawn('bernard', face === 'atoll' ? 13 : 7, strand);
     // Où se poser après l'envol.
     for (const s of ['sarcelle', 'heron', 'faisan'] as const) for (let i = 0; i < 1400 && this.haunts[s].length < 40; i++) {
       const [x, z] = s === 'heron' && isle.id === 'epave' ? (() => { const x = (this.rand() - 0.5) * 70; return [x, shoreZ(x) + this.rand() - 0.5]; })() : s === 'faisan' ? meadow() : anywhere();
@@ -251,7 +270,7 @@ export class Animals {
     for (let i = 0; i < 5; i++) {
       const object = posed(bird, feather);
       this.group.add(object);
-      const radius = 14 + i * 5, height = 13 + i * 2.5, x = (i - 2) * 12, z = (isle.id === 'grande' ? 84 : 52) + i * 9;
+      const radius = 14 + i * 5, height = 13 + i * 2.5, x = (i - 2) * 12, z = (isle.id === 'grande' ? 84 : isle.far ? shoreZ(0) - 6 : 52) + i * 9;
       this.gulls.push({ object, phase: i * 1.7, radius, height, x, z, ring: [x, z, radius, height], turn: i * 1.7 });
     }
     const tops = forest.trunks.flatMap((t, i) => (t.species === 'geant' ? [i] : [])), parrot = macaw();

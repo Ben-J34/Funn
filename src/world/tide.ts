@@ -1,8 +1,8 @@
 import { float, smoothstep, uniform, vec2 } from 'three/tsl';
 import { smoothstep as step } from '../core/noise';
-import { LAGOON, MANGROVE } from './grande';
+import { MANGROVE } from './grande';
 import { isle } from './isle';
-import { calm } from './terrain';
+import { calm, layOf } from './terrain';
 import type { N } from './tsl';
 
 /**
@@ -18,16 +18,22 @@ export function setEbb(share: number): void {
   ebb.value = low = EBB * share;
 }
 
-/** 1 dans le lagon, 0 dans la rivière et la mangrove, où l'eau est chargée de vase. */
-export const clean = (xz: N): N => smoothstep(1.5, 1.15, xz.sub(vec2(LAGOON.x, LAGOON.z)).div(vec2(LAGOON.wide, LAGOON.deep)).length());
-export const cleanAt = (x: number, z: number) => step(1.5, 1.15, Math.hypot((x - LAGOON.x) / LAGOON.wide, (z - LAGOON.z) / LAGOON.deep));
+/** 1 dans le lagon, 0 dans la rivière, la mangrove et les mares, où l'eau est chargée de vase. */
+export const clean = (xz: N): N => {
+  const { lagoon: l } = layOf();
+  return l ? smoothstep(1.5, 1.15, xz.sub(vec2(l.x, l.z)).div(vec2(l.wide, l.deep)).length()) : float(0);
+};
+export const cleanAt = (x: number, z: number): number => {
+  const { lagoon: l } = layOf();
+  return l ? step(1.5, 1.15, Math.hypot((x - l.x) / l.wide, (z - l.z) / l.deep)) : 0;
+};
 
 /** 1 au cœur de la mangrove. */
 export const mangroveAt = (x: number, z: number): number => (isle.id === 'grande' ? 1 - step(MANGROVE.radius - 4, MANGROVE.radius + 4, Math.hypot(x - MANGROVE.x, z - MANGROVE.z)) : 0);
 
-/** Part de la marée qui se fait sentir : la rivière garde son eau, tout le reste suit la mer. */
+/** Part de la marée qui se fait sentir : la rivière et les mares gardent leur eau, tout le reste suit la mer. */
 export function openAt(x: number, z: number): number {
-  if (isle.id !== 'grande') return 1;
+  if (isle.id === 'epave') return 1;
   return 1 - calm(x, z) * (1 - cleanAt(x, z)) * (1 - mangroveAt(x, z));
 }
 
@@ -35,6 +41,8 @@ export function openAt(x: number, z: number): number {
 export const seaAt = (x: number, z: number): number => (low ? -low * openAt(x, z) : 0);
 
 /** La même, pour les shaders ; `shelter` : eau abritée en ce point. */
-export const seaLevel = (xz: N, shelter: N): N => (isle.id === 'grande'
-  ? ebb.negate().mul(float(1).sub(shelter.mul(clean(xz).oneMinus()).mul(smoothstep(MANGROVE.radius - 4, MANGROVE.radius + 4, xz.sub(vec2(MANGROVE.x, MANGROVE.z)).length()))))
-  : ebb.negate());
+export const seaLevel = (xz: N, shelter: N): N => {
+  if (!layOf().sheltered) return ebb.negate();
+  const held: N = shelter.mul(clean(xz).oneMinus());
+  return ebb.negate().mul(float(1).sub(isle.id === 'grande' ? held.mul(smoothstep(MANGROVE.radius - 4, MANGROVE.radius + 4, xz.sub(vec2(MANGROVE.x, MANGROVE.z)).length())) : held));
+};

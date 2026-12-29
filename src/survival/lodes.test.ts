@@ -11,7 +11,7 @@ const pick = (a: Matter, b: Matter) => made(cast(a, b), cast(a, b), B.bois, made
 describe('filons', () => {
   it('portent chaque pierre à la fois, dans un ordre propre à la partie', () => {
     for (const isle of ['grande', 'epave'] as const) for (let s = 0; s < 30; s++) for (let lap = 0; lap < 3; lap++) {
-      const now = Array.from({ length: veins(isle) }, (_, i) => oreOf(s, isle, lap * veins(isle) + i));
+      const now = Array.from({ length: veins(s, isle) }, (_, i) => oreOf(s, isle, lap * veins(s, isle) + i));
       for (const id of isle === 'grande' ? ['minerai', 'lourde', 'rouge'] : ['lourde', 'rouge']) expect(now).toContain(id);
       for (const id of now) expect(LODE_NAMES[id]).toBeTruthy();
     }

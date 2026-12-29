@@ -65,5 +65,6 @@ it('donne à chaque milieu ce qui le fait vivre', () => {
   expect(heightAt(VOLCANO.x, VOLCANO.z + VOLCANO.rim + 4)).toBeGreaterThan(VOLCANO.floor + 6);
   const mud = heightAt(MANGROVE.x, MANGROVE.z);
   expect(Math.abs(mud)).toBeLessThan(1.2);
-  expect(isle.way).toBe(-1);
+  // On en sort des deux côtés : le levant ramène, le couchant ouvre d'autres îles.
+  expect(isle.way).toBe(0);
 });

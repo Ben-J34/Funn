@@ -11,7 +11,8 @@ import { TREES, shakeTree } from './plants';
 import { MANGROVE, river } from './grande';
 import { isle } from './isle';
 import { hiddenByRelief } from './sight';
-import { beachMask, heightAt, jungle, shoreZ, slopeAt } from './terrain';
+import type { Face } from '../survival/isles';
+import { beachMask, calm, heightAt, jungle, shoreZ, slopeAt } from './terrain';
 import type { Textures } from './textures';
 import type { Casting } from './sunshade';
 import type { N } from './tsl';
@@ -188,6 +189,13 @@ interface Batch { /** Le bois, puis les feuilles : mêmes points, mêmes arbres.
 const struck: N = uniform(new THREE.Vector2(-1, 0));
 
 /** Où poussent les arbres : toujours les mêmes, sauf là où le joueur a bâti. */
+/** Ce qui pousse sur une île lointaine, selon son visage. */
+const GROVES: Record<Face, Record<'geant' | 'arborescente' | 'palmier' | 'bambou' | 'paletuvier', number>> = {
+  foret: { geant: 150, arborescente: 190, palmier: 16, bambou: 12, paletuvier: 0 }, dent: { geant: 74, arborescente: 110, palmier: 12, bambou: 0, paletuvier: 0 },
+  croissant: { geant: 24, arborescente: 50, palmier: 16, bambou: 0, paletuvier: 0 }, table: { geant: 26, arborescente: 40, palmier: 18, bambou: 16, paletuvier: 0 },
+  atoll: { geant: 0, arborescente: 0, palmier: 96, bambou: 0, paletuvier: 16 }, marais: { geant: 44, arborescente: 60, palmier: 10, bambou: 56, paletuvier: 80 },
+};
+
 export function plantJungle(rocks: readonly { x: number; z: number; radius: number }[], built: readonly { x: number; z: number }[], clear: readonly { x: number; z: number; radius: number }[] = []): Trunk[] {
   const out: Trunk[] = TREES.map((t) => ({ species: 'pin', x: t.x, y: heightAt(t.x, t.z), z: t.z, radius: 0.3, size: 1, high: 1, yaw: 0, hidden: false }));
   const fill = (species: Species, n: number, apart: number, seed: number, spot: (rand: () => number) => [number, number], fits: (x: number, z: number, h: number, r: number) => boolean) => {
@@ -213,6 +221,15 @@ export function plantJungle(rocks: readonly { x: number; z: number; radius: numb
     fill('palmier', 40, 4.2, 413, (rand) => { const x = (rand() - 0.5) * 118; return [x, shoreZ(x) - 5 - rand() * 14]; }, (_x, _z, h) => h > 0.9 && h < 4.5);
     fill('palmier', 16, 7, 424, anywhere, (x, z, h) => x > 20 && h > 2 && h < 7 && jungle(x, z, h) < 0.1);
     return out.filter((t) => !built.some((b) => Math.hypot(b.x - t.x, b.z - t.z) < 1.5 + t.radius) && !clear.some((c) => Math.hypot(c.x - t.x, c.z - t.z) < c.radius));
+  }
+  if (isle.far) {
+    const { face, shift } = isle.far, g = GROVES[face], beach = (rand: () => number): [number, number] => { const x = (rand() - 0.5) * 90; return [x, shoreZ(x) - 5 - rand() * 15]; };
+    fill('paletuvier', g.paletuvier, 3.1, shift + 1, anywhere, (x, z, h, r) => h > -0.7 && h < 0.6 && calm(x, z) > 0.5 && r < 0.8);
+    fill('bambou', g.bambou, 3.4, shift + 2, anywhere, (x, z, h) => h > 0.9 && h < 7 && beachMask(x, z) < 0.99 + (face === 'marais' ? 1 : 0) && jungle(x, z, h) < 0.6);
+    fill('geant', g.geant, 4.8, shift + 3, anywhere, (x, z, h, r) => jungle(x, z, h) > 0.35 + r * 0.5);
+    fill('arborescente', g.arborescente, 2.9, shift + 4, anywhere, (x, z, h, r) => jungle(x, z, h) > 0.15 + r * 0.5);
+    fill('palmier', g.palmier, 4.2, shift + 5, face === 'atoll' ? anywhere : beach, (_x, _z, h) => h > 0.95 && h < 4.8);
+    return out.filter((t) => ![...built.map((b) => ({ ...b, radius: 1.5 + t.radius })), ...clear].some((c) => Math.hypot(c.x - t.x, c.z - t.z) < c.radius));
   }
   fill('geant', 125, 4.7, 411, anywhere, (x, z, h, r) => jungle(x, z, h) > 0.35 + r * 0.5);
   fill('arborescente', 160, 2.8, 412, anywhere, (x, z, h, r) => jungle(x, z, h) > 0.15 + r * 0.5);

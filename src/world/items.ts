@@ -13,9 +13,12 @@ import { drape, gain, rockMaterial, sway, woodMaterial } from './materials';
 import { rockGeometry } from './rocks';
 import { fishMaterial, fishShapes } from './fishes';
 import { model } from './hulls';
-import { heightAt, shoreZ, slopeAt } from './terrain';
+import { calm, heightAt, shoreZ, slopeAt } from './terrain';
 import type { Trunk } from './forest';
 import { TREES } from './plants';
+import type { Face, Far } from '../survival/isles';
+import { isle } from './isle';
+import { heart } from './large';
 import { HEARTH, LAGOON, MANGROVE, PLAIN, RUINS, VOLCANO, river } from './grande';
 import { CHEESE, DOUGH, FARE, LOAF, SKIN_BAG, SKIN_TIES, BANDS, BOOTS, EYES, HANDLE, LACES, LANTERN, PANNIER, SHADE, TUBE, findLooks } from './finds';
 import { seaAt } from './tide';
@@ -35,6 +38,8 @@ export interface Pickup {
   grow: number;
   /** Matière brute de l'île : revient plus tard, comme rapportée par la marée. */
   natural: boolean;
+  /** Variété propre à l'île : elle revient telle quelle. */
+  native?: boolean;
   /** Flotte sur les vagues, autour de l'épave. */
   afloat: boolean;
   /** Secondes avant retour ; 0 quand l'objet est là. */
@@ -427,7 +432,8 @@ export class Items {
     if (WRECKED) {
       this.scatter();
       this.flotsam();
-    } else this.spread();
+    } else if (isle.far) this.forage(isle.far);
+    else this.spread();
   }
 
   /** Aspect d'un objet, déduit de ce qu'il contient : manche, têtes, liens, algues. */
@@ -1068,6 +1074,68 @@ export class Items {
     fill('baies', 20, jungle);
   }
 
+  /** Une île lointaine : un fonds commun, ce que son visage y ajoute, et ce qui ne vient que là. */
+  private forage({ face, shift, kin }: Far): void {
+    const rand = rng(shift + 11), { x: hx, z: hz, radius: rim } = heart();
+    const fill = (id: BaseId, n: number, spot: () => [number, number], fits: (h: number, x: number, z: number) => boolean = () => true, low = 0.12, apart = 1.6) => {
+      const own = kin.find((k) => id in k.content);
+      for (let i = 0, tries = 0; i < n && tries < n * 90; tries++) {
+        const [x, z] = spot(), h = heightAt(x, z);
+        if (h < low || !fits(h, x, z) || slopeAt(x, z) > 0.75 || this.groundAt(x, z) > h + 0.05) continue;
+        if (this.trunks.some((t) => Math.hypot(t.x - x, t.z - z) < t.radius + 0.15) || this.pickups.some((p) => Math.hypot(p.home.x - x, p.home.z - z) < apart)) continue;
+        // Une sur deux est d'ici.
+        const native = !!own && i % 2 === 0;
+        this.drop(native ? own : BASES[id], x, z, true).native = native;
+        i++;
+      }
+    };
+    const wide = isle.reach, anywhere = (): [number, number] => [(rand() - 0.5) * 2 * wide, (rand() - 0.5) * 2 * wide];
+    const beach = (near: number, far: number) => (): [number, number] => {
+      const x = (rand() - 0.5) * 64;
+      return [x, shoreZ(x) - near - rand() * (far - near)];
+    };
+    const foot = (kinds: readonly string[], near: number, far: number) => {
+      const some = this.trunks.filter((t) => kinds.includes(t.species));
+      return some.length < 4 ? anywhere : (): [number, number] => {
+        const t = some[Math.floor(rand() * some.length)], a = rand() * 6.283, d = near + rand() * (far - near);
+        return [t.x + Math.cos(a) * d, t.z + Math.sin(a) * d];
+      };
+    };
+    const wood = foot(['geant', 'arborescente', 'palmier'], 0.7, 3), high = (h: number) => h > 2.2, away = (x: number, z: number) => Math.hypot(x - hx, z - hz) - rim;
+    const MORE: Record<Face, () => void> = {
+      foret: () => {
+        fill('liane', 16, wood); fill('bois', 16, wood); fill('fougere', 12, wood); fill('baies', 14, wood); fill('resine', 9, foot(['geant'], 0.5, 1.4));
+      },
+      dent: () => {
+        fill('pierre', 18, anywhere, high); fill('silex', 13, anywhere, high); fill('fougere', 10, wood); fill('resine', 4, foot(['geant'], 0.5, 1.4));
+      },
+      croissant: () => {
+        fill('obsidienne', 15, anywhere, (h, x, z) => h > 1.5 && away(x, z) < 26, 1.5, 3); fill('minerai', 9, anywhere, (_h, x, z) => away(x, z) < 34, 1.5, 4);
+        fill('igname', 9, anywhere, (h) => h > 1.6 && h < 9, 1.6, 3); fill('pierre', 14, anywhere, high); fill('sel', 6, anywhere, (h) => h < 0.7);
+      },
+      table: () => {
+        fill('igname', 22, anywhere, (h) => h > 7, 7, 3); fill('silex', 10, anywhere, high); fill('fougere', 14, anywhere, high); fill('baies', 10, anywhere, high); fill('bambou', 7, foot(['bambou'], 0.7, 2.2));
+      },
+      atoll: () => {
+        fill('nacre', 20, anywhere, (h, x, z) => h < -0.3 && calm(x, z) > 0.6, -1.25, 3); fill('sel', 9, anywhere, (h) => h < 0.7); fill('algue', 10, anywhere, (h) => h < 0.9); fill('bois', 10, foot(['palmier'], 0.7, 3));
+      },
+      marais: () => {
+        const wet = (h: number, x: number, z: number) => h < 1.2 && calm(x, z) > 0.5;
+        fill('argile', 16, anywhere, wet); fill('bambou', 20, foot(['bambou'], 0.7, 2.2)); fill('algue', 10, anywhere, wet); fill('liane', 8, foot(['paletuvier'], 0.6, 2)); fill('igname', 6, anywhere, (h) => h > 1.6, 1.6, 3); fill('sel', 4, anywhere, (h) => h < 0.6);
+      },
+    };
+    MORE[face]();
+    fill('bois', 13, beach(3, 14));
+    fill('bois', 8, wood);
+    fill('pierre', 10, beach(4, 18));
+    fill('silex', 5, beach(3, 16));
+    fill('algue', 5, beach(1.5, 4));
+    fill('argile', 5, beach(1.8, 6));
+    fill('liane', 12, wood);
+    fill('fougere', 8, wood);
+    fill('baies', 8, wood);
+  }
+
   /** Ce que l'épave a lâché, retenu contre la coque par le ressac. */
   private flotsam(): void {
     const ids: BaseId[] = ['toile', 'cuivre', 'toile', 'cuivre', 'bois'];
@@ -1135,6 +1203,7 @@ export class Items {
     });
   }
   private renew(p: Pickup, i: number): void {
+    if (p.native) return;
     const now = this.wild(BASES[Object.keys(p.matter.content)[0] as BaseId], i);
     if (now.key === p.matter.key) return;
     const object = this.mesh(now);

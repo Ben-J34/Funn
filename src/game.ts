@@ -12,7 +12,7 @@ import { familyOf, isTool } from './craft/sort';
 import { might, stamina } from './craft/make';
 import { DULLEST, dulled, edged, honed, keenness, lasts, THINNEST, wearOf } from './craft/wear';
 import type { Ground, Sound } from './audio/sound';
-import { REFUSALS, atSea, eatenOnTheWay, epilogue, obstacle, passage, rations, tooHeavy, weigh } from './survival/voyage';
+import { REFUSALS, atSea, eatenOnTheWay, epilogue, obstacle, passage, rations, sideOf, tooHeavy, weigh } from './survival/voyage';
 import { SAVE_KEY, STATE_KEY, crossTo, leaveWith, load, read, write, type Save } from './survival/save';
 import type { Climate } from './survival/climate';
 import { FLOOD, OMENS, TRACES, buried, washedUp, type Haul } from './survival/events';
@@ -57,6 +57,9 @@ import type { Folk } from './world/folk';
 import type { Forest, Trunk } from './world/forest';
 import { HEARTH as HEARTHSIDE, SIGHTS } from './world/grande';
 import { isle, type IsleId } from './world/isle';
+import { plan } from './world/large';
+import { layRelic } from './world/relics';
+import { RELIC_NOTES, farNumber, routes } from './survival/isles';
 import { settleTrees } from './world/plants';
 import type { Raft } from './world/raft';
 import type { Swarms } from './world/swarms';
@@ -226,7 +229,7 @@ export class Game {
   private glance = 0;
   /** Dernier coin pêché : il se tait un peu plus à chaque prise. */
   private readonly pool = { x: 0, z: 0, tired: 0 };
-  private readonly looted = new Set<SpotId>();
+  private readonly looted = new Set<string>();
   private readonly known = new Set<DiscoveryId>();
   /** En route vers le large : plus rien à faire sur l'île. */
   private gone = false;
@@ -297,6 +300,7 @@ export class Game {
     this.bag = Bag.restore(read(SAVE_KEY));
     this.builder = new Builder(world.camp, (ax, az, bx, bz, wide, top) => this.blocked(ax, az, bx, bz, wide, top));
     this.restoreState();
+    if (isle.far && !this.lands[isle.id]?.met) layRelic(this.camp, this.climate.days);
     // Réveillé dans sa maison : sur le plancher, pas dessous.
     const floor = this.camp.standAt(world.spawn.x, world.spawn.z);
     if (floor !== null) this.player.land(world.spawn.x, world.spawn.z, floor);
@@ -511,10 +515,51 @@ export class Game {
 
   start(): void {
     this.started = true;
+    const greeted = this.landOn();
     this.player.setActive(true);
     if (isle.id === 'grande' && !this.known.has('terre')) this.discover('terre');
-    else this.toast(this.from ? `Tu tires ${CRAFTS[this.raft.state.kind].the} au sec.` : this.known.size ? 'Tu reprends où tu en étais.' : 'Le froid gagne. Fouille la plage et les pins, puis ouvre l’atelier : deux choses dures, pour commencer.');
+    else if (!greeted) this.toast(isle.far && !this.lands[isle.id]?.met ? 'Personne en vue. Rien de ce qui pousse ici n’a tout à fait le goût d’ailleurs.' : this.from ? `Tu tires ${CRAFTS[this.raft.state.kind].the} au sec.` : this.known.size ? 'Tu reprends où tu en étais.' : 'Le froid gagne. Fouille la plage et les pins, puis ouvre l’atelier : deux choses dures, pour commencer.');
     this.saveState();
+  }
+
+  /** Une île lointaine : ce que l'on comprend en y posant le pied ; vrai si le carnet l'a dit. */
+  private landOn(): boolean {
+    const before = this.known.size;
+    if (!isle.far) return false;
+    this.discover('horizon');
+    if (this.seen.filter(farNumber).length >= 3) this.discover('archipel');
+    return this.known.size > before;
+  }
+  /** Îles où l'on est déjà allé, celle-ci comprise. */
+  private get seen(): IsleId[] {
+    return [...new Set([...(Object.keys(this.lands) as IsleId[]), isle.id])];
+  }
+
+  /** Trace de quelqu'un d'autre : on la remarque en s'approchant ; les pierres levées, elles, se lisent. */
+  private heed(): void {
+    const at = this.relic, { x, z } = this.player.position;
+    if (!at || !isle.far || this.looted.has(`${isle.id}:vu`) || Math.hypot(at.x - x, at.z - z) > 11) return;
+    this.looted.add(`${isle.id}:vu`);
+    const { name, text } = RELIC_NOTES[isle.far.relic];
+    this.diary.note(this.climate.days, 'signe', `${name}, sur une île où tu te croyais seul.`);
+    if (this.known.has('vestige')) this.toast(text);
+    else this.discover('vestige', text);
+    this.saveState();
+  }
+  private readonly relic = isle.far && plan().relic;
+  private runeStep(): { label: string; run: () => void } | null {
+    const at = this.relic, key = `${isle.id}:lu`;
+    if (!at || isle.far?.relic !== 'steles' || this.looted.has(key) || Math.hypot(at.x - this.eye.x, at.z - this.eye.z) > 4) return null;
+    return { label: 'Suivre la gravure du doigt', run: () => {
+      this.looted.add(key);
+      this.hand.play('prendre');
+      this.sound.play('resonance');
+      // Trois idées du carnet gagnent chacune une pièce, sans qu'aucune soit nommée.
+      const open = BRANCHES.flatMap((b) => b.items).filter((d) => !this.known.has(d.id) && d.after.every((a) => this.known.has(a)) && (this.pondered.get(d.id) ?? 0) < 4).slice(0, 3);
+      for (const d of open) this.pondered.set(d.id, (this.pondered.get(d.id) ?? 0) + 1);
+      this.toast(open.length ? 'Tes doigts connaissent ce geste avant toi. Dans le carnet, quelque chose se précise.' : 'Le trait part du rivage et ne revient pas. Ceux-là aussi cherchaient plus loin.');
+      this.saveState();
+    } };
   }
 
   /** Coffre ouvert, dont le contenu s'affiche à côté du sac. */
@@ -590,22 +635,34 @@ export class Game {
     } else if (!stop && r > isle.bar + 12) this.leave();
   }
 
-  /** Quitter l'île : le radeau file, l'image s'éteint, et la traversée se raconte. */
+  /** Quitter l'île : le radeau file, l'image s'éteint. S'il y a plusieurs caps, on choisit d'abord ; puis la traversée se raconte. */
   private leave(): void {
     this.gone = true;
     this.player.setActive(false);
     this.discover('large');
-    const to: IsleId = isle.id === 'epave' ? 'grande' : 'epave', first = to === 'grande' && !this.known.has('terre');
+    const { x, z } = this.raft.group.position, ways = routes(isle.id, sideOf(x, z), this.seen, this.seed);
+    if (ways.length === 1) return this.tell(ways[0].to);
+    const signs = ways.flatMap((w) => w.sign ?? []);
+    this.unroll([isle.far ? 'La barre est derrière toi. Le couchant est vide, à première vue.' : 'La barre s’ouvre de ce côté-là aussi. Le couchant est vide, à première vue.', ...signs], '', ways.map((w) => [w.toward, () => this.tell(w.to)]));
+  }
+
+  private tell(to: IsleId): void {
+    const first = to === 'grande' && !this.known.has('terre'), fresh = !this.seen.includes(to), craft = CRAFTS[this.raft.state.kind];
     const known = (ids: DiscoveryId[]) => ids.filter((id) => this.known.has(id)).length, all = BRANCHES.flatMap((b) => b.items.map((d) => d.id));
     const tale = first
       ? epilogue({ days: this.climate.days, night: this.climate.night, raft: this.raft.state, pages: known(['page1', 'page2', 'page3']), cabin: known(['cabane']) > 0, found: known(all), total: all.length })
-      : { lines: passage(to, this.climate.night, CRAFTS[this.raft.state.kind].days), sum: '' };
+      : { lines: passage(isle.id, to, this.climate.night, craft.days, this.seed, fresh), sum: '' };
+    this.unroll(tale.lines, tale.sum, [[first ? 'Suivre la fumée' : 'Poursuivre', () => this.voyage(to)]]);
+  }
+
+  /** L'écran de traversée : quelques lignes, un bouton par cap, et toujours le demi-tour. */
+  private unroll(lines: string[], sum: string, ways: [string, () => void][]): void {
     const end = document.getElementById('end')!, row = document.createElement('div');
-    const button = (text: string, run: () => void) => row.append(Object.assign(document.createElement('button'), { textContent: text, onclick: run }));
-    button(first ? 'Suivre la fumée' : 'Poursuivre', () => this.voyage(to));
-    button('Faire demi-tour', () => this.stay());
-    end.replaceChildren(...[...tale.lines, tale.sum].filter(Boolean).map((l) => Object.assign(document.createElement('p'), { textContent: l, className: l === tale.sum ? 'sum' : '' })), row);
+    for (const [text, run] of [...ways, ['Faire demi-tour', () => this.stay()] as [string, () => void]]) row.append(Object.assign(document.createElement('button'), { textContent: text, onclick: run }));
+    end.replaceChildren(...[...lines, sum].filter(Boolean).map((l) => Object.assign(document.createElement('p'), { textContent: l, className: l === sum ? 'sum' : '' })), row);
     [...end.children].forEach((c, i) => (c as HTMLElement).style.setProperty('--i', String(i)));
+    // Le cap choisi, l'écran est déjà noir : la suite n'attend pas.
+    end.classList.toggle('on', !end.hidden);
     end.hidden = false;
   }
 
@@ -635,7 +692,7 @@ export class Game {
     camera.getWorldDirection(this.forward);
     const free = this.started && !this.bench.open && !this.gone;
     this.target = free ? this.items.target(this.eye, this.forward) : null;
-    const reach = this.target ? `Ramasser : ${this.target.matter.name}` : free ? (this.raftStep() ?? this.searchStep()?.label ?? this.homeStep()?.label ?? this.bedStep()) : null;
+    const reach = this.target ? `Ramasser : ${this.target.matter.name}` : free ? (this.raftStep() ?? this.searchStep()?.label ?? this.runeStep()?.label ?? this.homeStep()?.label ?? this.bedStep()) : null;
     this.pickButton.hidden = !reach;
     if (reach) label(this.pickButton, 'E', reach);
     this.envision(dt);
@@ -839,6 +896,7 @@ export class Game {
       this.toast('Le froid t’a pris. Tu reprends conscience, transi.');
     }
     if (WRECKED && this.player.aboard && Math.hypot(p.x - WRECK.x, p.z - WRECK.z) < 27) this.discover('epave');
+    this.heed();
     if (isle.id === 'grande') for (const s of SIGHTS) if (Math.hypot(p.x - s.x, p.z - s.z) < s.radius) this.discover(s.id);
     if (seaAt(p.x, p.z) < -0.4 && heightAt(p.x, p.z) < -0.15 && depth < 0.05) this.discover('maree');
     // On entend la voûte craquer quand la fournée est faite.
@@ -1105,7 +1163,7 @@ export class Game {
     const c = this.climate, still = calm(x, z), fresh = freshAt(x, z), mangrove = mangroveAt(x, z);
     return {
       depth: seaAt(x, z) - heightAt(x, z), sun: c.sun[1], dark: c.night ? 1 : gloom(c.days), rain: c.rain, calm: still,
-      fresh: fresh ? 1 - mangrove : 0, mangrove, lagoon: isle.id === 'grande' && !fresh ? still * cleanAt(x, z) * (1 - mangrove) : 0, shoal: this.inShoal(x, z) ? 1 : 0, year: yearAt(c.days),
+      fresh: fresh ? 1 - mangrove : 0, mangrove, lagoon: isle.id !== 'epave' && !fresh ? still * cleanAt(x, z) * (1 - mangrove) : 0, shoal: this.inShoal(x, z) ? 1 : 0, year: yearAt(c.days),
     };
   }
 
@@ -1546,12 +1604,12 @@ export class Game {
   }
 
   /** Inscrit une trouvaille au carnet, une seule fois. */
-  private discover(id: DiscoveryId): void {
+  private discover(id: DiscoveryId, more = ''): void {
     if (this.known.has(id)) return;
     this.known.add(id);
     const d = discovery(id);
     this.diary.note(this.climate.days, 'trouve', d.name);
-    this.toast(`Découverte : ${d.name}. ${d.note}`);
+    this.toast(`Découverte : ${d.name}. ${more || d.note}`);
     this.sound.play('decouverte');
     this.ripen();
     this.tellNews();
@@ -1559,7 +1617,7 @@ export class Game {
   }
 
   /** Graine de la partie : ce qui est tiré au sort l'est d'après elle. */
-  private seed = Math.floor(Math.random() * 2 ** 32);
+  private seed = isle.seed || Math.floor(Math.random() * 2 ** 32);
   private era = 0;
   private knacks: Knack[] = [];
   /** Âges accomplis au cercle de pierres, d'où que l'on soit. */
@@ -1689,6 +1747,7 @@ export class Game {
     if (!this.bag.count(m.key)) this.bench.mark(m);
     if (isTool(m)) this.belt.place(m.key, (k) => this.isToolKey(k));
     this.bag.add(m, n);
+    if (this.started && isle.far?.kin.some((k) => k.key === m.key)) this.discover('endemique');
   }
 
   private isToolKey(key: string): boolean {
@@ -1727,7 +1786,7 @@ export class Game {
     if (!step) {
       const found = this.searchStep();
       if (found) return this.search(found.id);
-      const home = this.homeStep();
+      const home = this.runeStep() ?? this.homeStep();
       return home ? home.run() : this.sleep();
     }
     if (step === 'Monter à bord') {
@@ -2729,7 +2788,7 @@ export class Game {
       lands: {
         ...this.lands,
         [isle.id]: {
-          lodes: this.world.veins.save(), ...(this.world.arrivals.found.size && { found: [...this.world.arrivals.found] }), ...(this.world.awakening && { waking: this.world.awakening.circle.toJSON() }), ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), ...(this.world.settlers?.rules.folk.length && { village: this.world.settlers.rules.toJSON() }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
+          ...(isle.far && this.started && { met: true as const }), lodes: this.world.veins.save(), ...(this.world.arrivals.found.size && { found: [...this.world.arrivals.found] }), ...(this.world.awakening && { waking: this.world.awakening.circle.toJSON() }), ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), ...(this.world.settlers?.rules.folk.length && { village: this.world.settlers.rules.toJSON() }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
           // Ce qui vole ou flotte encore est gardé là où il finira.
           left: [...this.items.pickups.filter((p) => !p.natural && !p.tag).map(({ matter, home }) => [matter, home.x, home.z, this.camp.floorAt(home.x, home.z, home.y, 0.05, true) === null ? undefined : home.y] as const), ...this.thrown.map((t) => [t.matter, ...this.ashore(t.object.position.x, t.object.position.z)] as const)]
             .slice(-MAX_LEFT).map(([m, x, z, y]) => [m, +x.toFixed(2), +z.toFixed(2), ...(y === undefined ? [] : [+y.toFixed(2)])] as [Matter, number, number, number?]),
@@ -2748,17 +2807,17 @@ export class Game {
     this.recall = s.held ?? null;
     this.strain = new Map(Object.entries(s.strain ?? {}));
     this.climate.days = s.days;
-    this.seed = s.seed ?? this.seed;
+    this.seed = isle.far ? isle.seed : (s.seed ?? this.seed);
     this.knacks = [...(s.knacks ?? [])];
     this.morning = Math.floor(s.days);
     this.diary.restore(s.diary);
-    if (s.from) this.diary.note(s.days, 'mer', `${atSea(CRAFTS[craftOf(s.raft.parts)].days)}, puis ${isle.id === 'grande' ? 'un lagon' : 'la plage à l’épave'}.`);
+    if (s.from) this.diary.note(s.days, 'mer', `${atSea(CRAFTS[craftOf(s.raft.parts)].days)}, puis ${isle.id === 'grande' ? 'un lagon' : isle.far ? `une plage sans nom. Tu l’appelleras ${isle.name}` : 'la plage à l’épave'}.`);
     this.from = s.from;
     this.oil = s.oil ?? LAMP_SECONDS;
     this.beasts.restore(s.beasts);
     for (const id of land?.found ?? []) this.world.arrivals.found.add(id);
     this.lands = s.lands;
-    for (const { id } of SPOTS) if (s.looted.includes(id)) this.looted.add(id);
+    for (const id of s.looted) if (SPOTS.some((p) => p.id === id) || /^ile-\d+:/.test(id)) this.looted.add(id);
     const ids = new Set(BRANCHES.flatMap((b) => b.items.map((d) => d.id)));
     for (const id of s.known) if (ids.has(id)) this.known.add(id);
     for (const [id, n] of Object.entries(s.thoughts ?? {})) if (ids.has(id as DiscoveryId)) this.pondered.set(id as DiscoveryId, n);

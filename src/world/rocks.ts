@@ -3,6 +3,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import type { Quality } from '../core/quality';
 import { fbm, rng } from '../core/noise';
 import { VOLCANO } from './grande';
+import { reserved } from './large';
 import { isle } from './isle';
 import { beachMask, calm, heightAt, shoreZ, slopeAt } from './terrain';
 
@@ -66,14 +67,18 @@ export interface Rocks {
   collider: THREE.Mesh;
 }
 
+/** Blocs éboulés sur les côtes, selon le visage d'une île lointaine. */
+const STREWN = { foret: 74, dent: 110, croissant: 104, table: 84, atoll: 12, marais: 14 };
+
 /** `scans` : blocs scannés ; sans eux, des formes calculées. */
 export async function createRocks(q: Quality, material: THREE.Material, scans: THREE.BufferGeometry[] = []): Promise<Rocks> {
-  const rand = rng(77);
+  const rand = rng(77 + (isle.far?.shift ?? 0)), kept = isle.far ? reserved() : [];
   const SHAPES = 4, tool = scans.length ? (await import('meshoptimizer/simplifier')).MeshoptSimplifier : null;
   await tool?.ready;
   const spots: THREE.Matrix4[][] = Array.from({ length: SHAPES }, () => []);
   const place = (x: number, z: number, size: number, sink: number) => {
     const squash = 0.6 + rand() * 0.45;
+    if (kept.some((k) => Math.hypot(k.x - x, k.z - z) < k.radius + size)) return;
     spots[Math.floor(rand() * SHAPES)].push(
       new THREE.Matrix4().compose(
         new THREE.Vector3(x, heightAt(x, z) + size * squash * (1 - sink), z),
@@ -84,7 +89,7 @@ export async function createRocks(q: Quality, material: THREE.Material, scans: T
   };
 
   // Éboulis sur les côtes rocheuses et au pied des falaises.
-  const wide = isle.id === 'grande', many = wide ? 150 : 62, reach = wide ? isle.reach + 14 : 62;
+  const wide = isle.id === 'grande', many = wide ? 150 : isle.far ? STREWN[isle.far.face] : 62, reach = isle.id === 'epave' ? 62 : isle.reach + 14;
   for (let tries = 0, n = 0; tries < 4000 && n < many; tries++) {
     const a = rand() * Math.PI * 2, r = 12 + rand() * reach;
     const x = Math.sin(a) * r, z = Math.cos(a) * r, h = heightAt(x, z, true);
@@ -110,12 +115,12 @@ export async function createRocks(q: Quality, material: THREE.Material, scans: T
 
   // Affleurements : la roche perce les pentes trop raides pour qu'on y marche, couchée dans le sens du terrain.
   const up = new THREE.Vector3(0, 1, 0), lean = new THREE.Vector3(), out: [number, number, number][] = [];
-  for (let tries = 0; tries < 9000 && out.length < (wide ? 130 : 46); tries++) {
-    const a = rand() * Math.PI * 2, r = 8 + rand() * (wide ? isle.reach + 6 : 54), x = Math.sin(a) * r, z = Math.cos(a) * r;
+  for (let tries = 0; tries < 9000 && out.length < (wide ? 130 : isle.far ? 90 : 46); tries++) {
+    const a = rand() * Math.PI * 2, r = 8 + rand() * (isle.id === 'epave' ? 54 : isle.reach + 6), x = Math.sin(a) * r, z = Math.cos(a) * r;
     if (heightAt(x, z, true) < 2 || slopeAt(x, z, true) < 0.72 || out.some(([u, v, s]) => Math.hypot(u - x, v - z) < s * 1.1)) continue;
     const size = 0.9 + rand() ** 1.6 * 2.3;
     // Pentue tout autour aussi : un affleurement ne déborde jamais sur un sol où l'on marche.
-    if (!steepAround(x, z, size * 1.2)) continue;
+    if (!steepAround(x, z, size * 1.2) || kept.some((k) => Math.hypot(k.x - x, k.z - z) < k.radius + size)) continue;
     out.push([x, z, size]);
     lean.set(heightAt(x - 1, z) - heightAt(x + 1, z), 2, heightAt(x, z - 1) - heightAt(x, z + 1)).normalize();
     spots[Math.floor(rand() * SHAPES)].push(new THREE.Matrix4().compose(

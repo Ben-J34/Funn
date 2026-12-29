@@ -27,14 +27,17 @@ const CLEAR = 0.24;
 /** Les bornes de la barre : rien n'approche de là où le radeau peut aller. */
 export const BEYOND = 80;
 
+/** Cap de chaque passage : au couchant, au levant, ou les deux. */
+export const gatesOf = (isle: Isle): number[] => (isle.way ? [isle.way] : [1, -1]).map((w) => Math.atan2(WEST[1] * w, WEST[0] * w));
+
 /** Où se dressent les pitons : par petits groupes inégaux, hors d'atteinte du radeau, le passage laissé libre. */
 export function spiresOf(isle: Isle): Spire[] {
-  const r = dice(isle.size), out: Spire[] = [], gate = Math.atan2(WEST[1] * isle.way, WEST[0] * isle.way), half = Math.acos(GAP) * 0.6 + CLEAR;
-  const free = (a: number, room: number) => Math.abs(Math.atan2(Math.sin(a - gate), Math.cos(a - gate))) > half + room;
+  const own = isle.far ? isle.far.shift : isle.size, r = dice(own), out: Spire[] = [], gates = gatesOf(isle), half = Math.acos(GAP) * 0.6 + CLEAR;
+  const free = (a: number, room: number) => gates.every((gate) => Math.abs(Math.atan2(Math.sin(a - gate), Math.cos(a - gate))) > half + room);
   for (let k = 0; k < 11; k++) {
     const a = ((k + (r() - 0.5) * 0.7) / 11) * Math.PI * 2, wide = 20 + r() * 20, far = isle.bar + BEYOND + wide + r() ** 1.3 * 190;
     const high = (30 + r() * 30) * (0.75 + far / 900);
-    if (free(a, wide / far)) out.push({ x: Math.cos(a) * far, z: Math.sin(a) * far, wide, high, seed: k * 97 + isle.size, hill: false });
+    if (free(a, wide / far)) out.push({ x: Math.cos(a) * far, z: Math.sin(a) * far, wide, high, seed: k * 97 + own, hill: false });
     // Un compagnon plus bas, un peu en retrait.
     const b = a + 0.1 + r() * 0.1, near = far + 25 + r() * 60, small = wide * (0.4 + r() * 0.3);
     if (r() < 0.6 && free(b, small / near)) out.push({ x: Math.cos(b) * near, z: Math.sin(b) * near, wide: small, high: high * (0.35 + r() * 0.3), seed: k * 131 + 7, hill: false });

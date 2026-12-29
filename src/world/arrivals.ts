@@ -388,7 +388,7 @@ export class Arrivals {
 
   /** Un sol dégagé où la pierre peut tomber, toujours le même pour une même nuit. */
   private clearing(h: Happening): [number, number] | null {
-    const wide = isle.id === 'grande' ? 95 : 46;
+    const wide = isle.id === 'grande' ? 95 : isle.far ? isle.far.radius * 0.8 : 46;
     for (let i = 0; i < 160; i++) {
       const a = lot(h, 100 + i * 2) * 6.283, r = Math.sqrt(lot(h, 101 + i * 2)) * wide, x = Math.sin(a) * r, z = Math.cos(a) * r, y = heightAt(x, z);
       if (y < 0.9 || y > 9 || slopeAt(x, z) > 0.3 || jungle(x, z, y) > 0.15 || this.camp.built.some((s) => Math.hypot(s.x - x, s.z - z) < 5) || !this.free(x, z, 1.2)) continue;

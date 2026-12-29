@@ -33,7 +33,7 @@ const SKIRT = 1.2;
 const STRIDES = [1, 2, 4];
 
 const CELL = 10;
-const CELLS = isle.id === 'epave' ? 14 : 28;
+const CELLS = 2 * Math.ceil((isle.reach + 6) / 10);
 /** Images pour refaire le tour des zones après un pas, et essais de semis par image. */
 const ROUND = 6, SOWN = 260;
 /** Demi-largeur de pas dans les bandes de finesse, pour ne pas hésiter entre deux. */

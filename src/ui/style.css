@@ -53,6 +53,7 @@ body:has(#intro:not(.gone)) :is(#stats, #toast, #shade, #bench) { z-index: 11; }
 #end .sum { font: inherit; color: var(--dim); }
 #end div { display: flex; flex-wrap: wrap; gap: 10px; }
 #end > * { animation: rise 1.6s ease-out calc(6s + var(--i) * 1.9s) both; }
+#end.on > * { animation-delay: calc(0.3s + var(--i) * 1.3s); }
 @keyframes rise { from { opacity: 0; } }
 #cold { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1s; background: radial-gradient(ellipse at center, transparent 45%, #b9cfe0cc 115%); }
 #faint { position: fixed; inset: 0; z-index: 4; background: #0b0f12; opacity: 0; pointer-events: none; }

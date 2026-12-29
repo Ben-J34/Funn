@@ -29,17 +29,22 @@ export const SEATS = Array.from({ length: STONES }, (_, i) => {
   return { a, x: RUINS.x + Math.sin(a) * 7.4 + (i === FALLEN ? 0.6 : 0), z: RUINS.z + Math.cos(a) * 7.4 };
 });
 
+/** Une pierre levée, gravée d'un côté. `seat` : son rang parmi les états de `awake.ts`. */
+export function runestone(x: number, z: number, wide: number, tall: number, seed: number, seat: number, tilt: THREE.Euler, inward: number, sink: number): THREE.BufferGeometry {
+  const g = rockGeometry(seed, 14).scale(wide, tall, wide * 0.52), p = g.attributes.position, n = g.attributes.normal, rune = new Float32Array(p.count * 3);
+  // La gravure se lit dans le repère de la pierre : en travers, en hauteur, et de face seulement.
+  for (let i = 0; i < p.count; i++) rune.set([p.getX(i) / wide, (p.getY(i) - tall * 0.3) / wide, smoothwise(n.getZ(i))], i * 3);
+  g.setAttribute('rune', new THREE.BufferAttribute(rune, 3));
+  g.setAttribute('seat', new THREE.BufferAttribute(new Float32Array(p.count).fill(seat), 1));
+  return g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(tilt)).rotateY(inward).translate(x, heightAt(x, z) + tall * (1 - sink), z);
+}
+
 /** Cercle de pierres levées, gravées du côté du centre ; l'une est tombée. */
 function stones(): THREE.BufferGeometry {
   const rand = rng(515), parts: THREE.BufferGeometry[] = [];
   const raise = (x: number, z: number, wide: number, tall: number, seed: number, tilt: THREE.Euler, inward: number, sink: number) => {
-    const g = rockGeometry(seed, 14).scale(wide, tall, wide * 0.52), p = g.attributes.position, n = g.attributes.normal, rune = new Float32Array(p.count * 3);
-    // La gravure se lit dans le repère de la pierre : en travers, en hauteur, et de face seulement.
-    for (let i = 0; i < p.count; i++) rune.set([p.getX(i) / wide, (p.getY(i) - tall * 0.3) / wide, smoothwise(n.getZ(i))], i * 3);
-    g.setAttribute('rune', new THREE.BufferAttribute(rune, 3));
     // Son rang dans le cercle ; la dalle vient en dernier.
-    g.setAttribute('seat', new THREE.BufferAttribute(new Float32Array(p.count).fill(parts.length), 1));
-    parts.push(g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(tilt)).rotateY(inward).translate(x, heightAt(x, z) + tall * (1 - sink), z));
+    parts.push(runestone(x, z, wide, tall, seed, parts.length, tilt, inward, sink));
   };
   for (const [i, { a, x, z }] of SEATS.entries()) {
     const tall = 1.45 + rand() * 0.7, wide = 0.62 + rand() * 0.22;
@@ -54,7 +59,7 @@ function stones(): THREE.BufferGeometry {
 const smoothwise = (v: number) => Math.min(1, Math.max(0, (v - 0.35) * 2.2));
 
 /** La roche des falaises, creusée de cercles où passe le pouls de l'algue. */
-function runeMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
+export function runeMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
   const m = rockMaterial(tex), rune: N = attribute('rune', 'vec3'), r: N = rune.xy.length(), worn: N = (texture(tex.noise, rune.xy.mul(0.21).add((positionWorld as N).xz.mul(0.02))) as N).g;
   // Trois cercles, puis un trait qui descend vers le sol.
   const ring: N = smoothstep(0.62, 0.92, cos(r.mul(33))).mul(smoothstep(0.62, 0.56, r)).mul(smoothstep(0.06, 0.1, r));

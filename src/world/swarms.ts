@@ -113,9 +113,9 @@ export class Swarms {
     const homes: [number, number, number][] = [];
     // Le lagon en est plein.
     if (isle.id === 'grande') for (const [x, z] of [[-26, 84], [-9, 80], [9, 84], [27, 86], [-14, 96], [16, 98]]) if (heightAt(x, z) < -0.7) homes.push([x, z, heightAt(x, z)]);
-    if (isle.id === 'epave') for (let x = -20; x <= 21 && homes.length < 4; x += 13) {
+    if (isle.id !== 'grande') for (let x = -20; x <= 21 && homes.length < 4; x += 13) {
       let z = shoreZ(x);
-      while (z < 95 && heightAt(x, z) > -0.85) z += 0.5;
+      while (z < (isle.far ? 125 : 95) && heightAt(x, z) > -0.85) z += 0.5;
       homes.push([x, z + 1, heightAt(x, z)]);
     }
     const scale = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.35, metalness: 0.2 });
@@ -173,6 +173,6 @@ export class Swarms {
     this.bats.visible = this.out.value.z > 0.01;
     this.butterflies.visible = this.out.value.x > 0.01;
     this.fireflies.visible = this.out.value.y > 0.01;
-    this.fish.visible = eye.z > (isle.id === 'grande' ? LAGOON.z - 48 : 20);
+    this.fish.visible = eye.z > (isle.id === 'grande' ? LAGOON.z - 48 : isle.far ? -1e3 : 20);
   }
 }

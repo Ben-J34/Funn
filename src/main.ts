@@ -18,9 +18,11 @@ import { Sound } from './audio/sound';
 import { Climate } from './survival/climate';
 import { ASTIR } from './survival/seasons';
 import { load } from './survival/save';
-import { LANDFALL } from './survival/voyage';
+import { landfall } from './survival/voyage';
 import { HEARTH } from './world/grande';
 import { isle } from './world/isle';
+import { reserved } from './world/large';
+import { createRelic } from './world/relics';
 import { Folk } from './world/folk';
 import { Contact, type Foot } from './world/contact';
 import { Person, loadPeople } from './world/people';
@@ -77,7 +79,7 @@ async function step(name: string, done: number): Promise<void> {
 setDrift(document.getElementById('intro')!);
 
 async function boot(): Promise<void> {
-  const q = pickQuality(), first = isle.id === 'epave';
+  const q = pickQuality(), first = isle.id === 'epave', home = isle.id === 'grande';
   if (q.drawn) drawAll(SkinMaterial, HairMaterial);
   // Une île plus grande garde des mailles de même taille.
   const segments = (q.terrainSegments * isle.size) / 240;
@@ -96,7 +98,7 @@ async function boot(): Promise<void> {
   const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 1200);
   camera.layers.enable(DETAIL);
   const { tex } = forge;
-  const folkFiles = first ? null : loadPeople([...FOLK], tex, q.folkRange);
+  const folkFiles = !home ? null : loadPeople([...FOLK], tex, q.folkRange);
   await step('Le jour se lève', 0.1);
 
   const sky = createSky(tex, q);
@@ -134,17 +136,21 @@ async function boot(): Promise<void> {
   zones.addBoulders(rocks.boulders, q.lodRange);
   scene.add(zones.group);
   await step(first ? 'Les pins poussent' : 'La jungle se referme', 0.55);
+  // Sur une île lointaine, on choisit d'abord où sourd l'eau : rien n'y pousse.
+  const kept = home ? CLEARED : isle.far ? reserved() : [];
   const trees = wood ? createTrees(q, tex, await wood) : null;
-  const trunks = plantJungle(rocks.boulders.map((b) => ({ x: b.mesh.position.x, z: b.mesh.position.z, radius: b.size * 0.75 })), builtPlaces(), first ? [] : CLEARED);
+  const trunks = plantJungle(rocks.boulders.map((b) => ({ x: b.mesh.position.x, z: b.mesh.position.z, radius: b.size * 0.75 })), builtPlaces(), kept);
   const forest = new Forest(q, tex, trunks, (x, z) => ground.at(x, z));
   scene.add(forest.group);
   if (trees) scene.add(trees.group);
   // Le bois mort se pose après les arbres, et s'ajoute à ce que l'on contourne.
-  const dead = await createDeadwood(tex, models, fallenWood([...trunks, ...rocks.boulders.map((b) => ({ x: b.mesh.position.x, z: b.mesh.position.z, radius: b.size })), ...builtPlaces().map((b) => ({ ...b, radius: 2.6 })), ...(first ? [] : CLEARED)]));
+  const dead = await createDeadwood(tex, models, fallenWood([...trunks, ...rocks.boulders.map((b) => ({ x: b.mesh.position.x, z: b.mesh.position.z, radius: b.size })), ...builtPlaces().map((b) => ({ ...b, radius: 2.6 })), ...kept]));
   harden(rocks.collider, dead.solid);
   for (const { mesh, radius } of dead.pieces) zones.addStaged(mesh, [mesh.geometry], radius, Infinity, q.herbRange);
-  const items = new Items(tex, models, rocks.collider, trunks), traces = first ? null : createTraces(items, tex);
+  const items = new Items(tex, models, rocks.collider, trunks), traces = !home ? null : createTraces(items, tex);
   items.camera = camera;
+  const relic = createRelic(items);
+  if (relic) scene.add(relic.group);
   if (traces) scene.add(traces.group);
 
   await step('La houle se lève', 0.7);
@@ -155,7 +161,7 @@ async function boot(): Promise<void> {
   const place = savedPlace() ?? { x: 0, z: shoreZ(0) - 9 };
   const spawn = new THREE.Vector3(place.x, clearOfRock(rocks.collider, place.x, heightAt(place.x, place.z), place.z) + 1.7, place.z);
   const player = new Player(camera, isTouch);
-  await player.init(scene, canvas, [soil, rocks.collider, ...(debris && wreck ? [debris, wreck.collider] : []), ...strand.collider, ...(trees?.collider ?? []), ...forest.collider, ...(traces?.collider ?? [])], spawn, !('from' in place) ? -0.25 : first ? Math.PI - 0.35 : Math.atan2(HEARTH.x - place.x, HEARTH.z - place.z));
+  await player.init(scene, canvas, [soil, rocks.collider, ...(debris && wreck ? [debris, wreck.collider] : []), ...strand.collider, ...(trees?.collider ?? []), ...forest.collider, ...(traces?.collider ?? [])], spawn, !('from' in place) ? -0.25 : first ? Math.PI - 0.35 : home ? Math.atan2(HEARTH.x - place.x, HEARTH.z - place.z) : Math.atan2(-place.x, -place.z));
   if (isTouch) bindTouch(player.body);
   bindTaps(document.getElementById('game')!);
 
@@ -167,7 +173,7 @@ async function boot(): Promise<void> {
   const animals = new Animals(items, forest, q.smallShadows ? 16 : 9, q.lifeRange);
   const swarms = new Swarms(q, tex);
   // Le foyer des autres a, lui aussi, son sol battu.
-  const beaten = first ? [] : [{ ...HEARTH, radius: 3.4 }];
+  const beaten = !home ? [] : [{ ...HEARTH, radius: 3.4 }];
   // Autour du bois mort, une clairière de feuilles : sinon les fougères le cachent.
   const under = [...beaten, ...dead.feet.map((f) => ({ ...f, radius: f.radius + 0.55 }))], camp = new Camp(items, (ground) => zones.setBare([...ground, ...under]));
   zones.setBare(under);
@@ -175,12 +181,16 @@ async function boot(): Promise<void> {
   items.floors = (x, z, from) => camp.floorAt(x, z, from, 0.12, true);
   player.planks = (x, z, feet) => camp.deckAt(x, z) ?? camp.floorAt(x, z, feet);
   camp.onJetty = (all) => player.setDecks([...all.map(jettyDeck), ...camp.decks]);
-  if (!first) {
+  if (home) {
     const roof = assemble([BASES.fougere, BASES.bois, BASES.liane]).item, tent = assemble([roof, BASES.bois]).item;
     camp.asides.push({ x: HEARTH.x, z: HEARTH.z, solids: hearthSolids() });
     camp.scenery({ matter: tent, x: HEARTH.x - 3.7, z: HEARTH.z - 2.4, yaw: 1, parts: [{ matter: assemble([roof, BASES.fougere]).item }, { matter: assemble([BASES.fougere, BASES.fougere]).item }] });
   }
-  // L'eau douce de la première île ; un ouvrage déjà là la fait sourdre ailleurs.
+  if (relic) {
+    camp.asides.push({ ...relic.at, solids: relic.solids });
+    camp.bare('vestige', [{ ...relic.at, radius: isle.far!.relic === 'coque' ? 1.7 : 3.4 }]);
+  }
+  // La source ; un ouvrage déjà là la fait sourdre ailleurs.
   const well = settleSpring(builtPlaces()), spring = well && createSpring(items, ...well, Math.atan2(heightAt(well[0] - 2, well[1]) - heightAt(well[0] + 2, well[1]), heightAt(well[0], well[1] - 2) - heightAt(well[0], well[1] + 2)));
   if (spring && well) {
     scene.add(spring.group);
@@ -189,7 +199,7 @@ async function boot(): Promise<void> {
   }
   animals.wall = (x, z) => camp.closed(x, z, 0.12, 0.3);
   const tackle = new Tackle(items);
-  if (!first) {
+  if (home) {
     // Les braises de ceux qui vivent ici : on s'y chauffe, on y cuit.
     const embers = new THREE.Group();
     embers.position.set(HEARTH.x, heightAt(HEARTH.x, HEARTH.z), HEARTH.z);
@@ -201,7 +211,7 @@ async function boot(): Promise<void> {
   Person.floor = (x, z) => camp.deckAt(x, z) ?? camp.stepAt(x, z) ?? heightAt(x, z);
   // Ceux qui viendront peut-être : chargés seulement quand un grenier est debout.
   let ready = false;
-  const settlers = first ? null : new Settlers(items, solid, camp, async (who) => {
+  const settlers = !home ? null : new Settlers(items, solid, camp, async (who) => {
     const guests = await loadPeople(who, tex, q.folkRange);
     for (const g of guests) {
       scene.add(g.group);
@@ -210,7 +220,7 @@ async function boot(): Promise<void> {
     return guests;
   }, load()?.lands.grande?.village, load()?.days ?? climate.days);
   scene.add(raft.group, animals.group, swarms.group, camp.group, tackle.group);
-  const awakening = first ? null : new Awakening(new Circle(load()?.lands.grande?.waking, load()?.days ?? climate.days), items, q);
+  const awakening = !home ? null : new Awakening(new Circle(load()?.lands.grande?.waking, load()?.days ?? climate.days), items, q);
   if (awakening) scene.add(awakening.group);
   const arrivals = new Arrivals(q, tex, items, effects, camp, forest);
   const veins = new Veins(tex, items, camp, forest);
@@ -306,7 +316,7 @@ async function boot(): Promise<void> {
 
   start.disabled = false;
   start.style.removeProperty('--p');
-  const landed = place && 'from' in place && place.from ? LANDFALL[isle.id] : null;
+  const landed = place && 'from' in place && place.from ? landfall(isle.id, isle.seed, !load()?.lands[isle.id]?.met) : null;
   start.textContent = landed?.button ?? (load() ? 'Reprendre' : 'Commencer');
   if (landed) {
     document.querySelector('#intro h1')!.textContent = landed.title;
