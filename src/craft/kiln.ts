@@ -7,7 +7,7 @@ import { fits, type PlanId } from './plans';
  * Comme ailleurs dans ce dossier, tout se lit dans les propriétés et les plans ; aucune matière n'est nommée.
  */
 /** Pièces crues, et ce qu'elles deviennent. */
-const FIRED: Partial<Record<PlanId, [plan: PlanId, name: string]>> = { potcru: ['pot', 'Pot'], moulecru: ['moule', 'Moule'], coulee: ['fonte', 'Lame de métal'] };
+const FIRED: Partial<Record<PlanId, [plan: PlanId, name: string]>> = { potcru: ['pot', 'Pot'], moulecru: ['moule', 'Moule'], coulee: ['fonte', 'Lame de métal'], pate: ['pain', 'Pain'] };
 /** Part d'un jour que demande une fournée, et pièces qu'un four contient. */
 export const FIRING = 0.05;
 export const OVEN_ROOM = 4;
@@ -27,6 +27,7 @@ export function bake(m: Matter, heat = 2): Matter | null {
   if (known) {
     const [plan, name] = known;
     if (plan === 'fonte') return cast(m, name);
+    if (plan === 'pain') return { ...m, key: `cuit(${m.key})`, name, plan, masculine: true, mass: m.mass * 0.5, fired: true, keeps: undefined };
     // La lame pressée dans le moule en ressort : il ne doit rien garder d'elle.
     const content = { ...m.content };
     for (const [id, n] of Object.entries(m.keeps?.content ?? {}) as [BaseId, number][]) if (!(content[id] = (content[id] ?? 0) - n)) delete content[id];
@@ -74,3 +75,10 @@ export const OVENS: Partial<Record<PlanId, { turn: (m: Matter) => Matter | null;
 
 /** Un pot plein d'eau douce ; vidé, il redevient ce qu'il était. */
 export const filled = (pot: Matter): Matter => ({ ...pot, key: `plein(${pot.key})`, name: 'Pot d’eau', plan: 'eau', mass: pot.mass + 1, keeps: pot });
+/** Le même pot, plein de lait. */
+export const milked = (pot: Matter): Matter => ({ ...pot, key: `lait(${pot.key})`, name: 'Pot de lait', plan: 'lait', mass: pot.mass + 1, keeps: pot });
+/** Une outre et ses gorgées ; vide, elle s'empile avec les neuves. */
+export function skinned(m: Matter, gulps: number): Matter {
+  const { gulps: _, ...rest } = m, key = m.key.replace(/#g\d$/, '');
+  return gulps > 0 ? { ...rest, key: `${key}#g${gulps}`, gulps } : { ...rest, key };
+}

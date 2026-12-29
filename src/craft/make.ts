@@ -16,7 +16,7 @@ type Uses = Record<Use, number>;
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 
 /** Seul ce que l'on prend en main pour travailler se juge ainsi. */
-const JUDGED: PlanId[] = ['cognee', 'pic', 'coupecoupe', 'hache', 'lance', 'couteau', 'canne', 'masse', 'houe', 'pelle', 'torche', 'rame', 'hamecon'];
+const JUDGED: PlanId[] = ['cognee', 'pic', 'coupecoupe', 'hache', 'lance', 'couteau', 'canne', 'masse', 'houe', 'pelle', 'torche', 'rame', 'hamecon', 'faucille'];
 
 /** Ce qu'une matière vaut dans un rôle ; ce qui n'est pas dit compte pour honnête. */
 const WORTH: Partial<Record<Role, (m: Matter, u: Uses) => number>> = {

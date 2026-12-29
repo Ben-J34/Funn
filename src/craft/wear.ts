@@ -18,7 +18,7 @@ export const THINNEST = 3;
 /** Ce qu'il reste de mordant à chaque état du fil ; la facture de l'outil s'y ajoute. */
 const KEEN = [1, 0.8, 0.6, 0.42];
 /** Seul un tranchant s'émousse : une masse cogne aussi bien ronde. */
-const EDGED: PlanId[] = ['eclat', 'couteau', 'hache', 'lance', 'coupecoupe', 'cognee', 'fonte'];
+const EDGED: PlanId[] = ['eclat', 'couteau', 'hache', 'lance', 'coupecoupe', 'cognee', 'fonte', 'faucille'];
 /** Coups que tient un fil ordinaire avant de s'arrondir d'un cran. */
 const BLOWS = 40;
 
@@ -28,8 +28,8 @@ const notch = (n: unknown, most: number) => Math.min(most, Math.max(0, Math.roun
 export const wearOf = (m: Matter): Wear => ({ dull: notch(m.wear?.dull, DULLEST), thin: notch(m.wear?.thin, THINNEST) });
 export const keenness = (m: Matter): number => KEEN[wearOf(m).dull] * might(m);
 
-/** La clé d'un outil sans son usure : même aspect, même image. */
-export const plainKey = (m: Matter): string => m.key.replace(/#\d\d$/, '');
+/** La clé d'un outil sans son usure, ou d'une outre sans ses gorgées : même aspect, même image. */
+export const plainKey = (m: Matter): string => m.key.replace(/#(\d\d|g\d)$/, '');
 
 /** Le même outil, dans un autre état ; neuf, il s'empile de nouveau avec les neufs. */
 function worn(m: Matter, wear: Wear): Matter {

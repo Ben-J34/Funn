@@ -20,7 +20,8 @@ export type BaseId = 'pierre' | 'bois' | 'liane' | 'algue' | 'silex' | 'fougere'
   | 'bambou' | 'sel' | 'nacre' | 'obsidienne' | 'igname' | 'minerai'
   | 'palourde' | 'loupe' | 'etoile'
   | 'lourde' | 'rouge' | 'etain' | 'ferbrut' | 'astre'
-  | 'graisse' | 'corne' | 'plume';
+  | 'graisse' | 'corne' | 'plume'
+  | 'oeuf' | 'epis';
 
 export interface Matter {
   /** Identité d'empilement : deux matières de même clé sont interchangeables. */
@@ -53,6 +54,8 @@ export interface Matter {
   flesh?: number;
   /** Ce que valent ensemble les pièces d'un outil (voir make.ts). */
   make?: Make;
+  /** Gorgées qui restent dans ce qui porte à boire ; absent quand c'est vide. */
+  gulps?: number;
   /** Usure du fil ; absente d'un outil neuf (voir wear.ts). */
   wear?: { dull: number; thin: number };
   /** Accord du nom, pour « cuit » ou « cuite ». */
@@ -112,6 +115,13 @@ export const BASES: Record<BaseId, Matter> = {
   }),
   plume: base('plume', 'Plumes', 0.06, {
     durete: 0.03, inflammabilite: 0.5, souplesse: 0.8, vivant: 0.08, instabilite: 0.04,
+  }),
+  // Le bétail et les hautes herbes.
+  oeuf: { ...base('oeuf', 'Œuf', 0.06, {
+    durete: 0.24, inflammabilite: 0.04, souplesse: 0.45, vivant: 0.6, instabilite: 0.05,
+  }), masculine: true },
+  epis: base('epis', 'Graines', 0.12, {
+    durete: 0.26, inflammabilite: 0.32, souplesse: 0.28, vivant: 0.58, instabilite: 0.03,
   }),
   // La pêche. Le second ne monte que la nuit, au large. Les autres espèces : `fish.ts`.
   poisson: { ...base('poisson', 'Sar', 0.5, {

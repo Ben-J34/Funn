@@ -40,6 +40,8 @@ export interface Save {
   from?: Place;
   warmth: number;
   food: number;
+  /** Ce qui reste avant la soif ; absent des parties d'avant. */
+  water?: number;
   belt?: unknown;
   /** Secondes de lumière qui restent dans la lanterne. */
   oil?: number;
@@ -101,6 +103,7 @@ export function parse(text: string | null): Save | null {
       ...((s.from === 'grande' || s.from === 'epave') && { from: s.from }),
       warmth: num(s.warmth, 0.001, 1) ? Math.max(0.3, s.warmth) : 0.7,
       food: num(s.food, 0, 1) ? s.food : 0.65,
+      water: num(s.water, 0, 1) ? s.water : 0.8,
       belt: s.belt,
       ...(num(s.oil, 0, 1e4) && { oil: s.oil }),
       ...(typeof s.beasts === 'object' ? { beasts: s.beasts } : {}),
@@ -129,7 +132,7 @@ export function crossTo(s: Save, to: Place): Save {
   const { at: _, ...land } = ground(s.lands[to], to);
   return {
     ...s, isle: to, from: s.isle, days: Math.floor(s.days - DAWN) + PASSAGE + DAWN,
-    warmth: Math.min(s.warmth, 0.6), food: Math.max(s.food, 0.5), raft: { parts: s.raft.parts }, lands: { ...s.lands, [to]: land },
+    warmth: Math.min(s.warmth, 0.6), food: Math.max(s.food, 0.5), water: Math.max(s.water ?? 0.8, 0.5), raft: { parts: s.raft.parts }, lands: { ...s.lands, [to]: land },
   };
 }
 

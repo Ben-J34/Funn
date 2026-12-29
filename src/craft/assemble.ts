@@ -1,6 +1,6 @@
 import { PROPERTIES, USES, pieceCount, type BaseId, type Matter, type Properties, type Property, type Use } from './matter';
 import { judge } from './make';
-import { PLANS, castOf, fits, planOf, type Plan } from './plans';
+import { castOf, fits, planOf, servings, type Plan } from './plans';
 import { plainKey } from './wear';
 
 /**
@@ -108,7 +108,7 @@ export function usesOf(m: Matter): Record<Use, number> {
 }
 
 /** Portions que donne ce qu'on mange : au plus une pour une matière, davantage pour un plat préparé ou un gros poisson. */
-export const portionsOf = (m: Matter): number => (m.plan ? (PLANS.find((p) => p.id === m.plan)?.portions ?? 0) * (m.cooked ? 2 : 1) : usesOf(m).nourrir * (m.smoked ? 1.5 : 1) * (m.flesh ?? 1));
+export const portionsOf = (m: Matter): number => (m.plan ? servings(m.plan) * (m.cooked ? 2 : 1) : usesOf(m).nourrir * (m.smoked ? 1.5 : 1) * (m.flesh ?? 1));
 
 /** Le feu apaise le vivant et le rend nourrissant. Null si rien ne s'y prête. */
 export function cook(m: Matter): Matter | null {

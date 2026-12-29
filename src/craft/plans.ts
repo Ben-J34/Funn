@@ -5,14 +5,15 @@ import type { Matter, Use } from './matter';
  * Un plan décrit des rôles (un manche, une lame, un lien…) et un rôle se lit dans les propriétés :
  * toute matière qui convient fait l'affaire, y compris un objet déjà fabriqué.
  */
-export const ROLES = ['lame', 'dur', 'manche', 'lien', 'nappe', 'poix', 'terre', 'crochet', 'tige', 'verre', 'perle', 'cristal', 'vivre', 'metal', 'eau', 'moule', 'fonte', 'claie', 'torchis', 'toit', 'toitepais', 'lentille'] as const;
+export const ROLES = ['lame', 'dur', 'manche', 'lien', 'nappe', 'poix', 'terre', 'crochet', 'tige', 'verre', 'perle', 'cristal', 'vivre', 'metal', 'eau', 'moule', 'fonte', 'claie', 'torchis', 'toit', 'toitepais', 'lentille', 'grain', 'lait', 'fanal'] as const;
 export type Role = (typeof ROLES)[number];
 
 type Uses = Record<Use, number>;
 
 /** Pièces d'ouvrage : elles ne valent plus que pour ce qu'elles sont, jamais comme simple lien ou simple nappe. */
 const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri', 'porte', 'coffre', 'gouvernail', 'balancier', 'nasse', 'salaison', 'parure',
-  'four', 'potcru', 'pot', 'eau', 'potage', 'moulecru', 'moule', 'coulee', 'parcelle', 'soufflet', 'grenier', 'atelier', 'puits', 'ponton', 'fumoir', 'panier', 'fanal', 'bottes', 'longuevue'];
+  'four', 'potcru', 'pot', 'eau', 'potage', 'moulecru', 'moule', 'coulee', 'parcelle', 'soufflet', 'grenier', 'atelier', 'puits', 'ponton', 'fumoir', 'panier', 'fanal', 'bottes', 'longuevue',
+  'outre', 'citerne', 'roue', 'conduite', 'enclos', 'lait', 'fromage', 'pate', 'pain', 'reverbere'];
 
 /** Comment un rôle s'appelle, ce qu'on y cherche, et où. */
 export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string; where: string }> = {
@@ -37,6 +38,9 @@ export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string
   torchis: { name: 'torchis', many: 'torchis', sense: 'ce qui garnit un mur', where: 'tu sais déjà le faire' },
   toit: { name: 'toit', many: 'toits', sense: 'ce qui abrite', where: 'tu sais déjà le faire' },
   toitepais: { name: 'toit épais', many: 'toits épais', sense: 'ce qui abrite mieux', where: 'tu sais déjà le faire' },
+  grain: { name: 'grain', many: 'grains', sense: 'sec et vivant à la fois : ce qui se moud et se garde', where: 'dans les hautes herbes, pour qui a de quoi les faucher' },
+  lait: { name: 'lait', many: 'laits', sense: 'ce que donne une bête qui a confiance', where: 'dans un enclos nourri, un pot à la main' },
+  fanal: { name: 'lampe close', many: 'lampes closes', sense: 'une flamme que le vent n’éteint pas', where: 'tu sais déjà la faire' },
   lentille: { name: 'verre poli', many: 'verres polis', sense: 'clair, dur et bombé : ce qui rapproche', where: 'dans une caisse que la tempête a laissée sur la plage' },
 };
 
@@ -66,10 +70,14 @@ const FITS: Record<Role, (m: Matter, u: Uses) => boolean> = {
   torchis: (m) => m.plan === 'torchis',
   toit: (m) => m.plan === 'toit',
   toitepais: (m) => m.plan === 'toitepais',
+  // Une graine : assez vivante pour lever, assez sèche pour brûler.
+  grain: (m) => !m.plan && !m.cooked && m.props.vivant >= 0.5 && m.props.inflammabilite >= 0.2 && m.props.inflammabilite < 0.5 && m.props.souplesse < 0.4 && m.props.durete < 0.4,
+  lait: (m) => m.plan === 'lait',
+  fanal: (m) => m.plan === 'fanal',
   // Taillé et poli : dur sans la moindre souplesse, léger, et bien moins dur que ce que la terre donne brut.
   lentille: (m) => !m.plan && m.props.durete >= 0.65 && m.props.durete < 0.9 && m.props.souplesse <= 0.01 && m.mass <= 0.3 && m.props.vivant < 0.05,
 };
-const PIECE_ROLES: Role[] = ['eau', 'moule', 'fonte', 'claie', 'torchis', 'toit', 'toitepais'];
+const PIECE_ROLES: Role[] = ['lait', 'fanal', 'eau', 'moule', 'fonte', 'claie', 'torchis', 'toit', 'toitepais'];
 
 /** Cette matière peut-elle tenir ce rôle ? */
 export const fits = (role: Role, m: Matter, u: Uses): boolean =>
@@ -87,11 +95,12 @@ export type PlanId =
   | 'grenier' | 'atelier' | 'puits' | 'ponton'
   | 'pelle' | 'panier' | 'fanal' | 'fumoir' | 'bottes' | 'longuevue'
   | 'four' | 'potcru' | 'potage' | 'moulecru' | 'coulee' | 'cognee' | 'houe' | 'pic' | 'soufflet'
-  // Ceux-là ne s'assemblent pas : le four, l'eau ou la houe les donnent.
-  | 'pot' | 'eau' | 'moule' | 'fonte' | 'parcelle';
+  | 'outre' | 'citerne' | 'roue' | 'conduite' | 'enclos' | 'faucille' | 'pate' | 'fromage' | 'reverbere'
+  // Ceux-là ne s'assemblent pas : le four, l'eau, la houe ou une bête les donnent.
+  | 'pain' | 'lait' | 'pot' | 'eau' | 'moule' | 'fonte' | 'parcelle';
 
 /** Découvertes qui ne sont pas des objets, mais des gestes. */
-export type DiscoveryId = PlanId | 'fil' | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte' | 'voisin' | 'village' | 'eveil' | 'age' | 'variete' | 'sauvage' | 'echouage' | 'maree' | 'banc' | 'etoiles' | 'filon' | 'alliage' | 'natte' | 'forge' | 'tombe';
+export type DiscoveryId = PlanId | 'source' | 'irrigation' | 'apprivoise' | 'betail' | 'faux' | 'bourg' | 'fil' | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte' | 'voisin' | 'village' | 'eveil' | 'age' | 'variete' | 'sauvage' | 'echouage' | 'maree' | 'banc' | 'etoiles' | 'filon' | 'alliage' | 'natte' | 'forge' | 'tombe';
 
 export interface Plan {
   id: PlanId;
@@ -118,6 +127,9 @@ export const PLANS: Plan[] = [
   { id: 'grenier', name: 'Grenier', roles: ['claie', 'claie', 'toit', 'manche'], structure: true },
   { id: 'atelier', name: 'Établi', roles: ['claie', 'dur', 'manche', 'manche'], structure: true },
   { id: 'ponton', name: 'Ponton', roles: ['claie', 'claie', 'manche', 'manche'], structure: true },
+  { id: 'roue', name: 'Roue à eau', roles: ['claie', 'claie', 'manche', 'lien'], structure: true },
+  { id: 'enclos', name: 'Enclos', roles: ['claie', 'claie', 'claie', 'lien'], structure: true },
+  { id: 'citerne', name: 'Citerne', roles: ['nappe', 'poix', 'manche', 'manche'], structure: true },
   { id: 'pelle', name: 'Pelle', roles: ['dur', 'manche', 'manche', 'lien'] },
   { id: 'panier', name: 'Panier', roles: ['manche', 'lien', 'lien', 'lien'] },
   { id: 'longuevue', name: 'Longue-vue', roles: ['lentille', 'lentille', 'nappe', 'lien'] },
@@ -129,7 +141,11 @@ export const PLANS: Plan[] = [
   { id: 'canne', name: 'Canne à pêche', roles: ['crochet', 'manche', 'lien'] },
   { id: 'cognee', name: 'Cognée', roles: ['fonte', 'manche', 'lien'] },
   { id: 'coulee', name: 'Moule garni', roles: ['moule', 'metal', 'metal'], keeps: 'moule' },
+  { id: 'pate', name: 'Pâte', roles: ['grain', 'grain', 'eau'], keeps: 'eau' },
   { id: 'potage', name: 'Potage', roles: ['eau', 'vivre', 'vivre'], portions: 2, keeps: 'eau' },
+  { id: 'faucille', name: 'Faucille', roles: ['lame', 'lame', 'lien'] },
+  { id: 'conduite', name: 'Conduite', roles: ['tige', 'tige', 'manche'] },
+  { id: 'outre', name: 'Outre', roles: ['nappe', 'poix', 'lien'] },
   { id: 'hache', name: 'Hache', roles: ['lame', 'manche', 'lien'] },
   { id: 'porte', name: 'Porte', roles: ['claie', 'nappe', 'manche', 'lien'] },
   { id: 'coffre', name: 'Coffre', roles: ['claie', 'claie', 'nappe', 'lien'], structure: true },
@@ -146,6 +162,8 @@ export const PLANS: Plan[] = [
   { id: 'foyer', name: 'Foyer', roles: ['dur', 'dur', 'terre'], structure: true },
   { id: 'soufflet', name: 'Soufflet', roles: ['nappe', 'nappe', 'claie'] },
   { id: 'fanal', name: 'Lanterne', roles: ['claie', 'nappe', 'poix'] },
+  { id: 'fromage', name: 'Fromage', roles: ['lait', 'cristal'], portions: 3, keeps: 'lait' },
+  { id: 'reverbere', name: 'Lampe de chemin', roles: ['fanal', 'manche'], structure: true },
   { id: 'fumoir', name: 'Fumoir', roles: ['claie', 'toit'], structure: true },
   { id: 'toitepais', name: 'Toit épais', roles: ['toit', 'nappe'], structure: true },
   { id: 'toitetanche', name: 'Toit étanche', roles: ['toitepais', 'poix'], structure: true },
@@ -160,6 +178,10 @@ export const PLANS: Plan[] = [
   { id: 'eclat', name: 'Éclat', roles: ['dur', 'dur'] },
   { id: 'corde', name: 'Corde', roles: ['lien', 'lien'] },
 ];
+
+/** Ce qui se mange sans être un plan : combien de portions. */
+const SERVED: Partial<Record<PlanId, number>> = { pain: 3, lait: 1 };
+export const servings = (plan: PlanId): number => PLANS.find((p) => p.id === plan)?.portions ?? SERVED[plan] ?? 0;
 
 /** Reconnaît le plan suivi, quel que soit l'ordre des pièces, et le rôle que chacune y tient. */
 export function castOf(parts: readonly Matter[], usesOf: (m: Matter) => Uses): { plan: Plan; seats: Role[] } | null {
@@ -355,9 +377,34 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
     items: [
       { id: 'houe', name: 'Houe', after: ['hache', 'terre'], hint: 'La plaine est grasse, et l’herbe y cache la terre. Deux lames de travers, au bout d’un manche, l’ouvriraient.', note: 'Deux lames, une perche, un lien. Elle retourne la terre, loin du sable.' },
       { id: 'parcelle', name: 'Semis', after: ['houe'], hint: 'Une terre ouverte attend quelque chose. Ce qui vit encore ne demande qu’à continuer.', aid: 'La houe en main, trois coups dans un sol plat, à l’écart de la plage. Puis tiens devant une racine, des baies ou un brin vivant.', note: 'Une racine, des baies, un brin : ce qui vit encore pousse. La terre claire a soif ; la pluie ou un pot d’eau la font travailler deux fois plus vite.' },
-      { id: 'eau', name: 'Eau douce', after: ['pot'], hint: 'La mer est partout, et rien n’y pousse. L’autre eau descend de la montagne, ou tombe du ciel.', aid: 'Le pot en main, tourne-toi vers la rivière. Sans rivière, attends l’averse, à découvert.', note: 'Un pot plein : de quoi arroser, ou faire mijoter.' },
+      { id: 'eau', name: 'Eau douce', after: ['pot'], hint: 'La mer est partout, et rien n’y pousse. L’autre eau descend de la montagne, ou tombe du ciel.', aid: 'Le pot en main, tourne-toi vers la rivière ou vers la source. Loin d’elles, attends l’averse, à découvert.', note: 'Un pot plein : de quoi arroser, ou faire mijoter.' },
       { id: 'recolte', name: 'Récolte', after: ['parcelle'], hint: 'Cela pousse sans toi. Il faut seulement revenir.', aid: 'Laisse passer un jour ou deux. Arrosée, la terre va deux fois plus vite.', note: 'Trois pour une, au moins. Garde de quoi replanter.' },
+      { id: 'faucille', name: 'Faucille', after: ['recolte'], hint: 'Cueillir pied à pied prend la journée. Deux tranchants l’un au bout de l’autre, bien liés, feraient un croissant.', note: 'Deux lames, un lien. D’un geste, elle récolte tout ce qui est mûr alentour, et couche les hautes herbes.' },
+      { id: 'faux', name: 'Le grain', after: ['faucille'], hint: 'Les hautes herbes penchent la tête, comme si elle pesait.', aid: 'La faucille en main, tourne-toi vers une prairie haute et fauche. L’herbe repousse en un jour.', note: 'Une poignée de graines, sèches et bien vivantes. Elles se sèment, et elles doivent pouvoir se manger autrement.' },
+      { id: 'pate', name: 'Pâte', after: ['faux', 'eau'], hint: 'Écrasées, deux poignées de graines boiraient toute l’eau d’un pot.', note: 'Deux grains, de l’eau douce. Elle colle aux doigts, et ne vaut rien crue.' },
+      { id: 'pain', name: 'Pain', after: ['pate', 'four'], hint: 'La pâte colle, et le feu ouvert la brûle dehors sans la prendre dedans.', aid: 'Allume le four, tiens la pâte devant sa gueule, et laisse-lui le temps d’une fournée.', note: 'Trois portions, et il se garde. L’odeur porte loin : elle ferait venir du monde.' },
       { id: 'potage', name: 'Potage', after: ['eau', 'cuisson'], hint: 'De l’eau, deux choses qui se mangent, et un feu patient.', note: 'Froid, il nourrit. Réchauffé devant un feu, il nourrit double et chasse le froid. Le pot ressert.' },
+    ],
+  },
+  {
+    name: 'L’eau',
+    items: [
+      { id: 'source', name: 'Boire', after: [], hint: 'La gorge sèche avant que le ventre ne crie. Cette île est verte : l’eau vient bien de quelque part.', aid: 'Remonte de la plage vers le pied des pentes et écoute : une eau douce y coule. Sous l’averse, lever la tête suffit ; les baies trompent la soif.', note: 'Elle est froide, et elle n’a pas goût de sel. Tu sauras revenir.' },
+      { id: 'outre', name: 'Outre', after: ['source'], hint: 'L’eau file entre les doigts. Une nappe refermée sur elle-même la tiendrait, si ses coutures ne fuyaient pas.', note: 'Une nappe, de la poix, un lien. Quatre gorgées à emporter loin de l’eau.' },
+      { id: 'citerne', name: 'Citerne', after: ['source', 'abri'], hint: 'Chaque averse court à la mer. Une grande nappe creusée, rendue étanche et tenue en l’air, en garderait une part.', note: 'Une nappe, de la poix, deux perches. L’averse la remplit pour plus de deux jours ; un pot versé dedans la prolonge.' },
+      { id: 'conduite', name: 'Conduite', after: ['citerne', 'parcelle'], hint: 'Certaines tiges sont vides à l’intérieur. Bout à bout, sur un appui, elles porteraient l’eau à ta place.', note: 'Deux tiges creuses, une perche. Elle part d’une eau en hauteur, ou du bout d’une autre, et ne sait que descendre.' },
+      { id: 'irrigation', name: 'Champ irrigué', after: ['conduite'], hint: 'La terre boit, puis elle a soif de nouveau. Si l’eau ne s’arrêtait jamais ?', aid: 'Bâtis une citerne près de ton champ, pas plus bas que lui, puis pose les conduites l’une après l’autre jusqu’à passer tout près des parcelles.', note: 'La terre reste sombre, jour et nuit. Tu peux poser le pot.' },
+      { id: 'roue', name: 'Roue à eau', after: ['conduite', 'terre'], hint: 'La rivière est en bas, le champ est en haut. Elle a pourtant de la force à revendre.', note: 'Deux claies, une perche, un lien. Le courant la tourne, et chaque godet monte l’eau à deux fois ta hauteur.' },
+    ],
+  },
+  {
+    name: 'Le troupeau',
+    items: [
+      { id: 'apprivoise', name: 'Une bête te suit', after: ['corde'], hint: 'Elles détalent quand tu cours. Et si tu ne courais pas, une chose bonne à la main ?', aid: 'Tiens une plante, baies ou brins, et marche vers une chèvre, un râle ou un lapin sans jamais courir. À portée de bras, tends-la, deux ou trois fois.', note: 'Elle marche dans tes pas. Elle s’arrêtera où tu l’emmèneras, s’il y a de quoi la garder.' },
+      { id: 'enclos', name: 'Enclos', after: ['apprivoise', 'claie'], hint: 'Elle te suit, puis elle oublie. Trois panneaux en rond, bien attachés, l’aideraient à rester.', note: 'Trois claies, un lien. Fais-y entrer la bête qui te suit, et garnis l’auge.' },
+      { id: 'betail', name: 'Le troupeau', after: ['enclos'], hint: 'Une bête seule tourne en rond. À deux, et l’auge pleine, il se passe autre chose.', aid: 'Amène dans l’enclos deux bêtes de la même sorte, garnis l’auge, et laisse passer quelques jours.', note: 'Un petit, encore humide, tient déjà debout. L’auge vide, elles ne donnent plus rien, mais elles t’attendent.' },
+      { id: 'lait', name: 'Lait', after: ['enclos', 'pot'], hint: 'La chèvre se laisse approcher, à présent. Un creux de terre sous elle, et une main douce.', aid: 'Un pot en main, devant un enclos où une chèvre a mangé.', note: 'Tiède. Il nourrit et désaltère, et le pot ressert.' },
+      { id: 'fromage', name: 'Fromage', after: ['lait', 'terre'], hint: 'Le lait tourne en un jour. Quelque chose qui dessèche et conserve le ferait prendre.', note: 'Du lait, un cristal. Trois portions qui se gardent : on en ferait des provisions de mer.' },
     ],
   },
   {
@@ -367,6 +414,8 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'puits', name: 'Puits', after: ['eau', 'grenier'], hint: 'L’eau de la montagne court aussi sous la plaine. Il faudrait une margelle, et de quoi descendre un pot.', note: 'Deux pièces dures, une perche, un lien. L’eau douce est au pied de la porte.' },
       { id: 'ponton', name: 'Ponton', after: ['grenier'], hint: 'Depuis le bord, la ligne tombe toujours trop court. Des panneaux à plat, sur des perches plantées dans l’eau, y mèneraient à pied sec.', note: 'Deux claies, deux perches. On marche au-dessus de l’eau, et le poisson vient dessous.' },
       { id: 'atelier', name: 'Établi', after: ['grenier'], hint: 'On taille mieux debout qu’à genoux. Un panneau à bonne hauteur, et quelque chose de lourd pour cogner dessus.', note: 'Une claie sur deux perches, une pierre à frapper. Qui sait tailler le voit de loin.' },
+      { id: 'reverbere', name: 'Lampe de chemin', after: ['fanal', 'grenier'], hint: 'La nuit, entre deux toits, on marche à tâtons. Une lanterne au bout d’une perche, et le chemin se verrait.', note: 'Une lanterne, une perche. Elle s’allume d’elle-même quand la nuit tombe.' },
+      { id: 'bourg', name: 'Il fait bon vivre', after: ['village'], hint: 'On travaille mieux quand rien ne manque.', aid: 'Autour du grenier : de l’eau douce, un feu, une lampe, des vivres variés, des bêtes nourries, un champ irrigué. Quatre de ces choses suffisent pour que cela se sente.', note: 'On chante en travaillant. Tout ce que l’on fait ici va plus vite, et la réserve monte.' },
       { id: 'voisin', name: 'Quelqu’un', after: ['grenier'], hint: 'Un grenier plein pour une seule bouche. Quelqu’un, quelque part, doit bien avoir faim.', aid: 'Il faut quatre vivres par personne au grenier, un toit de plus que le tien à moins de cinquante pas, et de quoi s’occuper : un établi, un ponton ou un semis. Ceux qui connaissent le foyer attendent d’être tes amis.', note: 'Personne ne l’a appelé. Il a regardé le toit, le grenier, puis toi, et il a posé ses affaires.' },
       { id: 'village', name: 'Le village', after: ['voisin'], hint: 'Un feu, et plusieurs ombres autour. Il reste des places.', aid: 'Trois personnes peuvent venir, chacune pour une raison : l’eau sous un ponton, la terre ouverte, le bois sur un établi. Une cabane fermée loge deux dormeurs.', note: 'Le matin, des outils que tu ne tiens pas font du bruit. Quand tu pars, cela continue sans toi, un peu plus lentement.' },
     ],

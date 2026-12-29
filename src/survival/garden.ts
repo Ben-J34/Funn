@@ -14,6 +14,10 @@ export interface Crop {
   water: number[];
   /** Ce qui poussait à côté : les fleurs se sont mêlées. */
   beside?: Matter;
+  /** Depuis quand une conduite la mouille sans relâche. */
+  fed?: number;
+  /** Semée dans une terre qu'un troupeau engraisse. */
+  rich?: boolean;
 }
 
 /** Ce que l'île éveillée change au sol : `rich` hâte la pousse, `bold` rend les croisements plus surprenants. De 0 à 1. */
@@ -39,13 +43,13 @@ export function sprouts(m: Matter): boolean {
 }
 
 /** La terre est-elle encore humide ? Une averse vaut un arrosage. */
-export const damp = (c: Pick<Crop, 'water'>, days: number): boolean =>
-  c.water.some((w) => days >= w && days - w < SOAK) || [0, 0.5, 1].some((k) => stormAt(days - k * SOAK) > 0.6);
+export const damp = (c: Pick<Crop, 'water' | 'fed'>, days: number): boolean =>
+  (c.fed !== undefined && days >= c.fed) ||   c.water.some((w) => days >= w && days - w < SOAK) || [0, 0.5, 1].some((k) => stormAt(days - k * SOAK) > 0.6);
 
 /** De 0, planté, à 1, mûr. L'instable pousse plus vite que de raison. */
 export function growth(c: Crop, days: number): number {
   let g = 0;
-  const rate = (1 + c.matter.props.instabilite) * (1 + soil.rich);
+  const rate = (1 + c.matter.props.instabilite) * (1 + soil.rich) * (c.rich ? 1.3 : 1);
   for (let t = c.since; t < days && g < 1; t += STEP) g += (Math.min(STEP, days - t) * rate * vigour(t)) / (damp(c, t) ? WET : DRY);
   return Math.min(1, g);
 }
@@ -55,8 +59,17 @@ export const yieldOf = (m: Matter): number => 2 + Math.round(2 * m.props.vivant)
 
 /** Ce que l'on cueille ce jour-là : la plante semée et, si une autre poussait à côté, leur enfant. */
 export function reap(c: Crop, days = 0): [Matter, number][] {
-  const n = yieldOf(c.matter) + bounty(days), child = c.beside ? cross(c.matter, c.beside, soil.bold) : c.matter;
+  const n = yieldOf(c.matter) + bounty(days) + (c.rich ? 1 : 0), child = c.beside ? cross(c.matter, c.beside, soil.bold) : c.matter;
   return child.key === c.matter.key ? [[c.matter, n]] : [[c.matter, Math.ceil(n / 2)], [child, Math.floor(n / 2)]];
+}
+
+/** L'eau d'une conduite arrive, ou se tait : ce qu'elle a déjà mouillé reste acquis. */
+export function irrigate(c: Crop, on: boolean, days: number): void {
+  if (on) c.fed ??= days;
+  else if (c.fed !== undefined) {
+    for (let t = Math.max(c.fed, days - 4); t < days; t += SOAK * 0.98) c.water.push(t);
+    delete c.fed;
+  }
 }
 
 /** Deux semis voisins se mêlent, quel que soit le premier semé. */
@@ -70,5 +83,5 @@ export function mingle(a: Crop, b: Crop): void {
 export function readCrop(c: unknown): Crop | undefined {
   const o = c as Partial<Crop> | undefined;
   if (!o?.matter?.props || !o.matter.content || !Number.isFinite(o.since)) return undefined;
-  return { matter: o.matter, since: o.since!, water: Array.isArray(o.water) ? o.water.filter((w) => Number.isFinite(w)) : [], ...(o.beside?.props && o.beside.content && { beside: o.beside }) };
+  return { matter: o.matter, since: o.since!, water: Array.isArray(o.water) ? o.water.filter((w) => Number.isFinite(w)) : [], ...(o.beside?.props && o.beside.content && { beside: o.beside }), ...(Number.isFinite(o.fed) && { fed: o.fed }), ...(o.rich === true && { rich: true }) };
 }

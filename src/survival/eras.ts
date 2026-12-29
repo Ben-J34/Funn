@@ -23,27 +23,27 @@ export const ERAS: Era[] = [
   {
     name: 'L’âge de la pierre polie', dawn: 'Tes mains ne cassent plus au hasard : elles choisissent, elles lient, elles bâtissent.',
     scent: 'Un tranchant, un toit, un lien : chaque geste appris en appelle un autre.', key: 'corde', need: 6,
-    ways: ['couteau', 'hache', 'masse', 'lance', 'fil', 'panier', 'canne', 'peche', 'cuisson', 'depouille', 'torche', 'foyer', 'manteau', 'toit', 'roche', 'abri', 'litiere', 'claie', 'flotteur'],
+    ways: ['couteau', 'hache', 'masse', 'lance', 'fil', 'panier', 'canne', 'peche', 'cuisson', 'depouille', 'torche', 'foyer', 'manteau', 'toit', 'roche', 'abri', 'litiere', 'claie', 'flotteur', 'source', 'outre', 'apprivoise', 'citerne'],
   },
   {
     name: 'L’âge de la terre cuite', dawn: 'Ce que le feu durcit ne redevient jamais boue. On peut garder, semer, attendre.',
     scent: 'La terre garde la forme qu’on lui donne, jusqu’à la pluie. Il lui manque une vraie chaleur.', key: 'pot', need: 2,
-    ways: ['four', 'houe', 'parcelle', 'eau', 'recolte', 'potage', 'grenier', 'fumoir', 'salaison', 'nasse', 'muet', 'echange', 'moulecru'],
+    ways: ['four', 'houe', 'parcelle', 'eau', 'recolte', 'potage', 'grenier', 'fumoir', 'salaison', 'nasse', 'muet', 'echange', 'moulecru', 'faucille', 'enclos', 'citerne', 'lait', 'pain'],
   },
   {
     name: 'L’âge du cuivre', dawn: 'La pierre a coulé comme de l’eau. Plus rien n’est tout à fait dur.',
     scent: 'Certaines pierres pleurent vert. Dedans, quelque chose attend d’avoir assez chaud.', key: 'fonte', need: 1,
-    ways: ['cognee', 'pic', 'metal', 'filon', 'natte', 'coupecoupe', 'voisin'],
+    ways: ['cognee', 'pic', 'metal', 'filon', 'natte', 'coupecoupe', 'voisin', 'irrigation', 'betail', 'fromage'],
   },
   {
     name: 'L’âge du bronze', dawn: 'Deux métaux faibles en font un fort. On cherche plus loin, et l’on commerce pour l’avoir.',
     scent: 'Le cuivre s’émousse vite. Il lui faudrait une compagnie, qui ne se trouve pas ici, ou pas facilement.', key: 'alliage', need: 2,
-    ways: ['pic', 'filon', 'natte', 'soufflet', 'cognee', 'voisin', 'pierres', 'echange'],
+    ways: ['pic', 'filon', 'natte', 'soufflet', 'cognee', 'voisin', 'pierres', 'echange', 'roue', 'reverbere', 'betail'],
   },
   {
     name: 'L’âge du fer', dawn: 'La pierre rouge a cédé. Elle est partout, et elle ne plie devant presque rien.',
     scent: 'Des veines rouges courent dans la roche. Le four les noircit, sans plus : ce feu-là ne respire pas.', key: 'forge', need: 2,
-    ways: ['soufflet', 'filon', 'natte', 'village', 'eveil', 'voisin', 'amitie', 'puits', 'variete'],
+    ways: ['soufflet', 'filon', 'natte', 'village', 'eveil', 'voisin', 'amitie', 'puits', 'variete', 'bourg', 'roue'],
   },
   {
     name: 'L’âge du ciel', dawn: 'Tu as fondu une étoile. Ceux qui viendront ne le croiront pas.',

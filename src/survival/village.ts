@@ -170,9 +170,9 @@ export class Hamlet {
     const ripe = room && s.plots.find((p) => p.crop && growth(p.crop, now) >= 1);
     if (ripe) {
       // Elle garde un pied pour replanter, et met de côté les variétés nées du voisinage.
-      const { matter, beside } = ripe.crop!;
+      const { matter, beside, fed, rich } = ripe.crop!;
       for (const [m, n] of reap(ripe.crop!, now)) store.add(m, m.key === matter.key ? n - 1 : n);
-      ripe.crop = { matter, ...(beside && { beside }), since: now, water: s.well ? [now] : [] };
+      ripe.crop = { matter, ...(beside && { beside }), ...(fed !== undefined && { fed }), ...(rich && { rich }), since: now, water: s.well ? [now] : [] };
       return;
     }
     const bare = s.plots.find((p) => !p.crop), seed = bare && store.list().filter((x) => sprouts(x.matter) && x.count > 1).sort((a, b) => +edible(b.matter) - +edible(a.matter))[0]?.matter;

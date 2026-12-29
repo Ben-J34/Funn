@@ -1,6 +1,6 @@
 import { usesOf } from './assemble';
 import type { Stack } from './bag';
-import { PLANS, type PlanId } from './plans';
+import { PLANS, servings, type PlanId } from './plans';
 import { pieceCount, type Matter, type Property } from './matter';
 
 /** Rangement du sac. Comme ailleurs dans ce dossier, tout se lit dans l'objet : aucune matière n'est nommée. */
@@ -12,14 +12,14 @@ export const FAMILY_LABELS: Record<Family, string> = {
 };
 
 /** Ce qui sert tenu en main, du plus recherché au plus simple. */
-const TOOLS: PlanId[] = ['cognee', 'pic', 'coupecoupe', 'hache', 'lance', 'couteau', 'canne', 'masse', 'houe', 'pelle', 'fanal', 'torche', 'longuevue', 'rame', 'fonte', 'eclat'];
-const CAMP: PlanId[] = ['flotteur', 'balancier', 'voile', 'gouvernail', 'claie', 'torchis', 'mur', 'litiere', 'porte', 'soufflet'];
+const TOOLS: PlanId[] = ['cognee', 'pic', 'coupecoupe', 'hache', 'lance', 'couteau', 'canne', 'masse', 'houe', 'faucille', 'pelle', 'outre', 'fanal', 'torche', 'longuevue', 'rame', 'fonte', 'eclat'];
+const CAMP: PlanId[] = ['flotteur', 'balancier', 'voile', 'gouvernail', 'claie', 'torchis', 'mur', 'litiere', 'porte', 'soufflet', 'conduite'];
 
 export const isTool = (m: Matter): boolean => !!m.plan && TOOLS.includes(m.plan);
 
 export function familyOf(m: Matter): Family {
   if (isTool(m)) return 'outil';
-  if (m.plan && PLANS.some((p) => p.id === m.plan && p.portions)) return 'vivre';
+  if (m.plan && servings(m.plan)) return 'vivre';
   if (m.plan && (CAMP.includes(m.plan) || PLANS.some((p) => p.id === m.plan && p.structure))) return 'camp';
   const u = usesOf(m);
   // Une tige se mâche au besoin, mais on la cherche d'abord pour nouer.

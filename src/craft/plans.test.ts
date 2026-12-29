@@ -1,14 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { assemble, cook, usesOf } from './assemble';
+import { assemble, cook, portionsOf, usesOf } from './assemble';
 import { BASES, type Matter } from './matter';
 import { BRANCHES, PLANS, begins, formula, insight, ponder, rolesOf, type DiscoveryId } from './plans';
-import { bake, filled } from './kiln';
+import { bake, filled, milked, skinned } from './kiln';
+import { plainKey } from './wear';
+import { sprouts } from '../survival/garden';
 import { fitsRaft, raftState } from './raft';
 import { shelterBeds } from './shelter';
 import { REACH, WELCOME } from '../survival/village';
 
-const { pierre, silex, bois, os, liane, fougere, peau, toile, resine, argile, algue, chair, cuivre, baies, fer, poisson, lanterne, bambou, sel, nacre, obsidienne, igname, minerai, loupe, palourde } = BASES;
+const { pierre, silex, bois, os, liane, fougere, peau, toile, resine, argile, algue, chair, cuivre, baies, fer, poisson, lanterne, bambou, sel, nacre, obsidienne, igname, minerai, loupe, palourde, graisse, epis, oeuf } = BASES;
 const make = (...p: Matter[]) => assemble(p);
 const eclat = make(pierre, silex).item;
 const corde = make(liane, liane).item;
@@ -33,6 +35,8 @@ it('mène des matières brutes à la lance et au radeau, étape par étape', () 
     ['coulee', [moule, cuivre, fer]], ['cognee', [fonte, bois, liane]], ['grenier', [claie, bois, toit, claie]], ['atelier', [claie, pierre, bois, bambou]], ['puits', [pierre, silex, bois, corde]], ['ponton', [claie, bois, claie, bambou]], ['potage', [eau, chair, baies]],
     ['pelle', [pierre, bois, os, corde]], ['panier', [bois, liane, corde, liane]], ['fanal', [claie, toile, resine]], ['fumoir', [toit, claie]], ['bottes', [peau, peau, liane, corde]], ['longuevue', [loupe, loupe, peau, corde]],
     ['pic', [fonte, fonte, bois, corde]], ['soufflet', [peau, toile, claie]],
+    ['outre', [peau, resine, liane]], ['citerne', [toile, graisse, bois, bambou]], ['conduite', [bambou, bois, bambou]], ['roue', [claie, claie, bois, corde]], ['enclos', [claie, corde, claie, claie]],
+    ['faucille', [eclat, eclat, corde]], ['pate', [epis, eau, epis]], ['potage', [eau, epis, igname]], ['fromage', [milked(eau.keeps!), sel]], ['reverbere', [make(claie, toile, resine).item, bois]],
   ];
   for (const [id, parts] of cases) {
     const r = make(...parts);
@@ -80,6 +84,19 @@ it('cuit ce qui se mange, et apaise l’instable', () => {
   expect(cook(pierre)).toBeNull();
   expect(cook(poisson)!.name).toBe('Sar cuit');
   expect(cook(lanterne)!.props.instabilite).toBeLessThan(0.2);
+});
+
+it('fait du pain, et rend le pot', () => {
+  const dough = make(epis, epis, eau).item, bread = bake(dough)!;
+  expect([bread.name, portionsOf(bread), portionsOf(dough), dough.keeps?.plan, bread.keeps]).toEqual(['Pain', 3, 0, 'pot', undefined]);
+  expect(make(milked(eau.keeps!), sel).item.keeps?.plan).toBe('pot');
+  expect([cook(oeuf)!.name, cook(epis)!.name, sprouts(oeuf), sprouts(epis)]).toEqual(['Œuf cuit', 'Graines cuites', false, true]);
+  expect([rolesOf(epis, usesOf(epis)), rolesOf(oeuf, usesOf(oeuf))]).toEqual([['vivre', 'grain'], ['vivre']]);
+});
+
+it('compte les gorgées sans changer l’outre', () => {
+  const skin = make(peau, resine, liane).item, full = skinned(skin, 4);
+  expect([full.gulps, plainKey(full), skinned(full, 0)]).toEqual([4, skin.key, skin]);
 });
 
 it('dit vrai dans les pages du journal', () => {
