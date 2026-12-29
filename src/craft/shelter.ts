@@ -13,7 +13,8 @@ export interface Part { matter: Matter; side?: number }
 export interface Spot { index: number; side?: number }
 
 const ROOFS: Partial<Record<PlanId, number>> = { toit: 0.55, abri: 0.55, toitepais: 0.8, toitetanche: 1 };
-const WALLS: Partial<Record<PlanId, number>> = { claie: 0.4, mur: 1 };
+/** Froid et vent qu'arrête un panneau, de 0 à 1. */
+export const WALLS: Partial<Record<PlanId, number>> = { claie: 0.4, mur: 1, bordage: 0.75, moellon: 1 };
 /** Côtés à fermer ; il en reste toujours un pour entrer. */
 export const SIDES: Record<ShelterKind, number> = { roche: 2, tente: 2, cabane: 3 };
 /** Froid qui passe avec un toit parfait, tous côtés fermés : la toile retient moins qu'une cabane. */
@@ -36,6 +37,8 @@ export function slotOf(m: Matter): Slot | null {
   return ROOFS[m.plan] ? 'toit' : WALLS[m.plan] ? 'mur' : null;
 }
 
+/** Pluie qu'arrête un toit, de 0 à 1. */
+export const coverOf = (m: Matter): number => roofOf(m);
 const roofOf = (m: Matter): number => (m.plan && ROOFS[m.plan]) || 0;
 const wallOf = (m: Matter): number => (m.plan && WALLS[m.plan]) || 0;
 const bestRoof = (base: Matter, parts: readonly Part[]) => Math.max(roofOf(base), ...parts.map((p) => roofOf(p.matter)));

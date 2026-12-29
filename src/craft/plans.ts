@@ -11,7 +11,7 @@ export type Role = (typeof ROLES)[number];
 type Uses = Record<Use, number>;
 
 /** Pièces d'ouvrage : elles ne valent plus que pour ce qu'elles sont, jamais comme simple lien ou simple nappe. */
-const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri', 'porte', 'coffre', 'gouvernail', 'balancier', 'nasse', 'salaison', 'parure',
+const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'moellon', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri', 'porte', 'coffre', 'gouvernail', 'balancier', 'nasse', 'salaison', 'parure',
   'four', 'potcru', 'pot', 'eau', 'potage', 'moulecru', 'moule', 'coulee', 'parcelle', 'soufflet', 'grenier', 'atelier', 'puits', 'ponton', 'fumoir', 'panier', 'fanal', 'bottes', 'longuevue',
   'outre', 'citerne', 'roue', 'conduite', 'enclos', 'lait', 'fromage', 'pate', 'pain', 'reverbere', 'membrure', 'bordage', 'pirogue', 'voilier'];
 
@@ -94,7 +94,7 @@ const isSheet = (m: Matter) => m.props.souplesse >= 0.7 && m.props.vivant < 0.3 
 
 export type PlanId =
   | 'eclat' | 'corde' | 'foyer' | 'torche' | 'couteau' | 'hache' | 'masse' | 'lance' | 'abri' | 'manteau' | 'flotteur' | 'voile' | 'hamecon' | 'canne'
-  | 'claie' | 'torchis' | 'mur' | 'toit' | 'toitepais' | 'toitetanche' | 'ossature' | 'litiere' | 'porte' | 'coffre' | 'rame' | 'gouvernail'
+  | 'claie' | 'torchis' | 'mur' | 'moellon' | 'toit' | 'toitepais' | 'toitetanche' | 'ossature' | 'litiere' | 'porte' | 'coffre' | 'rame' | 'gouvernail'
   | 'membrure' | 'bordage' | 'pirogue' | 'voilier' | 'balancier' | 'nasse' | 'salaison' | 'coupecoupe' | 'parure'
   | 'grenier' | 'atelier' | 'puits' | 'ponton'
   | 'pelle' | 'panier' | 'fanal' | 'fumoir' | 'bottes' | 'longuevue'
@@ -104,7 +104,7 @@ export type PlanId =
   | 'pain' | 'lait' | 'pot' | 'eau' | 'moule' | 'fonte' | 'parcelle';
 
 /** Découvertes qui ne sont pas des objets, mais des gestes. */
-export type DiscoveryId = PlanId | 'bras' | 'source' | 'irrigation' | 'apprivoise' | 'betail' | 'faux' | 'bourg' | 'maison' | 'foule' | 'fil' | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte' | 'voisin' | 'village' | 'eveil' | 'age' | 'variete' | 'sauvage' | 'echouage' | 'maree' | 'banc' | 'etoiles' | 'filon' | 'alliage' | 'natte' | 'forge' | 'tombe';
+export type DiscoveryId = PlanId | 'bras' | 'source' | 'irrigation' | 'apprivoise' | 'betail' | 'faux' | 'bourg' | 'maison' | 'foule' | 'batir' | 'etage' | 'logis' | 'fil' | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte' | 'voisin' | 'village' | 'eveil' | 'age' | 'variete' | 'sauvage' | 'echouage' | 'maree' | 'banc' | 'etoiles' | 'filon' | 'alliage' | 'natte' | 'forge' | 'tombe';
 
 export interface Plan {
   id: PlanId;
@@ -167,6 +167,7 @@ export const PLANS: Plan[] = [
   { id: 'parure', name: 'Parure', roles: ['perle', 'perle', 'lien'] },
   { id: 'salaison', name: 'Salaison', roles: ['vivre', 'vivre', 'cristal'], portions: 3 },
   { id: 'manteau', name: 'Manteau', roles: ['nappe', 'nappe', 'lien'] },
+  { id: 'moellon', name: 'Mur de pierre', roles: ['dur', 'dur', 'torchis'] },
   { id: 'foyer', name: 'Foyer', roles: ['dur', 'dur', 'terre'], structure: true },
   { id: 'soufflet', name: 'Soufflet', roles: ['nappe', 'nappe', 'claie'] },
   { id: 'fanal', name: 'Lanterne', roles: ['claie', 'nappe', 'poix'] },
@@ -327,6 +328,10 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'claie', name: 'Claie', after: ['corde'], hint: 'Des perches croisées, liées aux nœuds : cela ferait un panneau.', note: 'Un panneau tressé. Seule, elle coupe le vent sur le côté d’un abri.' },
       { id: 'torchis', name: 'Torchis', after: ['claie'], hint: 'La terre se fend en séchant. Il lui faudrait de quoi la retenir.', note: 'De la terre armée d’une nappe effilochée. Elle garnit les murs.' },
       { id: 'mur', name: 'Mur de torchis', after: ['torchis'], hint: 'Le panneau est plein de trous, la terre ne tient pas debout. Et ensemble ?', note: 'Une claie garnie de torchis : le froid reste dehors.' },
+      { id: 'moellon', name: 'Mur de pierre', after: ['mur', 'foyer'], hint: 'La terre armée tient une claie. Entre deux pierres, elle tiendrait bien plus lourd.', note: 'Deux pierres jointoyées de torchis. Rien ne passe au travers, et cela porte tous les étages qu’on veut.' },
+      { id: 'batir', name: 'Construction', after: ['claie'], hint: 'Un panneau tient aussi bien à plat que debout. Et un second s’accrocherait au premier.', aid: 'Tiens une claie, un mur ou des planches loin de tout abri, puis pose. La forme se change, la pièce se tourne ; la suivante s’accroche d’elle-même.', note: 'Plancher, mur, fenêtre, clôture, escalier, table : une même pièce sait tout devenir. Ce que tu poses se reprend.' },
+      { id: 'etage', name: 'Étage', after: ['batir'], hint: 'Un plancher repose sur la terre. Il reposerait aussi bien sur des murs.', aid: 'Une claie en main, choisis l’escalier, puis le plancher, et lève les yeux au-dessus des murs.', note: 'Un plancher au-dessus de ta tête. Il n’y a pas de raison de s’arrêter là.' },
+      { id: 'logis', name: 'Logis', after: ['batir', 'toit'], hint: 'Des murs tout autour, un toit d’un bord à l’autre : ce serait chez toi, à ta façon.', aid: 'Ferme chaque bord d’une construction, sans oublier une porte, et couvre chaque case d’un toit ou d’un plancher.', note: 'Clos et couvert, comme tu l’as voulu. Le froid reste dehors ; une litière, et l’on y dort.' },
       { id: 'ossature', name: 'Ossature', after: ['claie', 'toit'], hint: 'Deux panneaux dressés face à face, bien attachés, porteraient bien plus qu’une toile.', note: 'Le squelette d’une cabane. Il attend un toit et trois murs.' },
       { id: 'cabane', name: 'Cabane', after: ['ossature'], hint: 'L’ossature est debout. Il reste à la couvrir et à la fermer.', aid: 'Sur l’ossature, pose un toit, puis un mur sur trois côtés : regarde le côté à garnir.', note: 'Un toit et trois murs. Une vraie maison, ou presque.' },
       { id: 'porte', name: 'Porte', after: ['cabane'], hint: 'Trois côtés tiennent, mais la nuit entre encore par-devant.', note: 'Une claie doublée, pendue à un montant. Fermée, elle garde la chaleur dans la cabane.' },

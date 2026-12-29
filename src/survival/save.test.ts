@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { assemble } from '../craft/assemble';
+import { Frame, begin } from '../craft/frame';
 import { BASES } from '../craft/matter';
 import { DAWN } from './climate';
 import { crossTo, pack, parse, unpack } from './save';
@@ -101,4 +102,14 @@ it('garde la graine, les tours de main et les filons ; les parties d’avant n�
   // En mer, on emporte ce qu'on a appris ; les filons restent.
   const there = parse(JSON.stringify(crossTo(s, 'grande')))!;
   expect([there.seed, there.knacks, there.lands.grande!.lodes, there.lands.epave!.lodes]).toEqual([s.seed, s.knacks, undefined, s.lands.epave!.lodes]);
+});
+
+it('garde une construction libre et ce qui est posé à l’étage', () => {
+  const claie = assemble([bois, bois, liane]).item, house = begin('sol', claie, 4, 30, 0.4, { ground: () => 3, taken: () => null }).frame;
+  house.put({ form: 'sol', i: 0, j: 0, k: 0, d: 0 }, claie);
+  house.put({ form: 'mur', i: 0, j: 0, k: 0, d: 1 }, claie);
+  const s = parse(JSON.stringify({ ...JSON.parse(old), camp: [{ matter: claie, x: 4, z: 30, yaw: 0.4, frame: house }], left: [[bois, 1, 2, 5.4], [bois, 1, 2, 'x']] }))!;
+  expect(s.lands.epave!.left).toEqual([[bois, 1, 2, 5.4]]);
+  const read = Frame.read(4, 30, 0.4, (s.lands.epave!.camp[0] as unknown as { frame: unknown }).frame, () => 3)!;
+  expect(JSON.stringify(read)).toBe(JSON.stringify(house));
 });

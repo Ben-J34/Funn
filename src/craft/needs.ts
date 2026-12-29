@@ -11,7 +11,7 @@ export const NEEDS: Record<Need, { name: string; base: Ways[] }> = {
   boire: { name: 'Boire', base: [['source', 'eau'], ['outre', 'pot'], ['citerne', 'puits', 'roue']] },
   manger: { name: 'Manger', base: [['cuisson'], ['canne', 'lance', 'nasse'], ['potage', 'pain', 'fumoir', 'salaison', 'fromage']] },
   chauffer: { name: 'Se chauffer', base: [['feu'], ['foyer'], ['manteau', 'bottes', 'torche', 'fanal']] },
-  abriter: { name: 'S’abriter', base: [['abri', 'roche'], ['litiere'], ['cabane']] },
+  abriter: { name: 'S’abriter', base: [['abri', 'roche'], ['litiere'], ['cabane', 'logis']] },
   outiller: { name: 'Façonner', base: [['eclat', 'couteau'], ['hache', 'masse'], ['four'], ['metal', 'fonte', 'forge']] },
   cultiver: { name: 'Cultiver', base: [['parcelle'], ['recolte'], ['irrigation', 'faucille']] },
   elever: { name: 'Élever', base: [['apprivoise'], ['enclos'], ['betail', 'lait']] },

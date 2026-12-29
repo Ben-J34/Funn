@@ -30,7 +30,7 @@ export class Player {
   private perch: ((x: number, z: number) => number | null) | null = null;
 
   /** Hauteur d'un ponton sous un point, ou null : on y marche au-dessus de l'eau. */
-  planks: (x: number, z: number) => number | null = () => null;
+  planks: (x: number, z: number, feet: number) => number | null = () => null;
   private readonly decks: ReturnType<playerController['addCollider']>[] = [];
 
   /** Tabliers des pontons : ajoutés et retirés en cours de partie, au contraire du reste. */
@@ -48,7 +48,7 @@ export class Player {
     return this.deck || this.perch || this.dry(p) ? 0 : Math.max(0, seaAt(p.x, p.z) - heightAt(p.x, p.z));
   }
   private dry({ x, y, z }: THREE.Vector3): boolean {
-    const floor = this.planks(x, z);
+    const floor = this.planks(x, z, this.feet);
     return floor !== null && y > floor + this.body.getCapsuleGroundHeight() - 0.35;
   }
 
@@ -101,6 +101,11 @@ export class Player {
     this.camera.rotation.z = roll;
   }
 
+  /** Hauteur des pieds. */
+  get feet(): number {
+    return this.position.y - this.body.getCapsuleGroundHeight();
+  }
+
   get position(): THREE.Vector3 {
     return this.body.getPosition();
   }
@@ -130,9 +135,9 @@ export class Player {
   }
 
   /** Repose le joueur au sol, à l'endroit donné. */
-  land(x: number, z: number): void {
+  land(x: number, z: number, y = heightAt(x, z)): void {
     this.deck = this.perch = null;
-    const at = new THREE.Vector3(x, heightAt(x, z) + this.body.getCapsuleGroundHeight() + 0.15, z);
+    const at = new THREE.Vector3(x, y + this.body.getCapsuleGroundHeight() + 0.15, z);
     this.body.reset(at);
     this.safe.copy(at);
   }

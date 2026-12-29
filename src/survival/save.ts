@@ -18,7 +18,7 @@ export interface Ground {
   /** Ouvrages, tels que `Camp` les rend. */
   camp: { x: number; z: number }[];
   /** Objets laissés au sol. */
-  left: [Matter, number, number][];
+  left: [Matter, number, number, number?][];
   /** Où l'on se réveille, et où l'on se tenait. */
   wake?: [number, number];
   at?: [number, number];
@@ -87,7 +87,7 @@ function ground(g: Partial<Ground> | undefined, isle: Place): Ground {
   const village = readVillage(g?.village), waking = readWaking(g?.waking), found = list(g?.found, (id: string) => typeof id === 'string').slice(-60);
   return {
     camp: list(g?.camp, (s) => num(s.x, -1e3, 1e3) && num(s.z, -1e3, 1e3)),
-    left: list(g?.left, (o: Ground['left'][number]) => Array.isArray(o) && isMatter(o[0]) && num(o[1], -1e3, 1e3) && num(o[2], -1e3, 1e3)),
+    left: list(g?.left, (o: Ground['left'][number]) => Array.isArray(o) && isMatter(o[0]) && num(o[1], -1e3, 1e3) && num(o[2], -1e3, 1e3) && (o[3] === undefined || num(o[3], -1e3, 1e3))),
     ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk), ...(village && { village }), ...(waking && { waking }), ...(Array.isArray(g?.lodes) && { lodes: readLodes(g.lodes, isle) }), ...(found.length && { found }),
   };
 }

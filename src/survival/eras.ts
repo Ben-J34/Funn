@@ -28,12 +28,12 @@ export const ERAS: Era[] = [
   {
     name: 'L’âge de la terre cuite', dawn: 'Ce que le feu durcit ne redevient jamais boue. On peut garder, semer, attendre.',
     scent: 'La terre garde la forme qu’on lui donne, jusqu’à la pluie. Il lui manque une vraie chaleur.', key: 'pot', need: 2,
-    ways: ['four', 'houe', 'parcelle', 'eau', 'recolte', 'potage', 'grenier', 'fumoir', 'salaison', 'nasse', 'muet', 'echange', 'moulecru', 'faucille', 'enclos', 'citerne', 'lait', 'pain', 'pirogue'],
+    ways: ['four', 'houe', 'parcelle', 'eau', 'recolte', 'potage', 'grenier', 'fumoir', 'salaison', 'nasse', 'muet', 'echange', 'moulecru', 'faucille', 'enclos', 'citerne', 'lait', 'pain', 'pirogue', 'moellon', 'batir', 'logis'],
   },
   {
     name: 'L’âge du cuivre', dawn: 'La pierre a coulé comme de l’eau. Plus rien n’est tout à fait dur.',
     scent: 'Certaines pierres pleurent vert. Dedans, quelque chose attend d’avoir assez chaud.', key: 'fonte', need: 1,
-    ways: ['cognee', 'pic', 'metal', 'filon', 'natte', 'coupecoupe', 'voisin', 'irrigation', 'betail', 'fromage', 'bras'],
+    ways: ['cognee', 'pic', 'metal', 'filon', 'natte', 'coupecoupe', 'voisin', 'irrigation', 'betail', 'fromage', 'bras', 'etage', 'logis'],
   },
   {
     name: 'L’âge du bronze', dawn: 'Deux métaux faibles en font un fort. On cherche plus loin, et l’on commerce pour l’avoir.',

@@ -171,8 +171,10 @@ async function boot(): Promise<void> {
   // Autour du bois mort, une clairière de feuilles : sinon les fougères le cachent.
   const under = [...beaten, ...dead.feet.map((f) => ({ ...f, radius: f.radius + 0.55 }))], camp = new Camp(items, (ground) => zones.setBare([...ground, ...under]));
   zones.setBare(under);
-  items.planks = player.planks = (x, z) => camp.deckAt(x, z);
-  camp.onJetty = (all) => player.setDecks(all.map(jettyDeck));
+  items.planks = (x, z) => camp.deckAt(x, z);
+  items.floors = (x, z, from) => camp.floorAt(x, z, from, 0.12, true);
+  player.planks = (x, z, feet) => camp.deckAt(x, z) ?? camp.floorAt(x, z, feet);
+  camp.onJetty = (all) => player.setDecks([...all.map(jettyDeck), ...camp.decks]);
   if (!first) {
     const roof = assemble([BASES.fougere, BASES.bois, BASES.liane]).item, tent = assemble([roof, BASES.bois]).item;
     camp.asides.push({ x: HEARTH.x, z: HEARTH.z, solids: hearthSolids() });
@@ -196,7 +198,7 @@ async function boot(): Promise<void> {
   // Ceux qui vivent ici. Si leurs fichiers manquent, l'île se joue sans eux.
   const people = await folkFiles, solid = (x: number, z: number, reach: number) => forest.near(x, z, reach) || dead.near(x, z, reach) || camp.closed(x, z, reach), folk = people && new Folk(people, items, solid, load()?.lands.grande?.folk);
   if (people) scene.add(...people.map((p) => p.group));
-  Person.floor = (x, z) => camp.deckAt(x, z) ?? heightAt(x, z);
+  Person.floor = (x, z) => camp.deckAt(x, z) ?? camp.stepAt(x, z) ?? heightAt(x, z);
   // Ceux qui viendront peut-être : chargés seulement quand un grenier est debout.
   let ready = false;
   const settlers = first ? null : new Settlers(items, solid, camp, async (who) => {
@@ -264,7 +266,7 @@ async function boot(): Promise<void> {
   scene.updateMatrixWorld(true);
   ocean.update(renderer, camera, camera.getWorldPosition(eye), 0);
   finishAll(scene, [...Object.values(items.looks), ...Object.values(items.works).map((mat) => ({ mat }))].map((l) => l.mat), tex);
-  warmUp(scene, items, effects.samples(), [...(people ?? []), ...(settlers?.guests ?? [])].map((p) => p.group).concat(arrivals.shy as THREE.Group[]), () => view.render(scene, camera));
+  warmUp(scene, items, camp.ghost.material, effects.samples(), [...(people ?? []), ...(settlers?.guests ?? [])].map((p) => p.group).concat(arrivals.shy as THREE.Group[]), () => view.render(scene, camera));
   let frame = 0;
   const gaze = new THREE.Vector3();
   renderer.setAnimationLoop((t) => {
@@ -315,7 +317,7 @@ async function boot(): Promise<void> {
   offerCopies();
   document.getElementById('keys')!.textContent = isTouch
     ? 'Pouce gauche : marcher (pousser loin pour courir). Pouce droit : regarder. Garder un bouton appuyé recommence le geste.'
-    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser (maintenir pour recommencer) · chiffres ou molette : changer d’objet · X : mains vides · G : poser · Tab : sac · B : assembler · C : carnet · M : son · P : plein écran';
+    : 'ZQSD ou flèches : marcher · Maj : courir · Espace : sauter · Souris : regarder · E : prendre · F ou clic : utiliser (maintenir pour recommencer) · chiffres ou molette : changer d’objet · X : mains vides · G : poser · V et T : forme et sens d’une pièce à bâtir · Tab : sac · B : assembler · C : carnet · M : son · P : plein écran';
   start.onclick = () => {
     document.getElementById('intro')!.classList.add('gone');
     document.getElementById('game')!.hidden = false;
@@ -330,9 +332,9 @@ async function boot(): Promise<void> {
  * Une image où rien n'est écarté, derrière l'écran d'accueil : chaque matériau est compilé maintenant,
  * pas au premier regard en arrière.
  */
-function warmUp(scene: THREE.Scene, items: Items, extra: THREE.Object3D[], shy: THREE.Object3D[], render: () => void): void {
+function warmUp(scene: THREE.Scene, items: Items, ghost: THREE.Material, extra: THREE.Object3D[], shy: THREE.Object3D[], render: () => void): void {
   const palette = new THREE.Group(), hidden: THREE.Object3D[] = [];
-  for (const { geo, mat } of Object.values(items.looks)) {
+  for (const { geo, mat } of [...Object.values(items.looks), { geo: items.looks.bois.geo, mat: ghost }]) {
     const m = new THREE.Mesh(geo, mat);
     m.castShadow = m.receiveShadow = true;
     palette.add(m);

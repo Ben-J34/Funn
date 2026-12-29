@@ -149,8 +149,9 @@ export class Settlers extends Company<Anyone> {
   private plot: { key: number; at: Spot | null } = { key: -1, at: null };
   private lot(): Spot | null {
     const { built } = this.camp;
-    if (this.plot.key === built.length) return this.plot.at;
-    this.plot = { key: built.length, at: null };
+    const key = built.reduce((n, s) => n + (s.frame ? s.frame.age : 0), built.length);
+    if (this.plot.key === key) return this.plot.at;
+    this.plot = { key, at: null };
     const { x: hx, z: hz } = this.heart!;
     for (let i = 0; i < 170; i++) {
       const a = i * 2.39996 + 0.7, r = 7 + i * 0.17, x = hx + Math.sin(a) * r, z = hz + Math.cos(a) * r, h = heightAt(x, z);
@@ -471,7 +472,7 @@ export class Settlers extends Company<Anyone> {
 }
 
 const task = (id: string, eases: Chore['eases'], ...steps: Step[]): Chore => ({ id, eases, steps });
-const bedsOf = (near: Structure[]) => near.reduce((n, s) => n + (kindOf(s.matter) ? shelterBeds(s.matter, s.parts ?? []) : 0), 0);
+const bedsOf = (near: Structure[]) => near.reduce((n, s) => n + (s.frame ? s.frame.beds() : kindOf(s.matter) ? shelterBeds(s.matter, s.parts ?? []) : 0), 0);
 const tie = (s: { x: number; z: number } | null): Spot | null => s && { ...s, yaw: dice.roll() * 6.283 };
 const begun = (it: Chore): Mind<Anyone>['chore'] => ({ it, step: 0, since: 0, until: 0, tries: 0 });
 /** Un pot d'argile, pour porter l'eau. */

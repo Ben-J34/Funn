@@ -27,7 +27,7 @@ it('mène des matières brutes à la lance et au radeau, étape par étape', () 
     ['voile', [toile, toile, bois, corde]], ['hamecon', [eclat, os]], ['hamecon', [bois, eclat]], ['eclat', [fer, pierre]],
     ['canne', [hamecon, bois, liane]], ['canne', [corde, make(eclat, bois).item, os]],
     ['claie', [bois, os, liane]], ['toit', [peau, bois, corde]], ['abri', [toit, bois]], ['toitepais', [toit, fougere]], ['toitetanche', [epais, resine]],
-    ['torchis', [argile, toile]], ['mur', [claie, torchis]], ['ossature', [claie, claie, corde]], ['litiere', [fougere, fougere]],
+    ['torchis', [argile, toile]], ['mur', [claie, torchis]], ['moellon', [pierre, torchis, silex]], ['ossature', [claie, claie, corde]], ['litiere', [fougere, fougere]],
     ['porte', [claie, peau, bois, liane]], ['coffre', [claie, claie, peau, corde]], ['rame', [claie, bois, corde]], ['gouvernail', [claie, bois, os, liane]],
     ['balancier', [bambou, bambou, bambou, corde]], ['nasse', [claie, bambou, claie]], ['salaison', [igname, poisson, sel]], ['salaison', [cook(chair)!, baies, sel]],
     ['parure', [nacre, nacre, liane]], ['coupecoupe', [obsidienne, bois, corde, obsidienne]], ['eclat', [obsidienne, pierre]], ['rame', [claie, bambou, liane]],

@@ -623,6 +623,14 @@ export class Items {
         if (m.plan === 'mur') add('argile').geometry = SMALL_DAUB;
         return true;
       }
+      case 'moellon':
+        for (let i = 0; i < 7; i++) {
+          const s = add(i % 2 ? pick('silex', 'pierre', 'cuivre') : pick('pierre', 'silex', 'cuivre'));
+          s.position.set(((i % 4) - 1.5) * 0.17 + (i > 3 ? 0.08 : 0), i > 3 ? 0.12 : 0, (i % 2) * 0.03);
+          s.rotation.y = i * 2.1;
+          s.scale.set(1.3, 0.95, 1.2);
+        }
+        return true;
       case 'rame':
       case 'gouvernail': {
         // Un panneau serré au bout du manche.
@@ -921,9 +929,9 @@ export class Items {
   }
 
   /** `from` : point d'où l'objet tombe ; sans lui, il est déjà au sol. */
-  drop(matter: Matter, x: number, z: number, natural = false, growing = false, from?: THREE.Vector3): Pickup {
+  drop(matter: Matter, x: number, z: number, natural = false, growing = false, from?: THREE.Vector3, rest?: number): Pickup {
     const object = this.mesh(matter);
-    const home = new THREE.Vector3(x, this.groundAt(x, z), z);
+    const home = new THREE.Vector3(x, this.groundAt(x, z, 1.6, rest), z);
     object.position.copy(home);
     object.rotation.y = (x * 12.9 + z * 78.2) % 6.28;
     this.group.add(object);
@@ -947,8 +955,13 @@ export class Items {
   /** Tablier d'un ponton, s'il y en a un là. */
   planks: (x: number, z: number) => number | null = () => null;
 
-  /** Sol, dessus de rocher, ponton ou pont de l'épave ; `above` : hauteur d'où l'on sonde. */
-  groundAt(x: number, z: number, above = 1.6): number {
+  /** Plancher d'une construction, sous une hauteur donnée. */
+  floors: (x: number, z: number, from: number) => number | null = () => null;
+
+  /** Sol, dessus de rocher, ponton ou pont de l'épave ; `above` : hauteur d'où l'on sonde. `from` : compter aussi les planchers, sous cette hauteur. */
+  groundAt(x: number, z: number, above = 1.6, from?: number): number {
+    const floor = from === undefined ? null : this.floors(x, z, from);
+    if (floor !== null) return Math.max(floor, heightAt(x, z));
     const deck = deckAt(x, z) ?? this.planks(x, z);
     if (deck !== null) return deck;
     const ground = heightAt(x, z);

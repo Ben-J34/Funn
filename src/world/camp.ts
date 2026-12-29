@@ -4,12 +4,15 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng } from '../core/noise';
 import { Bag, type Stack } from '../craft/bag';
 import type { BaseId, Matter } from '../craft/matter';
+import { CELL, DIRS, Frame, LAYER, type Piece } from '../craft/frame';
 import { kindOf, placeFor, shelterState, slotOf, type Part, type ShelterKind, type ShelterState, type Slot } from '../craft/shelter';
 import { OVENS } from '../craft/kiln';
 import { PLOT, damp, growth, irrigate, readCrop, type Crop } from '../survival/garden';
 import { breedOn, hungry, readHerd, type Herd } from '../survival/herd';
 import { holds, running, watered, type Duct } from '../survival/water';
 import { HOMES, PEN, homestead, homesteadSolids } from './homestead';
+import { float, mix, normalView, uniform, vec3 } from 'three/tsl';
+import { Building, fill, looksOf, shapeOf, stance } from './building';
 import { daub, lattice, type Items } from './items';
 import { plotGroup } from './plot';
 import { kilnGeometry } from './pottery';
@@ -44,7 +47,14 @@ export interface Structure {
   herd?: Herd;
   /** Hauteur où un toit s'appuie au rocher. */
   high?: number;
+  /** Pièces d'une construction libre. */
+  frame?: Frame;
+  /** Hauteur du plancher où il est posé ; absent : sur la terre. */
+  y?: number;
 }
+
+/** Une construction libre n'est faite que de ses pièces : elle n'a pas de matière à elle. */
+export const WORKS: Matter = { key: 'construction', name: 'Construction', mass: 0, content: {}, props: { durete: 0, inflammabilite: 0, souplesse: 0, vivant: 0, instabilite: 0 } };
 
 /** Ouvrages où l'on range. */
 const STASHES: Matter['plan'][] = ['coffre', 'grenier', 'atelier'];
@@ -55,6 +65,21 @@ const RIDGE = 2.75;
 /** Épaisseur d'épaule : on ne traverse pas un mur, on ne s'y colle pas non plus. */
 const SHOULDER = 0.34;
 
+type N = any;
+/** Pièces que l'on foule. */
+const WALKED: Piece['form'][] = ['sol', 'escalier', 'pan', 'faite'];
+/** 1 quand la pièce montrée ira là, 0 sinon. */
+const welcome = uniform(1);
+/** Matière de l'aperçu : claire et translucide, ou rousse quand rien ne tiendrait. */
+function ghostly(): THREE.MeshBasicNodeMaterial {
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
+  const rim: N = float(1).sub((normalView as N).z.abs());
+  m.colorNode = mix(vec3(0.85, 0.24, 0.08), vec3(0.72, 0.86, 0.8), welcome);
+  m.opacityNode = rim.mul(0.35).add(0.24);
+  return m;
+}
+/** Jusqu'où s'étend une construction, de part et d'autre de sa première pièce, en mètres. */
+const SPREAD = 48;
 const FOOT = 0.55;
 
 /** Demi-largeur du passage, dans la façade d'une cabane. */
@@ -90,11 +115,22 @@ export class Camp {
   private readonly hinges = new Map<Structure, { leaf: THREE.Object3D; wide: number; axis: 'x' | 'y' }>();
 
   /** `clear` reçoit le sol occupé, à chaque changement. */
-  constructor(private readonly items: Items, private readonly clear: (ground: Bare[]) => void) {}
+  constructor(private readonly items: Items, private readonly clear: (ground: Bare[]) => void) {
+    this.ghost.visible = false;
+    this.ghost.renderOrder = 6;
+    this.ghost.frustumCulled = false;
+    this.group.add(this.ghost);
+  }
 
   place(s: Structure): void {
     // Anciennes sauvegardes : les pièces étaient des matières nues, les murs dans l'ordre des côtés.
     let wall = 0;
+    if (s.frame) {
+      const frame = Frame.read(s.x, s.z, s.yaw, s.frame, heightAt);
+      if (!frame) return;
+      s = { ...s, matter: WORKS, frame };
+    }
+    if (!Number.isFinite(s.y)) delete s.y;
     s.parts = (s.parts as (Part | Matter)[] | undefined)?.map((p) => ('matter' in p ? p : { matter: p, ...(slotOf(p) === 'mur' && { side: wall++ }) }));
     if (STASHES.includes(s.matter.plan)) s.stash = Bag.of((s.stash as unknown as Stack[] | undefined) ?? []);
     if (s.matter.plan === 'parcelle') {
@@ -151,18 +187,181 @@ export class Camp {
     this.settle();
   }
 
-  private settle(): void {
-    this.clear([...this.bared.values()].flat().concat(this.built.filter((s) => HOMES[s.matter.plan!]?.bare !== 0).map((s) => ({ x: s.x, z: s.z, radius: kindOf(s.matter) ? 1.75 : s.matter.plan === 'parcelle' ? 1.15 : s.matter.plan === 'four' || s.matter.plan === 'fumoir' ? 0.95 : (s.matter.plan && (STEADS[s.matter.plan] ?? HOMES[s.matter.plan]?.bare)) ?? 0.7 }))));
+  /** `soil` : l'emprise au sol a changé ; `boards` : ce que l'on foule aussi. Refaire l'un ou l'autre pour rien se sentirait. */
+  private settle(soil = true, boards = true): void {
+    if (soil) this.clear([...this.bared.values()].flat().concat(this.trodden()).concat(this.built.filter((s) => !s.frame && s.y === undefined && HOMES[s.matter.plan!]?.bare !== 0).map((s) => ({ x: s.x, z: s.z, radius: kindOf(s.matter) ? 1.75 : s.matter.plan === 'parcelle' ? 1.15 : s.matter.plan === 'four' || s.matter.plan === 'fumoir' ? 0.95 : (s.matter.plan && (STEADS[s.matter.plan] ?? HOMES[s.matter.plan]?.bare)) ?? 0.7 }))));
     this.pens = this.built.filter((s) => s.matter.plan === 'enclos');
     this.jetties = this.built.filter((s) => s.matter.plan === 'ponton');
-    this.onJetty(this.jetties);
+    if (boards) this.onJetty(this.jetties);
+  }
+
+  private readonly raised = new Map<Structure, Building>();
+  /** Aperçu de la pièce qu'on s'apprête à poser. */
+  readonly ghost = new THREE.Mesh(new THREE.BufferGeometry(), ghostly());
+  private shape = '';
+
+  /** (Re)bâtit une construction libre : seuls les quartiers touchés sont refaits. */
+  private erect(s: Structure): void {
+    const had = this.raised.get(s);
+    if (had) return had.refresh();
+    const b = new Building(s.frame!, this.items);
+    this.raised.set(s, b);
+    this.group.add(b.group);
+  }
+  /** Ce que foule le joueur dans les constructions. */
+  get decks(): THREE.Object3D[] {
+    return [...this.raised.values()].filter((b) => b.walkable).map((b) => b.deck);
+  }
+  get frames(): IterableIterator<[Structure, Building]> {
+    return this.raised.entries();
+  }
+  /** Sol foulé sous les constructions : au ras de la terre seulement, l'herbe pousse sous les pilotis. */
+  private trodden(): Bare[] {
+    const out = new Map<string, Bare>();
+    for (const [s] of this.raised) for (const p of s.frame!.all) {
+      if (p.k > 0 || s.frame!.y - s.frame!.lay(p)[0] > 1.4) continue;
+      const bord = LAYER[p.form] === 'bord', [x, z] = s.frame!.out(p.i * CELL + (bord ? DIRS[p.d][0] : 0), p.j * CELL + (bord ? DIRS[p.d][1] : 0)), key = `${x.toFixed(1)},${z.toFixed(1)}`;
+      const radius = bord ? 0.7 : 1.5;
+      if ((out.get(key)?.radius ?? 0) < radius) out.set(key, { x, z, radius });
+    }
+    return [...out.values()];
+  }
+
+  /** Montre où ira la pièce ; `null` : plus rien à montrer. */
+  preview(at: { frame: Frame; piece: Omit<Piece, 'ajar'>; ok: boolean } | null): void {
+    this.ghost.visible = !!at;
+    if (!at) return;
+    welcome.value = at.ok ? 1 : 0;
+    const { frame, piece } = at, key = `${piece.form} ${piece.matter.key}`;
+    if (key !== this.shape) {
+      this.ghost.geometry.dispose();
+      this.ghost.geometry = shapeOf(piece.form, piece.matter);
+      this.shape = key;
+    }
+    this.ghost.position.set(frame.x, frame.y, frame.z);
+    this.ghost.rotation.set(0, frame.yaw, 0);
+    this.ghost.scale.setScalar(1);
+    this.ghost.updateMatrix();
+    this.ghost.matrix.multiply(stance(piece)).decompose(this.ghost.position, this.ghost.quaternion, this.ghost.scale);
+  }
+
+  /** Accroche une pièce à une construction, ou en commence une ; rend celle qu'elle remplace. */
+  join(frame: Frame, piece: Omit<Piece, 'ajar'>): Matter | null {
+    const old = frame.put(piece, piece.matter), s = this.built.find((o) => o.frame === frame);
+    if (s) this.erect(s);
+    else {
+      const fresh: Structure = { matter: WORKS, x: frame.x, z: frame.z, yaw: frame.yaw, frame };
+      this.built.push(fresh);
+      this.erect(fresh);
+    }
+    this.settle(piece.k <= 0, WALKED.includes(piece.form));
+    return old?.matter ?? null;
+  }
+  /** Reprend une pièce ; ou dit pourquoi elle reste. */
+  part(s: Structure, p: Piece): string | null {
+    const f = s.frame!, [x, z] = f.out(p.i * CELL, p.j * CELL);
+    if (p.form === 'sol' && this.built.some((o) => o.y !== undefined && Math.abs(o.y - f.level(p.k)) < 0.3 && Math.hypot(o.x - x, o.z - z) < 1.4)) return 'Quelque chose est encore posé dessus.';
+    if (!f.take(p)) return 'Elle en porte d’autres : commence par le haut.';
+    if (f.size) this.erect(s);
+    else {
+      const b = this.raised.get(s)!;
+      this.group.remove(b.group);
+      b.dispose();
+      this.raised.delete(s);
+      this.built.splice(this.built.indexOf(s), 1);
+    }
+    this.settle(p.k <= 0, WALKED.includes(p.form));
+    return null;
+  }
+
+  /** Plancher, marche ou table sous un point, sans monter plus haut que `step` au-dessus de `feet`. */
+  floorAt(x: number, z: number, feet: number, step = 0.5, things = false): number | null {
+    let best: number | null = null;
+    for (const [s] of this.raised) {
+      if (Math.abs(s.x - x) > SPREAD || Math.abs(s.z - z) > SPREAD) continue;
+      const y = s.frame!.floorAt(x, z, feet, step, things);
+      if (y !== null && y > (best ?? -Infinity)) best = y;
+    }
+    return best;
+  }
+  /** Où poser le pied en venant de la terre : le plancher s'il en est tout proche. */
+  stepAt(x: number, z: number): number | null {
+    return this.raised.size ? this.floorAt(x, z, heightAt(x, z), 0.45) : null;
+  }
+  /** Où se tenir en arrivant là : près de la litière, sinon au premier plancher ; null si c'est la terre. */
+  standAt(x: number, z: number): number | null {
+    for (const [s] of this.raised) for (const p of s.frame!.all) if (p.form === 'couche') {
+      const [a, b] = s.frame!.out(p.i * CELL, p.j * CELL);
+      if (Math.hypot(a - x, b - z) < 0.3) return s.frame!.level(p.k);
+    }
+    return this.floorAt(x, z, heightAt(x, z), 0.6) ?? this.floorAt(x, z, heightAt(x, z), 3.4);
+  }
+  /** Plancher assez plat, sous un meuble que l'on pose ; null : la terre. */
+  shelfAt(x: number, z: number, feet: number): number | null {
+    const all = [[-0.35, -0.35], [0.35, -0.35], [-0.35, 0.35], [0.35, 0.35]].map(([a, b]) => this.floorAt(x + a, z + b, feet));
+    return all.every((y) => y !== null && Math.abs(y - all[0]!) < 0.02) ? all[0] : null;
+  }
+  /** Une construction occupe-t-elle déjà ce point ? */
+  framed(x: number, z: number, but?: Frame): boolean {
+    for (const [{ frame }] of this.raised) {
+      if (frame === but) continue;
+      const [a, b] = frame!.into(x, z), i = Frame.cell(a), j = Frame.cell(b);
+      if (Math.abs(i) < 20 && Math.abs(j) < 20 && [0, 1, 2].some((k) => frame!.at('bas', i, j, k) || frame!.at('dedans', i, j, k - 1) || frame!.at('haut', i, j, k + 1) || DIRS.some((_, d) => frame!.side(i, j, k, d)))) return true;
+    }
+    return false;
+  }
+  /** La pièce couverte où l'on se tient, dans une construction. */
+  roomAt(x: number, z: number, feet?: number): ReturnType<Frame['room']> {
+    for (const [s] of this.raised) {
+      if (Math.abs(s.x - x) > SPREAD || Math.abs(s.z - z) > SPREAD) continue;
+      const room = s.frame!.room(x, z, feet ?? heightAt(x, z));
+      if (room) return room;
+    }
+    return null;
+  }
+  /** Litière d'une construction, à portée et à couvert. */
+  couchNear(x: number, z: number, feet: number, reach = 1.7): { x: number; z: number; y: number } | null {
+    for (const [s] of this.raised) for (const p of s.frame!.all) if (p.form === 'couche') {
+      const [a, b] = s.frame!.out(p.i * CELL, p.j * CELL), y = s.frame!.level(p.k);
+      if (Math.abs(y - feet) < 0.8 && Math.hypot(a - x, b - z) < reach && s.frame!.room(a, b, y)) return { x: a, z: b, y };
+    }
+    return null;
+  }
+  /** Porte d'une construction que l'on regarde. */
+  hatchNear(eye: THREE.Vector3, forward: THREE.Vector3): { s: Structure; piece: Piece } | null {
+    let best: { s: Structure; piece: Piece } | null = null, least = 2.3;
+    for (const [s] of this.raised) for (const p of s.frame!.all) {
+      if (p.form !== 'porte') continue;
+      const [a, b] = s.frame!.out(p.i * CELL + DIRS[p.d][0], p.j * CELL + DIRS[p.d][1]), dx = a - eye.x, dz = b - eye.z, d = Math.hypot(dx, dz);
+      if (d < least && Math.abs(eye.y - 1.5 - s.frame!.level(p.k)) < 1 && (d < 0.6 || (dx * forward.x + dz * forward.z) / (d * Math.hypot(forward.x, forward.z) || 1) > 0.6)) [best, least] = [{ s, piece: p }, d];
+    }
+    return best;
+  }
+  turnHatch(s: Structure, p: Piece): void {
+    s.frame!.swing(p);
+    this.erect(s);
+  }
+  /** Pièce que touche le regard. */
+  piece(eye: THREE.Vector3, forward: THREE.Vector3, reach = 3.6): { s: Structure; piece: Piece } | null {
+    let best: { s: Structure; piece: Piece } | null = null, least = reach;
+    for (const [s, b] of this.raised) {
+      if (Math.abs(s.x - eye.x) > SPREAD || Math.abs(s.z - eye.z) > SPREAD) continue;
+      const hit = b.aimed(eye, forward, least);
+      if (hit) [best, least] = [{ s, piece: hit.piece }, hit.far];
+    }
+    return best;
+  }
+  /** Au même étage que celui qui regarde. */
+  private abreast(s: Structure, eye: THREE.Vector3): boolean {
+    return !this.raised.size || !eye.y || Math.abs((s.y ?? heightAt(s.x, s.z)) - (eye.y - 1.5)) < 1.5;
   }
 
   /** (Re)construit l'image d'un ouvrage. */
   private raise(s: Structure): void {
     this.fell(s);
+    if (s.frame) return this.erect(s);
     const o = kindOf(s.matter) ? this.shelter(s) : s.matter.plan && STEADS[s.matter.plan] ? this.stead(s) : s.matter.plan && HOMES[s.matter.plan] ? this.home(s) : s.stash ? this.chest(s) : s.matter.plan === 'nasse' ? this.items.mesh(s.matter) : s.matter.plan === 'parcelle' ? this.plot(s) : s.matter.plan === 'four' ? this.kiln(s) : s.matter.plan === 'fumoir' ? this.smoker(s) : this.hearth(s.matter);
-    o.position.set(s.x, heightAt(s.x, s.z), s.z);
+    o.position.set(s.x, s.y ?? heightAt(s.x, s.z), s.z);
     o.rotation.y = s.yaw;
     o.traverse((c) => (c.castShadow = c.receiveShadow = true));
     this.group.add(o);
@@ -201,7 +400,7 @@ export class Camp {
   chestNear(eye: THREE.Vector3, reach: number, forward?: THREE.Vector3): Structure | null {
     return this.built.find((s) => {
       const x = s.x - eye.x, z = s.z - eye.z, d = Math.hypot(x, z);
-      return !!s.stash && d < reach && (!forward || (x * forward.x + z * forward.z) / (d * Math.hypot(forward.x, forward.z) || 1) > 0.6);
+      return !!s.stash && d < reach && this.abreast(s, eye) && (!forward || (x * forward.x + z * forward.z) / (d * Math.hypot(forward.x, forward.z) || 1) > 0.6);
     }) ?? null;
   }
 
@@ -213,7 +412,7 @@ export class Camp {
   near(plan: Matter['plan'], eye: THREE.Vector3, reach: number, forward?: THREE.Vector3): Structure | null {
     return this.built.find((s) => {
       const x = s.x - eye.x, z = s.z - eye.z, d = Math.hypot(x, z);
-      return s.matter.plan === plan && d < reach && (!forward || d < 0.5 || (x * forward.x + z * forward.z) / (d * Math.hypot(forward.x, forward.z) || 1) > 0.6);
+      return s.matter.plan === plan && d < reach && this.abreast(s, eye) && (!forward || d < 0.5 || (x * forward.x + z * forward.z) / (d * Math.hypot(forward.x, forward.z) || 1) > 0.6);
     }) ?? null;
   }
 
@@ -446,6 +645,7 @@ export class Camp {
   /** `open` : coffre dont on regarde le contenu. */
   update(dt: number, open: Structure | null, days: number): void {
     this.days = days;
+    for (const b of this.raised.values()) b.update(dt);
     for (const w of this.wheels.values()) w.rotation.z -= dt * 0.5;
     if ((this.glance -= dt) <= 0) {
       this.settleWater();
@@ -467,7 +667,9 @@ export class Camp {
   }
 
   /** Sous un toit, à (x, z) : l'état de cet abri, sinon null. */
-  roofOver(x: number, z: number, reach: number): ShelterState | null {
+  roofOver(x: number, z: number, reach: number, feet?: number): ShelterState | null {
+    const room = this.roomAt(x, z, feet);
+    if (room) return room;
     const s = this.shelterNear(x, z, reach), state = s && this.state(s);
     return state?.roof ? state : null;
   }
@@ -540,7 +742,7 @@ export class Camp {
         }
       }
     }
-    const placed = out.map((o) => moved(o, s.x, heightAt(s.x, s.z), s.z, s.yaw));
+    const placed = out.map((o) => moved(o, s.x, s.y ?? heightAt(s.x, s.z), s.z, s.yaw));
     this.hard.set(s, placed);
     return placed;
   }
@@ -549,10 +751,12 @@ export class Camp {
   readonly asides: { x: number; z: number; solids: Solid[] }[] = [];
 
   /** Corps durs à portée d'un point. */
-  around(x: number, z: number, reach = 0): Solid[] {
+  around(x: number, z: number, reach = 0, walker = false): Solid[] {
     const near: Solid[] = [];
+    for (const [s, b] of this.raised) if (Math.abs(s.x - x) < SPREAD && Math.abs(s.z - z) < SPREAD) near.push(...b.near(x, z, reach, walker));
     for (const s of this.asides) if (Math.abs(s.x - x) < 6 && Math.hypot(s.x - x, s.z - z) < 6) near.push(...s.solids);
     for (const list of [this.built, this.fixtures]) for (const s of list) {
+      if (s.frame) continue;
       const dx = Math.abs(s.x - x), dz = Math.abs(s.z - z);
       if (dx > 3 + reach || dz > 3 + reach) continue;
       if (Math.hypot(dx, dz) < (kindOf(s.matter) ? 2.6 : s.matter.plan && STEADS[s.matter.plan] ? 1.5 : HOMES[s.matter.plan!]?.reach ?? 0.8) + reach) near.push(...this.solids(s));
@@ -563,6 +767,11 @@ export class Camp {
   /** Ce que chaque ouvrage couvre au sol, pour l'ombre qui l'y attache. */
   *feet(): Generator<Foot> {
     for (const s of this.built) {
+      if (s.frame) {
+        for (const p of s.frame.all) if (p.k === 0 && LAYER[p.form] !== 'bord' && p.form !== 'couche') yield { x: s.frame.out(p.i * CELL, p.j * CELL)[0], z: s.frame.out(p.i * CELL, p.j * CELL)[1], w: p.form === 'sol' ? 1.15 : 0.9, d: p.form === 'sol' ? 1.15 : 0.9, yaw: s.yaw };
+        continue;
+      }
+      if (s.y !== undefined) continue;
       const kind = kindOf(s.matter), big = s.matter.plan ? STEADS[s.matter.plan] : undefined;
       if (s.crop || s.matter.plan === 'ponton' || s.matter.plan === 'parcelle' || s.matter.plan === 'conduite' || s.matter.plan === 'enclos' || s.matter.plan === 'roue') continue;
       const [w, d] = kind ? [SIZE[kind][0] + 0.5, SIZE[kind][1] + 0.6] : big ? [big, big] : s.stash ? [0.62, 0.46] : s.matter.plan === 'four' ? [KILN + 0.25, KILN + 0.25] : [0.5, 0.5];
@@ -570,15 +779,16 @@ export class Camp {
     }
   }
 
-  /** Repousse un corps debout hors des ouvrages. Modifie `p`. */
-  block(p: THREE.Vector3): void {
-    const by = this.around(p.x, p.z, SHOULDER), off = by.length ? shove(p.x, p.z, heightAt(p.x, p.z), by, SHOULDER) : null;
+  /** Repousse un corps debout hors des ouvrages. `feet` : hauteur de ses pieds, s'il est à l'étage. Modifie `p`. */
+  block(p: THREE.Vector3, feet?: number): void {
+    const soil = heightAt(p.x, p.z), foot = feet !== undefined && this.raised.size && feet > soil + 0.1 ? feet : soil;
+    const by = this.around(p.x, p.z, SHOULDER), off = by.length ? shove(p.x, p.z, foot, by, SHOULDER) : null;
     if (off) [p.x, p.z] = [p.x + off[0], p.z + off[1]];
   }
 
   /** Un corps de rayon `radius` ne peut pas se tenir là. */
   closed(x: number, z: number, radius: number, high?: number): boolean {
-    const by = this.around(x, z, radius);
+    const by = this.around(x, z, radius, true);
     return by.length > 0 && shove(x, z, heightAt(x, z), by, radius, high) !== null;
   }
 
@@ -696,7 +906,9 @@ export class Camp {
       // Le pied s'enfonce assez pour suivre un sol en pente.
       panel.position.set((a.x + b.x) / 2, -FOOT, (a.y + b.y) / 2);
       panel.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
-      panel.add(this.own(lattice(long, h + FOOT, 8, 21, 0.02), 'bois'));
+      // Planches et moellons ferment aussi un abri ordinaire.
+      if (m.plan === 'bordage' || m.plan === 'moellon') for (const [look, g] of fill(m, looksOf(m), -long / 2, long / 2, 0, h + FOOT)) panel.add(this.own(g, look));
+      else panel.add(this.own(lattice(long, h + FOOT, 8, 21, 0.02), 'bois'));
       if (m.plan === 'mur') panel.add(this.own(daub(long, h + FOOT), 'argile'));
       g.add(panel);
     }
