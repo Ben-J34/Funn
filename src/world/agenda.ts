@@ -48,6 +48,9 @@ const NEEDY: Record<Who | Guest, Partial<Wants>> = {
   passeur: { curiosite: 1.4, compagnie: 0.7 },
   semeuse: { ouvrage: 1.25, compagnie: 1.15 },
   charpentier: { ouvrage: 1.3, faim: 1.2, compagnie: 0.9 },
+  potiere: { ouvrage: 1.1, fatigue: 1.2, compagnie: 1.25 },
+  pisteur: { curiosite: 1.6, compagnie: 0.6 },
+  tisseuse: { compagnie: 1.3, curiosite: 0.8 },
 };
 
 /** On se lève avec un peu de tout, jamais dans le même ordre. */
@@ -79,5 +82,6 @@ export function choose(w: Wants, all: Chore[], at: { x: number; z: number }, las
 /** Qui s'entend avec qui : on cherche d'abord ceux que l'on aime bien. */
 const DEAR: [Who | Guest, Who | Guest, number][] = [
   ['pecheur', 'passeur', 1.8], ['vanniere', 'semeuse', 1.8], ['ancienne', 'charpentier', 1.5], ['ancienne', 'vanniere', 1.3], ['ancienne', 'semeuse', 1.4], ['pecheur', 'vanniere', 1.2], ['passeur', 'charpentier', 0.7], ['passeur', 'semeuse', 1.2],
+  ['potiere', 'tisseuse', 1.7], ['potiere', 'ancienne', 1.5], ['pisteur', 'passeur', 1.5], ['pisteur', 'pecheur', 1.3], ['tisseuse', 'vanniere', 1.8], ['tisseuse', 'charpentier', 1.4], ['pisteur', 'potiere', 0.8],
 ];
 export const fond = (a: Who | Guest, b: Who | Guest): number => DEAR.find(([x, y]) => (x === a && y === b) || (x === b && y === a))?.[2] ?? 1;

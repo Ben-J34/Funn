@@ -2,10 +2,11 @@ import * as THREE from 'three/webgpu';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { assemble } from '../craft/assemble';
 import { BASES, type Matter } from '../craft/matter';
+import { shelterState } from '../craft/shelter';
 import { PLOT } from '../survival/garden';
 import { FOLK, type Who } from '../survival/meeting';
 import { visitOf } from '../survival/ties';
-import { GUESTS, type Guest, type Village } from '../survival/village';
+import { GUESTS, HAMLET, type Guest, type Village } from '../survival/village';
 import { Camp, type Structure } from './camp';
 import { Folk } from './folk';
 import { HEARTH } from './grande';
@@ -26,15 +27,15 @@ afterAll(() => setIsle('epave'));
 const { bois, liane, pierre, fougere, poisson, igname, bambou, argile, nacre } = BASES;
 const make = (...p: Matter[]) => assemble(p).item;
 const claie = make(bois, bois, liane), toit = make(fougere, bois, liane);
-const grenier = make(claie, claie, toit, bois), etabli = make(claie, pierre, bois, bois), ponton = make(claie, claie, bois, bambou), puits = make(pierre, pierre, bois, liane), tente = make(toit, bois), foyer = make(pierre, pierre, argile), ossature = make(claie, claie, liane);
+const grenier = make(claie, claie, toit, bois), etabli = make(claie, pierre, bois, bois), ponton = make(claie, claie, bois, bambou), four = make(pierre, pierre, argile, argile), fumoir = make(claie, toit), enclos = make(claie, claie, claie, liane), puits = make(pierre, pierre, bois, liane), tente = make(toit, bois), foyer = make(pierre, pierre, argile), ossature = make(claie, claie, liane);
 
 /** Tout au bord du lagon : le village le plus serré possible, sans image. */
 const X = -20, SEA = 63.8;
-function scene(o: { food?: number; village?: Village; days?: number; without?: string[] } = {}) {
+function scene(o: { at?: [number, number]; food?: number; village?: Village; days?: number; without?: string[] } = {}) {
   const { looks, works } = fake();
   const items = { pickups: [], groundAt: heightAt, looks, works, mesh: () => new THREE.Group() } as unknown as Items;
-  const camp = new Camp(items, () => {});
-  const put = (matter: Matter, x: number, z: number, yaw = 0, more: Partial<Structure> = {}) => !o.without?.includes(matter.plan!) && camp.place({ matter, x: X + x, z: SEA + z, yaw, ...more });
+  const camp = new Camp(items, () => {}), [OX, OZ] = o.at ?? [X, SEA];
+  const put = (matter: Matter, x: number, z: number, yaw = 0, more: Partial<Structure> = {}) => !o.without?.includes(matter.plan!) && camp.place({ matter, x: OX + x, z: OZ + z, yaw, ...more });
   put(grenier, 0, -6);
   put(etabli, -4, -7);
   put(puits, 4.5, -8);
@@ -44,9 +45,9 @@ function scene(o: { food?: number; village?: Village; days?: number; without?: s
   for (const x of [-9, -13, 9, 13]) put(tente, x, -9);
   if (o.food) camp.built.find((s) => s.stash)?.stash!.add(poisson, o.food);
   const people = GUESTS.map((who) => body(who));
-  const town = new Settlers(items, (x, z, r) => camp.closed(x, z, r), camp, async () => people as unknown as Person<Guest>[], o.village, o.days ?? 10), words: Word[] = [];
+  const town = new Settlers(items, (x, z, r) => camp.closed(x, z, r), camp, async (who) => people.filter((p) => who.includes(p.who)) as unknown as Person<Guest>[], o.village, o.days ?? 10), words: Word[] = [];
   town.onWord = (w) => void words.push(w);
-  const eye = new THREE.Vector3(X, 0, SEA - 9), forward = new THREE.Vector3(0, 0, 1), clock = { days: o.days ?? 10, night: false, friend: true };
+  const eye = new THREE.Vector3(OX, 0, OZ - 9), forward = new THREE.Vector3(0, 0, 1), clock = { days: o.days ?? 10, night: false, friend: true };
   const live = (seconds: number, day = 0) => {
     for (let t = 0; t < seconds; t += 0.05) {
       clock.days += (day * 0.05) / seconds;
@@ -71,6 +72,7 @@ function fake() {
   const look = () => ({ geo: new THREE.BoxGeometry(0.1, 0.1, 0.1), mat: new THREE.MeshBasicMaterial() }), any = <T>(make: () => T) => new Proxy({} as Record<string, T>, { get: (o, k: string) => (o[k] ??= make()) });
   return { looks: any(look), works: any(() => new THREE.MeshBasicMaterial()) };
 }
+const FIRST = GUESTS.slice(0, HAMLET);
 const settled = (...who: Guest[]): Village => ({ folk: who.map((w) => ({ who: w, since: 5 })), seen: 10, done: {}, owed: 0, turn: 0 });
 
 it('pose un ponton au-dessus de l’eau, où l’on marche à pied sec', () => {
@@ -124,7 +126,7 @@ it('n’attire personne sans vivres ni grenier', async () => {
 
 it.each([7, 40, 47, 48, 57])('tient chacun à son métier le jour, et tous au feu la nuit (graine %i)', async (seed) => {
   dice.roll = rng(seed);
-  const s = scene({ food: 20, village: settled(...GUESTS) });
+  const s = scene({ food: 20, village: settled(...FIRST) });
   s.eye.set(X - 1, 0, SEA - 30);
   s.forward.z = -1;
   s.live(1.2);
@@ -135,7 +137,7 @@ it.each([7, 40, 47, 48, 57])('tient chacun à son métier le jour, et tous au fe
   // Une bonne journée : chacun va et vient sans jamais se retrouver dans l'eau ni dans un mur.
   for (let i = 0; i < 240; i++) {
     s.live(1);
-    for (const q of s.people) {
+    for (const q of FIRST.map(s.of)) {
       const dry = s.camp.deckAt(q.at.x, q.at.z) !== null || heightAt(q.at.x, q.at.z) > 0.2;
       expect([q.who, q.group.visible, dry, s.camp.closed(q.at.x, q.at.z, 0.2)]).toEqual([q.who, true, true, false]);
     }
@@ -150,7 +152,7 @@ it.each([7, 40, 47, 48, 57])('tient chacun à son métier le jour, et tous au fe
   s.clock.night = true;
   s.live(110);
   const fire = s.camp.built.find((o) => o.matter.plan === 'foyer')!;
-  for (const q of s.people) expect(Math.hypot(q.at.x - fire.x, q.at.z - fire.z), q.who).toBeLessThan(2.2);
+  for (const q of FIRST.map(s.of)) expect(Math.hypot(q.at.x - fire.x, q.at.z - fire.z), q.who).toBeLessThan(2.2);
   expect(s.words).toContain('feu');
   expect(s.words).toContain('village');
 }, 20000);
@@ -185,10 +187,10 @@ it('ferme les murs d’une cabane inachevée', () => {
 it('reçoit et rend des visites : on part, on arrive, on revient, sans jamais paraître sous les yeux', async () => {
   let far = 0, near = 0;
   for (const day of Array.from({ length: 14 }, (_, i) => i + 10)) {
-    const visit = visitOf(day, settled(...GUESTS).folk);
+    const visit = visitOf(day, settled(...FIRST).folk);
     if (!visit) continue;
     dice.roll = rng(day);
-    const s = scene({ food: 20, village: { ...settled(...GUESTS), seen: visit.from - 0.01 }, days: visit.from - 0.005 }), others = FOLK.map((w) => body(w));
+    const s = scene({ food: 20, village: { ...settled(...FIRST), seen: visit.from - 0.01 }, days: visit.from - 0.005 }), others = FOLK.map((w) => body(w));
     const folk = new Folk(others as unknown as Person<Who>[], { pickups: [], groundAt: heightAt, mesh: () => new THREE.Group() } as unknown as Items, () => false, { trust: 1, credit: {}, turn: {} });
     s.town.friends = folk;
     s.eye.set(X - 1, 0, SEA - 26);
@@ -222,4 +224,45 @@ it('reçoit et rend des visites : on part, on arrive, on revient, sans jamais pa
   expect(near).toBeGreaterThan(2);
   expect(far).toBeGreaterThan(0);
   expect(HEARTH.x).toBeGreaterThan(0);
+}, 30000);
+
+it('une maison monte près du grenier, pièce après pièce, sur un sol libre', async () => {
+  // En plaine, où la place ne manque pas.
+  const s = scene({ at: [60, 12], food: 36, village: settled(...FIRST), without: ['abri', 'ponton'] });
+  const of = (plan: string) => s.camp.built.find((o) => o.matter.plan === plan), bench = of('atelier')!.stash!, heart = of('grenier')!;
+  bench.add(bois, 14), bench.add(liane, 8), bench.add(fougere, 4);
+  s.live(4);
+  await Promise.resolve();
+  // On est au loin : la carcasse ne pousse pas sous les yeux.
+  s.eye.set(60, 0, -40);
+  s.forward.set(0, 0, -1);
+  s.live(60, 24);
+  const house = of('ossature')!;
+  expect(house).toBeDefined();
+  expect(Math.hypot(house.x - heart.x, house.z - heart.z)).toBeLessThan(24);
+  for (const o of s.camp.built) if (o !== house) expect(Math.hypot(o.x - house.x, o.z - house.z), o.matter.plan).toBeGreaterThan(3.5);
+  expect(shelterState(house.matter, house.parts ?? [])).toMatchObject({ roof: 0.55, walls: 3, bed: true, door: true, closed: 1 });
+  expect(s.words.filter((w) => w === 'pose').length).toBeGreaterThan(3);
+  expect(s.words).toContain('maison');
+  // Une place par personne, une pour toi, une d'avance : pas une maison de plus.
+  expect(s.camp.built.filter((o) => o.matter.plan === 'ossature').length).toBeLessThanOrEqual(3);
+}, 20000);
+
+it('à six, chacun trouve de quoi faire, et personne ne finit dans l’eau ni dans un mur', async () => {
+  const s = scene({ at: [60, 12], food: 40, village: settled(...GUESTS), without: ['ponton'] });
+  for (const [m, x, z] of [[four, 60, 18], [fumoir, 66, 16], [enclos, 52, 18]] as const) s.camp.place({ matter: m, x, z, yaw: 0 });
+  s.eye.set(60, 0, -20);
+  s.live(1.2);
+  await Promise.resolve();
+  s.live(1.2);
+  await Promise.resolve();
+  s.live(2);
+  for (let i = 0; i < 150; i++) {
+    s.live(1);
+    for (const q of s.people) expect([q.who, q.group.visible, heightAt(q.at.x, q.at.z) > 0.2, s.camp.closed(q.at.x, q.at.z, 0.2)]).toEqual([q.who, true, true, false]);
+  }
+  expect(s.of('potiere').signs).toEqual(expect.arrayContaining([expect.stringMatching(/petrit|souffle/)]));
+  expect(s.of('pisteur').signs).toContain('visiere');
+  expect(s.of('tisseuse').signs).toEqual(expect.arrayContaining([expect.stringMatching(/noue|pince|tranche|tendre/)]));
+  expect(s.words).toContain('foule');
 }, 30000);

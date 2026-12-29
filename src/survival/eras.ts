@@ -43,12 +43,12 @@ export const ERAS: Era[] = [
   {
     name: 'L’âge du fer', dawn: 'La pierre rouge a cédé. Elle est partout, et elle ne plie devant presque rien.',
     scent: 'Des veines rouges courent dans la roche. Le four les noircit, sans plus : ce feu-là ne respire pas.', key: 'forge', need: 2,
-    ways: ['soufflet', 'filon', 'natte', 'village', 'eveil', 'voisin', 'amitie', 'puits', 'variete', 'bourg', 'roue', 'voilier'],
+    ways: ['soufflet', 'filon', 'natte', 'village', 'eveil', 'voisin', 'amitie', 'puits', 'variete', 'bourg', 'maison', 'roue', 'voilier'],
   },
   {
     name: 'L’âge du ciel', dawn: 'Tu as fondu une étoile. Ceux qui viendront ne le croiront pas.',
     scent: 'Il tombe parfois du ciel une pierre qui pèse trop.', key: 'tombe', need: 1,
-    ways: ['etoiles', 'village', 'age', 'sauvage', 'variete'],
+    ways: ['etoiles', 'village', 'foule', 'age', 'sauvage', 'variete'],
   },
 ];
 

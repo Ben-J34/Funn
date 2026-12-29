@@ -9,14 +9,15 @@ import { DAWN } from './climate';
 import { founded, hungry } from './herd';
 import { parse } from './save';
 import { edible } from './voyage';
-import { COSY, GUESTS, Hamlet, WELCOME, comforts, readVillage, stores, type Site } from './village';
+import { COSY, GUESTS, HAMLET, Hamlet, WELCOME, comforts, readVillage, stores, type Piece, type Site } from './village';
 
 const { bois, liane, poisson, igname, pierre, baies } = BASES;
 const claie = assemble([bois, bois, liane]).item;
 const bag = (...s: [Matter, number][]) => Bag.of(s.map(([matter, count]) => ({ matter, count })));
 const site = (o: Partial<Site> = {}): Site => ({ beds: 4, store: bag([poisson, 14]), bench: Bag.of([]), jetty: true, well: true, plots: [{}, {}], friend: true, mend: () => false, ...o });
 const food = (b: Bag) => b.list().reduce((n, s) => n + (edible(s.matter) ? s.count : 0), 0);
-const full = (days = 10) => new Hamlet({ folk: GUESTS.map((who) => ({ who, since: days })), seen: days, done: {}, owed: 0, turn: 0 }, days);
+const FIRST = GUESTS.slice(0, HAMLET);
+const full = (days = 10, who = FIRST) => new Hamlet({ folk: who.map((who) => ({ who, since: days })), seen: days, done: {}, owed: 0, turn: 0 }, days);
 
 it('ne fait venir personne sans toit, sans vivres, ni sans raison', () => {
   const h = new Hamlet(undefined, 10), wants = (o: Partial<Site>) => [h.want(site(o)), h.caller(site(o), 10)];
@@ -41,7 +42,8 @@ it('accueille un par un, et demande une place et des vivres de plus chaque fois'
   expect(h.want({ ...s, beds: 3 })).toBe('toit');
   expect(h.want({ ...s, store: bag([poisson, WELCOME * 3 - 1]) })).toBe('vivres');
   h.settle('charpentier', 11);
-  expect([h.want(s), h.caller(s, 20)]).toEqual([null, null]);
+  // Trois, c'est un village : les suivants ont d'autres raisons, et n'en ont aucune ici.
+  expect([h.want(site({ beds: 5, store: bag([poisson, 16]) })), h.caller(s, 20)]).toEqual(['metier', null]);
 });
 
 it('se nourrit de son travail, sans jamais déborder', () => {
@@ -141,4 +143,60 @@ it('garnit l’auge et rapporte les œufs, sans vider le grenier', () => {
   expect(hungry(herd, 13.5)).toBe(false);
   expect(s.store!.count('oeuf')).toBeGreaterThan(0);
   expect(s.store!.count('epis')).toBeGreaterThan(0);
+});
+
+it('un village attire encore trois personnes : un four, un fumoir, un enclos', () => {
+  const rich = (o: Partial<Site>) => site({ beds: 9, store: bag([poisson, 30]), ...o });
+  expect(new Hamlet(undefined, 10).caller(rich({ kiln: true, smoke: true, pen: true, jetty: false, plots: [], bench: null }), 10)).toBeNull();
+  const h = full(), all = rich({ kiln: true, smoke: true, pen: true });
+  expect(h.caller(rich({ smoke: true, friend: false }), 20)).toBe('pisteur');
+  expect(h.caller(rich({ kiln: true, friend: false }), 20)).toBeNull();
+  for (const who of ['potiere', 'pisteur', 'tisseuse'] as const) {
+    expect(h.caller(all, 20)).toBe(who);
+    h.settle(who, 15);
+  }
+  expect([h.want(all), h.caller(all, 30), h.folk.length]).toEqual([null, null, GUESTS.length]);
+});
+
+it('à six, on mange à sa faim, on cuit, on file, et rien ne déborde', () => {
+  const h = full(10, GUESTS), s = site({ store: bag([poisson, 24], [igname, 8]), kiln: true, smoke: true, pen: true, fire: true, beds: 7 });
+  h.advance(s, 40, true);
+  const list = s.store!.list(), sum = (b: Bag) => b.list().reduce((n, x) => n + x.count, 0);
+  expect(h.hungry).toBe(false);
+  expect(food(s.store!)).toBeGreaterThan(8);
+  expect(list.some((x) => x.matter.plan === 'pot')).toBe(true);
+  expect(list.some((x) => x.matter.cooked)).toBe(true);
+  expect(s.bench!.list().some((x) => x.matter.plan === 'corde')).toBe(true);
+  expect(sum(s.store!)).toBeLessThanOrEqual(45);
+  expect(sum(s.bench!)).toBeLessThanOrEqual(26);
+});
+
+it('façonne de vraies pièces, que l’atelier reconnaîtrait', () => {
+  const laid: string[] = [], plan: Piece[] = ['porte', 'torchis'];
+  const s = site({ bench: bag(), yard: () => plan[laid.length] ?? null, lay: (m) => (laid.push(m.plan!), true) });
+  new Hamlet({ folk: [{ who: 'charpentier', since: 10 }], seen: 10, done: {}, owed: 0, turn: 0 }, 10).advance(s, 22, true);
+  expect(laid).toEqual(['porte', 'mur']);
+});
+
+it('le charpentier bâtit une maison quand les lits manquent, dans l’ordre, et une seule', () => {
+  const plan: Piece[] = ['ossature', 'toit', 'mur', 'mur', 'mur', 'litiere'], laid: string[] = [];
+  const build = (stock: [Matter, number][], days: number) => {
+    laid.length = 0;
+    let i = 0;
+    const s = site({ beds: 2, bench: bag(...stock), yard: (short) => (i ? (plan[i] ?? null) : short ? 'ossature' : null), lay: (m) => (laid.push(m.plan!), i++, i === plan.length && (s.beds += 2), true) });
+    new Hamlet({ folk: [{ who: 'charpentier', since: 10 }], seen: 10, done: {}, owed: 0, turn: 0 }, 10).advance(s, 10 + days, true);
+    return laid.length;
+  };
+  expect(build([], 14)).toBe(plan.length);
+  expect(laid).toEqual(['ossature', 'toit', 'claie', 'claie', 'claie', 'litiere']);
+  // Ce que tu laisses sur l'établi fait monter les murs plus vite.
+  expect(build([[bois, 14], [liane, 8], [BASES.fougere, 4]], 4)).toBeGreaterThan(build([], 4));
+});
+
+it('sans place où bâtir, ou sous les yeux, il fait autre chose en attendant', () => {
+  const s = site({ beds: 2, store: bag([poisson, 30]), yard: (short) => (short ? 'ossature' : null), lay: () => false }), h = new Hamlet({ folk: [{ who: 'charpentier', since: 10 }], seen: 10, done: {}, owed: 0, turn: 0 }, 10);
+  h.advance(s, 24, true);
+  expect(s.bench!.list().filter((x) => x.matter.plan === 'ossature')).toHaveLength(1);
+  expect(s.bench!.list().reduce((n, x) => n + x.count, 0)).toBeGreaterThan(6);
+  expect(h.mime('charpentier', s, 24).text).toContain('établi');
 });

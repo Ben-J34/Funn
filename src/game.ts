@@ -410,6 +410,12 @@ export class Game {
     this.player.setActive(false);
     if (world.settlers) world.settlers.onWord = (w, at) => {
       if (w === 'feu') return this.rekindle(at!);
+      if (w === 'pose') {
+        const far = Math.hypot(at!.x - this.eye.x, at!.z - this.eye.z);
+        if (this.started && far < 40) this.sound.play('batir');
+        this.saveState();
+        return;
+      }
       if (w !== 'vient') return this.discover(w);
       this.toast('Des pas, derrière toi. Quelqu’un marche vers le grenier, sans se cacher.');
       this.saveState();

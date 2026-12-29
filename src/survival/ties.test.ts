@@ -4,9 +4,9 @@ import { BASES } from '../craft/matter';
 import { sunAt } from './climate';
 import { FOLK } from './meeting';
 import { settleVisit, told, visitAt, visitOf } from './ties';
-import { GUESTS } from './village';
+import { GUESTS, HAMLET } from './village';
 
-const all = GUESTS.map((who) => ({ who, since: 0.5 })), days = Array.from({ length: 80 }, (_, i) => i + 1);
+const all = GUESTS.slice(0, HAMLET).map((who) => ({ who, since: 0.5 })), days = Array.from({ length: 80 }, (_, i) => i + 1);
 
 it('mène les uns chez les autres, de jour, sans horaire', () => {
   const visits = days.flatMap((d) => visitOf(d, all) ?? []);

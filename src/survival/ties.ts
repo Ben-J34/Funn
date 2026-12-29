@@ -21,14 +21,14 @@ const STAY = 0.17;
 const isWho = (w: Who | Guest): w is Who => (FOLK as readonly string[]).includes(w);
 
 /** Ce que ceux du village emportent quand ils vont au foyer : ce que leurs mains savent faire. */
-const TAKES: Record<Guest, () => Matter> = { passeur: () => BASES.poisson, semeuse: () => BASES.igname, charpentier: () => BASES.bois };
+const TAKES: Record<Guest, () => Matter> = { passeur: () => BASES.poisson, semeuse: () => BASES.igname, charpentier: () => BASES.bois, potiere: () => BASES.argile, pisteur: () => BASES.chair, tisseuse: () => BASES.liane };
 
 /** La visite de ce jour-là, s'il y en a une. `settled` : ceux du village, et depuis quand. */
 export function visitOf(day: number, settled: readonly { who: Guest; since: number }[]): Visit | null {
   const here = settled.filter((f) => f.since < day);
   if (day < 0 || !here.length || chance(day, 1) > 0.62) return null;
   // Plus il y a de monde au village, plus on en part ; mais on y vient plus souvent qu'on ne le quitte.
-  const out = chance(day, 2) < 0.12 * here.length, pool: (Who | Guest)[] = out ? here.map((f) => f.who) : FOLK, who = pool[Math.floor(chance(day, 3) * pool.length)];
+  const out = chance(day, 2) < Math.min(0.4, 0.12 * here.length), pool: (Who | Guest)[] = out ? here.map((f) => f.who) : FOLK, who = pool[Math.floor(chance(day, 3) * pool.length)];
   const from = day + 0.1 + 0.28 * chance(day, 4);
   return { day, who, to: out ? 'foyer' : 'village', from, until: from + STAY, gift: isWho(who) ? wareOf(who, day) : TAKES[who]() };
 }
@@ -71,7 +71,7 @@ export function offshore(goods: readonly { matter: Matter }[], store: Bag, bench
   return { left, took };
 }
 
-const NAMES: Record<Who | Guest, string> = { ancienne: 'L’ancienne', pecheur: 'Le pêcheur', vanniere: 'La vannière', passeur: 'Le passeur', semeuse: 'La semeuse', charpentier: 'Le charpentier' };
+const NAMES: Record<Who | Guest, string> = { ancienne: 'L’ancienne', pecheur: 'Le pêcheur', vanniere: 'La vannière', passeur: 'Le passeur', semeuse: 'La semeuse', charpentier: 'Le charpentier', potiere: 'La potière', pisteur: 'Le pisteur', tisseuse: 'La tisseuse' };
 export const nameOf = (who: Who | Guest): string => NAMES[who];
 /** Ce qu'en garde le journal. */
 export function told({ who, to, left, took }: Trace): string {

@@ -1,4 +1,5 @@
-import { assemble, usesOf } from '../craft/assemble';
+import { assemble, cook, usesOf } from '../craft/assemble';
+import { bake } from '../craft/kiln';
 import type { Bag } from '../craft/bag';
 import { BASES, type Matter } from '../craft/matter';
 import { feed, given, hungry, take, tempts, type Herd } from './herd';
@@ -15,8 +16,11 @@ import { honed, wearOf } from '../craft/wear';
  * Le grenier en est le cœur. Personne n'obéit ni ne sert : on vient parce qu'il y a un toit, à manger et de quoi s'occuper.
  * Tout se rattrape d'après `days` : loin de l'île, le village ralentit, mais rien ne se perd.
  */
-export type Guest = 'passeur' | 'semeuse' | 'charpentier';
-export const GUESTS: Guest[] = ['passeur', 'semeuse', 'charpentier'];
+export type Guest = 'passeur' | 'semeuse' | 'charpentier' | 'potiere' | 'pisteur' | 'tisseuse';
+export const GUESTS: Guest[] = ['passeur', 'semeuse', 'charpentier', 'potiere', 'pisteur', 'tisseuse'];
+/** À partir d'autant, c'est un village ; les suivants ne viennent que là où l'on vit déjà. */
+export const HAMLET = 3;
+export const isShe = (who: string): boolean => who === 'semeuse' || who === 'potiere' || who === 'tisseuse';
 export const isGuest = (who: string): who is Guest => (GUESTS as string[]).includes(who);
 
 /** Distance au grenier au-delà de laquelle un ouvrage n'est plus du village. */
@@ -25,6 +29,7 @@ export const REACH = 45;
 export const WELCOME = 4;
 /** Ce que tiennent le grenier et l'établi avant qu'on cesse d'y ajouter. */
 const FULL = 30, HEAP = 24;
+const roomFor = (people: number) => FULL + 4 * Math.max(0, people - HAMLET);
 /** Temps entre deux arrivées, en jours. */
 const PAUSE = 0.4;
 const STEP = 0.125;
@@ -46,9 +51,20 @@ export interface Site {
   lamp?: boolean;
   herds?: Herd[];
   piped?: boolean;
+  /** Ce qui attire ceux d'après : un four, un fumoir, un enclos. */
+  kiln?: boolean;
+  smoke?: boolean;
+  pen?: boolean;
+  /** La pièce qu'attend une maison commencée ; s'il manque des lits (`short`), une nouvelle carcasse. */
+  yard?: (short: boolean) => Piece | null;
+  /** La pose ; faux si ce n'est pas le moment. */
+  lay?: (m: Matter) => boolean;
   /** Ferme un côté ouvert d'une cabane ; faux s'il n'y en a pas. */
   mend: (panel: Matter) => boolean;
 }
+
+/** Une maison, dans l'ordre où elle monte. */
+export type Piece = 'ossature' | 'toit' | 'mur' | 'litiere' | 'porte' | 'torchis';
 
 export interface Settled { who: Guest; since: number }
 export interface Village { folk: Settled[]; /** Jour jusqu'où le travail est compté. */ seen: number; /** Travail commencé, par métier, et repas dus. */ done: Partial<Record<Guest, number>>; owed: number; turn: number }
@@ -58,6 +74,10 @@ const CALLS: Record<Guest, (s: Site) => boolean> = {
   passeur: (s) => s.friend && s.jetty,
   semeuse: (s) => s.friend && s.plots.length > 0,
   charpentier: (s) => !!s.bench,
+  potiere: (s) => s.friend && !!s.kiln,
+  // Celui-là non plus n'attend l'accord de personne : il a suivi l'odeur de la fumée.
+  pisteur: (s) => !!s.smoke,
+  tisseuse: (s) => s.friend && !!s.pen,
 };
 
 const food = (b: Bag | null): number => b?.list().reduce((n, { matter, count }) => n + (edible(matter) ? count : 0), 0) ?? 0;
@@ -130,13 +150,17 @@ export class Hamlet {
     if (!s.store) return 'grenier';
     if (s.beds < this.folk.length + 2) return 'toit';
     if (food(s.store) < WELCOME * (this.folk.length + 1)) return 'vivres';
-    return GUESTS.some((g) => !this.has(g) && CALLS[g](s)) ? null : 'metier';
+    return this.next().some((g) => CALLS[g](s)) ? null : 'metier';
+  }
+  /** Ceux qui peuvent encore venir : les trois premiers d'abord. */
+  private next(): Guest[] {
+    return GUESTS.filter((g, i) => !this.has(g) && (i < HAMLET || this.folk.length >= HAMLET));
   }
 
   /** Celui qui viendrait maintenant. */
   caller(s: Site, days: number): Guest | null {
     if (this.want(s) || this.folk.some((f) => days - f.since < PAUSE)) return null;
-    return GUESTS.find((g) => !this.has(g) && CALLS[g](s)) ?? null;
+    return this.next().find((g) => CALLS[g](s)) ?? null;
   }
 
   settle(who: Guest, days: number): void {
@@ -197,10 +221,13 @@ export class Hamlet {
   }
 
   private labour(who: Guest, s: Site, now: number): void {
-    const store = s.store!, room = size(store) < FULL;
+    const store = s.store!, room = size(store) < roomFor(this.folk.length);
     if (who === 'passeur' && s.jetty && room) store.add(BASES.poisson);
     if (who === 'semeuse' && !this.herd(s, store, room, now)) this.tend(s, store, room, now);
     if (who === 'charpentier' && s.bench) this.carve(s, s.bench);
+    if (who === 'potiere' && s.kiln) this.fire(s, store, room);
+    if (who === 'pisteur') this.track(s, store, room);
+    if (who === 'tisseuse' && !this.herd(s, store, room, now) && s.bench) this.weave(s.bench);
   }
 
   /** Garnir une auge qui baisse, tant qu'il reste de quoi manger, et rapporter les œufs. */
@@ -237,6 +264,46 @@ export class Hamlet {
     for (const p of s.plots) if (p.crop && !damp(p.crop, now) && growth(p.crop, now) < 1) p.crop = { ...p.crop, water: [...p.crop.water, now].slice(-12) };
   }
 
+  /** Quelques pots au grenier, puis des repas cuits : la table varie, et l'on travaille mieux. */
+  private fire(s: Site, store: Bag, room: boolean): void {
+    const pots = store.list().reduce((n, x) => n + (x.matter.plan === 'pot' ? x.count : 0), 0);
+    if (room && pots < POTS) return store.add(potOf());
+    const raw = store.list().filter((x) => x.count > 2 && edible(x.matter) && !sprouts(x.matter) && cook(x.matter)).sort((a, b) => b.count - a.count)[0]?.matter, hot = raw && cook(raw);
+    if (hot && store.count(hot.key) < 6 && store.take([raw])) return store.add(hot);
+    if (s.bench && size(s.bench) < HEAP && s.bench.count(BASES.argile.key) < 4) s.bench.add(BASES.argile);
+  }
+
+  /** De la viande au grenier, et de temps en temps une peau sur l'établi. */
+  private track(s: Site, store: Bag, room: boolean): void {
+    if (!room) return;
+    store.add(BASES.chair);
+    if (s.bench && size(s.bench) < HEAP && s.bench.count(BASES.peau.key) < 3 && store.count(BASES.chair.key) % 3 === 0) s.bench.add(BASES.peau);
+  }
+
+  /** Des lianes et des frondes, puis de la corde. */
+  private weave(bench: Bag): void {
+    const parts = [BASES.liane, BASES.liane], corde = (cordItem ??= assemble(parts).item);
+    if (bench.count(BASES.liane.key) > 4 && bench.count(corde.key) < 3 && bench.take(parts)) return bench.add(corde);
+    if (size(bench) < HEAP) bench.add(bench.count(BASES.liane.key) <= bench.count(BASES.fougere.key) + 2 ? BASES.liane : BASES.fougere);
+  }
+
+  /** Une maison monte : réunir de quoi, façonner la pièce, la poser. Vrai si le tour y est passé. */
+  private house(s: Site, bench: Bag): boolean {
+    const next = s.yard?.(this.want(s) === 'toit');
+    if (!next) return false;
+    const item = pieceOf(next), raw = RAW[next];
+    // De quoi faire sous la main : façonnée et posée du même élan. Sinon, elle attend sur l'établi.
+    const ready = bench.count(item.key) > 0;
+    if (bench.take(ready ? [item] : raw)) {
+      const laid = s.lay!(item);
+      if (!laid) bench.add(item);
+      return laid || !ready;
+    }
+    let arms = LOAD;
+    for (const m of new Set(raw)) for (let n = raw.filter((x) => x === m).length - bench.count(m.key); n > 0 && arms > 0; n--, arms--) bench.add(m);
+    return true;
+  }
+
   /** Réunir de quoi bâtir, en faire des claies, et fermer les murs qui bâillent. */
   private carve(s: Site, bench: Bag): void {
     // Une lame émoussée laissée sur l'établi passe avant le reste : une passe par tour de travail.
@@ -244,6 +311,7 @@ export class Hamlet {
     if (blade) return void bench.swap(blade, honed(blade, true));
     const panel = bench.list().find((x) => x.matter.plan === 'claie')?.matter;
     if (panel && s.mend(panel)) return void bench.take([panel]);
+    if (this.house(s, bench)) return;
     const parts = [BASES.bois, BASES.bois, BASES.liane];
     const spare = bench.count(BASES.bois.key) > 3 && bench.count(BASES.liane.key) > 1;
     if (spare && !panel && bench.take(parts)) return bench.add(assemble(parts).item);
@@ -252,25 +320,55 @@ export class Hamlet {
 
   /** Ce que montrent ses mains quand on le salue. */
   mime(who: Guest, s: Site, days = this.seen): { sign: Sign; text: string } {
-    const he = who === 'semeuse' ? 'Elle' : 'Il', want = this.want(s);
+    const he = isShe(who) ? 'Elle' : 'Il', want = this.want(s);
     if (this.hungry || (s.store && food(s.store) < this.folk.length)) return { sign: 'mange', text: `${he} porte ses doigts à sa bouche, puis montre le grenier. Il sonne creux.` };
     if (who === 'passeur' && !s.jetty) return { sign: 'non', text: 'Il montre l’eau, puis ses pieds mouillés. Le ponton lui manque.' };
     if (who === 'semeuse' && !s.plots.length) return { sign: 'petrit', text: 'Elle pétrit le vide : il n’y a plus de terre ouverte.' };
     if (who === 'semeuse' && !s.well) return { sign: 'souffle', text: 'Elle montre la terre claire, puis un trou qu’elle creuse du geste, très profond.' };
     if (who === 'charpentier' && !s.bench) return { sign: 'tranche', text: 'Il frappe le vide du tranchant de la main : il cherche son établi.' };
-    if (want === 'toit') return { sign: 'dresse', text: `${he} dresse un poteau invisible, joint les mains en pointe, et compte sur ses doigts : une place de plus.` };
+    if (who === 'potiere' && !s.kiln) return { sign: 'souffle', text: 'Elle souffle sur des braises absentes, et ouvre ses mains pleines d’argile sèche. Il n’y a plus de four.' };
+    if (who === 'pisteur' && !s.smoke) return { sign: 'non', text: 'Il montre sa prise, puis le ciel vide. Rien ne fume, rien ne se gardera.' };
+    if (who === 'tisseuse' && !s.pen) return { sign: 'noue', text: 'Elle file du vide entre deux doigts, puis dessine un cercle au sol. L’enclos lui manque.' };
+    const yard = who === 'charpentier' && s.bench ? s.yard?.(want === 'toit') : null;
+    if (yard) return { sign: 'dresse', text: YARD[yard] };
     const have = comforts(s, days), lack = COMFORTS.find((c) => !have.includes(c));
-    if (this.folk.length === GUESTS.length && have.length < COSY && lack) return { sign: 'non', text: `${he} ${LACKS[lack]}.` };
-    return { sign: 'coeur', text: { passeur: 'Il montre le large, écarte les mains, un peu trop : le poisson était grand comme ça.', semeuse: 'Elle ouvre la main. Trois graines, et de la terre sous les ongles.', charpentier: 'Il passe le pouce sur une planche, et te la fait toucher. Elle est lisse.' }[who] };
+    if (this.folk.length >= HAMLET && who !== 'charpentier' && have.length < COSY && lack) return { sign: 'non', text: `${he} ${LACKS[lack]}.` };
+    if (want === 'toit') return { sign: 'dresse', text: `${he} dresse un poteau invisible, joint les mains en pointe, et compte sur ses doigts : une place de plus.` };
+    return { sign: 'coeur', text: { passeur: 'Il montre le large, écarte les mains, un peu trop : le poisson était grand comme ça.', semeuse: 'Elle ouvre la main. Trois graines, et de la terre sous les ongles.', charpentier: 'Il passe le pouce sur une planche, et te la fait toucher. Elle est lisse.', potiere: 'Elle fait sonner un pot de l’ongle, l’oreille contre la panse. Il chante juste.', pisteur: 'Il pose deux doigts dans une trace, puis les tend vers les collines. Ils étaient quatre, ce matin.', tisseuse: 'Elle te passe un brin autour du poignet, le noue, et tire. Il tient.' }[who] };
   }
 }
 
-/** Jours de travail pour une chose faite. */
 /** Ce que gagne l'ouvrage quand il ne manque rien. */
 const EASE = 0.6;
 /** Ce que la semeuse porte à l'auge en une fois. */
 const ARMFUL = 4;
-const LONG: Record<Guest, number> = { passeur: 0.5, semeuse: 0.25, charpentier: 0.375 };
+/** Jours de travail pour une chose faite. */
+const LONG: Record<Guest, number> = { passeur: 0.5, semeuse: 0.25, charpentier: 0.375, potiere: 0.5, pisteur: 0.4, tisseuse: 0.4 };
+/** Pots gardés au grenier, et ce que le charpentier rapporte en une fois pour un chantier. */
+const POTS = 3, LOAD = 4;
+let potItem: Matter | null = null, cordItem: Matter | null = null;
+const potOf = (): Matter => (potItem ??= bake(assemble([BASES.argile, BASES.argile]).item)!);
+
+/** De quoi faire chaque pièce, compté en matières brutes. */
+const { bois, liane, fougere, argile } = BASES;
+const RAW: Record<Piece, Matter[]> = { ossature: [bois, bois, bois, bois, liane, liane, liane], toit: [fougere, bois, liane], mur: [bois, bois, liane], litiere: [fougere, fougere], porte: [bois, bois, liane, fougere, bois, liane], torchis: [bois, bois, liane, argile, fougere] };
+const pieces: Partial<Record<Piece, Matter>> = {};
+function pieceOf(p: Piece): Matter {
+  const made = pieces[p];
+  if (made) return made;
+  const panel = assemble(RAW.mur).item;
+  const parts: Partial<Record<Piece, Matter[]>> = { ossature: [panel, panel, liane], porte: [panel, fougere, bois, liane], torchis: [panel, assemble([argile, fougere]).item] };
+  return (pieces[p] = p === 'mur' ? panel : assemble(parts[p] ?? RAW[p]).item);
+}
+/** Le chantier, dit par les mains du charpentier. */
+const YARD: Record<Piece, string> = {
+  ossature: 'Il arpente le sol, quatre pas sur quatre, et montre l’établi : il lui faut du bois et de quoi lier.',
+  toit: 'Il montre la carcasse, puis la pluie qui n’est pas encore tombée. Le toit vient ensuite.',
+  mur: 'Il pose sa paume là où il y aura un mur, et sent le vent passer entre ses doigts.',
+  litiere: 'Il joint les mains sous sa joue. Il ne manque plus que de quoi s’allonger.',
+  porte: 'Il ouvre et referme une main devant son visage, comme un battant. Il lui faut une nappe et du bois.',
+  torchis: 'Il montre le jour entre les claies, puis lisse l’air du plat de la main : de la terre, et cela ne passera plus.',
+};
 
 /** Ce qui se range au grenier : ce qui se mange, et ce qui se sème. */
 export const stores = (m: Matter): boolean => edible(m) || sprouts(m) || m.plan === 'pot';

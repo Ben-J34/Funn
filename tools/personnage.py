@@ -40,6 +40,12 @@ PEOPLE = {
         **FACE, 'head/head-round': 0.4, 'cheek/l-cheek-bones-incr': 0.25, 'cheek/r-cheek-bones-incr': 0.25, 'mouth/mouth-lowerlip-volume-incr': 0.25}),
     'charpentier': dict(sex='male', alike=0.4, old=0.5, muscle=0.6, weight=0.25, height=0.0, race={'african': 0.02, 'asian': 0.02, 'caucasian': 0.96}, more={
         'head/head-square': 0.4, 'nose/nose-hump-incr': 0.3, 'nose/nose-width2-incr': 0.2, 'chin/chin-width-incr': 0.3, 'eyebrows/eyebrows-trans-down': 0.3, 'torso/torso-vshape-incr': 0.1}),
+    'potiere': dict(sex='female', alike=0.3, old=0.5, muscle=0.25, weight=0.42, height=0.0, race={'african': 0.2, 'asian': 0.42, 'caucasian': 0.38}, more={
+        **FACE, 'head/head-round': 0.55, 'nose/nose-width2-incr': 0.25, 'cheek/l-cheek-bones-incr': 0.2, 'cheek/r-cheek-bones-incr': 0.2, 'chin/chin-width-incr': 0.2, 'mouth/mouth-lowerlip-volume-incr': 0.2}),
+    'pisteur': dict(sex='male', alike=0.5, old=0.36, muscle=0.35, weight=-0.7, height=0.02, race={'african': 0.5, 'asian': 0.14, 'caucasian': 0.36}, more={
+        'head/head-oval': 0.45, 'head/head-fat-decr': 0.5, 'cheek/l-cheek-bones-incr': 0.4, 'cheek/r-cheek-bones-incr': 0.4, 'nose/nose-hump-incr': 0.2, 'stomach/stomach-tone-incr': 0.8, 'neck/neck-scale-horiz-decr': 0.15}),
+    'tisseuse': dict(sex='female', alike=0.75, old=0.3, muscle=0.05, weight=-0.15, height=0.05, race={'african': 0.12, 'asian': 0.5, 'caucasian': 0.38}, more={
+        'head/head-oval': 0.5, 'head/head-fat-decr': 0.3, 'head/head-age-incr': 0.3, 'nose/nose-width2-decr': 0.15, 'chin/chin-width-decr': 0.25, 'cheek/l-cheek-bones-incr': 0.35, 'cheek/r-cheek-bones-incr': 0.35, 'mouth/mouth-upperlip-volume-incr': 0.2}),
 }
 
 
@@ -47,6 +53,7 @@ PEOPLE = {
 STYLE = {
     'ancienne': dict(hair='chignon', shawl=True, long=True), 'pecheur': dict(hair='boucles', curls=1, beard=1), 'vanniere': dict(hair='longs'),
     'passeur': dict(hair='boucles', curls=0.72, beard=0.7), 'semeuse': dict(hair='chignon', long=True), 'charpentier': dict(hair='boucles', curls=0.5, beard=2.1, shawl=True, long=True),
+    'potiere': dict(hair='chignon', long=True), 'pisteur': dict(hair='boucles', curls=0.42, beard=0.5), 'tisseuse': dict(hair='longs', shawl=True, long=True),
 }
 
 
@@ -593,7 +600,7 @@ def scalp(base, low=0):
 
 
 # Front dégagé ou non : de combien la naissance des cheveux descend.
-LOW = {'ancienne': 0.2, 'pecheur': 0.04, 'vanniere': 0.2, 'passeur': 0.06, 'semeuse': 0.22, 'charpentier': 0.0}
+LOW = {'ancienne': 0.2, 'pecheur': 0.04, 'vanniere': 0.2, 'passeur': 0.06, 'semeuse': 0.22, 'charpentier': 0.0, 'potiere': 0.18, 'pisteur': 0.02, 'tisseuse': 0.2}
 
 
 def beard(base):
@@ -1095,7 +1102,7 @@ def dress(name, v, heads, rig, body, skin):
             line = CubicSpline(np.linspace(0, 1, 5), way)(np.linspace(0, 1, 30))
             line[1:] = over.lay(line[1:], 0.004, False, 30, 0.25)
             cords.append(('sash', *cord(line, 0.0026)))
-            tail = over.lay(line[-1] + np.stack([np.linspace(0, 0.012, 9) * x, -np.linspace(0, 0.075 + 0.015 * x, 9), 0 * f[:9]], 1), 0.004, False, 12, 0.6)
+            tail = over.lay(line[-1] + np.stack([np.linspace(0, 0.012, 9) * x, -np.linspace(0, 0.075 + 0.015 * x, 9), np.zeros(9)], 1), 0.004, False, 12, 0.6)
             cords.append(('sash', *cord(tail, 0.0022)))
     # --- Bracelets et chevillières : quelques tours de lien.
     limb = Skin(skin.base, skin.tris, b)

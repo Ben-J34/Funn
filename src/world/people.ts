@@ -36,6 +36,9 @@ const LOOKS: Record<Soul, Look> = {
   semeuse: { skin: [0.235, 0.112, 0.062], hair: [0.03, 0.02, 0.014], iris: [0.055, 0.028, 0.012], dyes: [RAW, RUST, RAW, CORD], woman: true, age: 0.45 },
   // Venu du même bord que toi : la toile de voile, le poil roux, le teint brûlé.
   charpentier: { skin: [0.45, 0.225, 0.15], hair: [0.15, 0.062, 0.028], iris: [0.05, 0.085, 0.1], dyes: [SAIL, SAIL, [0.06, 0.075, 0.09], CORD], age: 0.55 },
+  potiere: { skin: [0.33, 0.165, 0.098], hair: [0.075, 0.062, 0.054], iris: [0.05, 0.026, 0.012], dyes: [[0.2, 0.1, 0.05], RAW, RAW, CORD], woman: true, age: 0.65 },
+  pisteur: { skin: [0.2, 0.094, 0.052], hair: [0.02, 0.013, 0.009], iris: [0.045, 0.022, 0.011], dyes: [[0.12, 0.115, 0.06], [0.12, 0.115, 0.06], RAW, CORD], age: 0.4 },
+  tisseuse: { skin: [0.39, 0.2, 0.12], hair: [0.03, 0.019, 0.013], iris: [0.06, 0.03, 0.013], dyes: [RAW, [0.07, 0.085, 0.12], [0.07, 0.085, 0.12], CORD], woman: true, age: 0.2 },
 };
 
 /** Les mêmes, à la palette du peintre (style Dessin). */
@@ -46,6 +49,9 @@ const PAINTS: Record<Soul, Paints> = {
   passeur: { skin: '#b98062', dusk: '#6f3730', blush: '#bd6547', lips: '#98503f', hair: '#33222a', deep: '#1c121c', gloss: '#7d5560', brow: [0.0038, 0.1], beard: true, iris: '#6b4220', dyes: ['#b8503a', '#b8503a', '#d9bd8c', '#4d3228'], trim: ['#f0c869', '#5a2834'] },
   semeuse: { skin: '#ac7458', dusk: '#65312c', blush: '#b65c44', lips: '#a14e48', hair: '#3a2430', deep: '#1f1420', gloss: '#8a5a5e', brow: [0.003, 0], iris: '#74461d', dyes: ['#dcc58f', '#5d9a55', '#d9bd8c', '#4d3228'], trim: ['#5d9a55', '#f6e6b4'] },
   charpentier: { skin: '#f3c8b0', dusk: '#b06a5a', blush: '#ee8f72', lips: '#d07468', hair: '#d2632c', deep: '#8a3420', gloss: '#ffb060', brow: [0.0044, 0.5], beard: true, iris: '#3f8fb4', dyes: ['#efe4c8', '#efe4c8', '#3f6a94', '#5b3a2c'], trim: ['#e9dcb4', '#28476c'] },
+  potiere: { skin: '#d49c7c', dusk: '#8a4a3e', blush: '#d6765a', lips: '#b05f50', hair: '#6d5a62', deep: '#3a2c3a', gloss: '#b39aa4', brow: [0.003, 0.05], iris: '#6e4524', dyes: ['#c0713c', '#e0c48e', '#e0c48e', '#5b3a2c'], trim: ['#7a3a24', '#f4dca4'] },
+  pisteur: { skin: '#9c6448', dusk: '#5a2b28', blush: '#a8523c', lips: '#8c4238', hair: '#2c1d28', deep: '#170e18', gloss: '#6e4a5a', brow: [0.0036, 0.2], beard: true, iris: '#5e3a1c', dyes: ['#7d8a48', '#7d8a48', '#d9bd8c', '#4d3228'], trim: ['#d9c26a', '#3f4a28'] },
+  tisseuse: { skin: '#ecbc9c', dusk: '#a25e4c', blush: '#ea8c6e', lips: '#cc6862', hair: '#40292c', deep: '#24161e', gloss: '#9a6258', brow: [0.0027, 0.08], iris: '#7c4f26', dyes: ['#e6d2a4', '#4a62a0', '#4a62a0', '#5b3a2c'], trim: ['#4a62a0', '#f2e2b8'] },
 };
 
 /** Place d'un point dans les masques du fichier : voir `pack()` dans l'outil. */

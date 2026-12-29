@@ -26,6 +26,9 @@ const NATURE: Record<Who | Guest, Temper> = {
   passeur: { brisk: 0.95, roam: 1.1, chat: 0.6, fidget: 0.8, habits: { visiere: 4, bras: 2, etire: 1 } },
   semeuse: { brisk: 1.1, roam: 0.8, chat: 1.2, fidget: 1.2, habits: { essuie: 4, etire: 2, hanches: 2 } },
   charpentier: { brisk: 0.92, roam: 0.6, chat: 0.9, fidget: 1, habits: { bras: 2, hanches: 3, essuie: 2, tete: 3 } },
+  potiere: { brisk: 0.88, roam: 0.6, chat: 1.3, fidget: 1, habits: { essuie: 5, hanches: 3, etire: 1 } },
+  pisteur: { brisk: 1.12, roam: 1.4, chat: 0.5, fidget: 0.6, habits: { visiere: 5, bras: 1, tete: 1 } },
+  tisseuse: { brisk: 1, roam: 0.7, chat: 1.35, fidget: 1.1, habits: { etire: 3, tete: 2, bras: 2 } },
 };
 /** Le même, un peu autre à chaque visite : personne n'est toujours du même pied. */
 export function temper(who: Who | Guest): Temper {
