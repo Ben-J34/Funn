@@ -1,5 +1,5 @@
 import { fbm, noise, smoothstep } from '../core/noise';
-import { isle, setIsle, type IsleId } from './isle';
+import { isle, setIsle, visiting, type IsleId } from './isle';
 import { WORLD_SIZE, calm, heightAt, jungle, meadow } from './terrain';
 
 /**
@@ -135,4 +135,27 @@ export function forge(jobs: readonly Job[]): Promise<Uint8Array | Float32Array>[
   };
   while (busy--) run();
   return results.map((r) => r.promise);
+}
+
+/** Le relief d'une île quelconque, pour sa carte : dans un fil à part, sans toucher à celle qui est chargée. */
+export function sketch(id: IsleId, seed: number, size: number): Promise<Float32Array> {
+  const job: Job = { kind: 'depth', size };
+  return new Promise((done) => {
+    const here = () => done(visiting(id, seed, () => generate(job)) as Float32Array);
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL('./generate.worker.ts', import.meta.url), { type: 'module' });
+    } catch {
+      return here();
+    }
+    worker.onmessage = (e: MessageEvent<Float32Array>) => {
+      worker.terminate();
+      done(e.data);
+    };
+    worker.onerror = () => {
+      worker.terminate();
+      here();
+    };
+    worker.postMessage({ job, isle: id, seed });
+  });
 }

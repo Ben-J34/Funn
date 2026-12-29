@@ -377,3 +377,45 @@ body:has(#intro:not(.gone)) :is(#stats, #toast, #shade, #bench) { z-index: 11; }
   .table .doubt { grid-column: 2 / -1; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* La carte : du papier dans le carnet. */
+.chart { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; padding: 6px 0 16px; }
+.map { position: relative; flex: 0 1 auto; width: min(100%, 78vh); aspect-ratio: 1; overflow: hidden; border-radius: 3px; background: #e2d5b4; box-shadow: 0 2px 14px rgb(0 0 0 / 0.4); }
+.map.near { overflow: auto; scrollbar-width: none; cursor: grab; overscroll-behavior: contain; }
+.sheet { position: relative; width: 100%; aspect-ratio: 1; }
+.map.near .sheet { width: 260%; }
+#bench .sheet canvas { position: static; display: block; width: 100%; height: 100%; opacity: 1; }
+.sheet .none { position: absolute; inset: 44% 0 auto; margin: 0; text-align: center; font-style: italic; color: #6b5a44; }
+#bench .sign { position: absolute; display: grid; place-items: center; width: 24px; height: 24px; min-height: 0; margin: -12px 0 0 -12px; padding: 0; border: 0; border-radius: 50%; background: none; color: #3a2c20; }
+/* Le doigt a droit à plus large que le dessin. */
+.sign::after { content: ''; position: absolute; inset: -5px; border-radius: 50%; }
+.sign > i { display: block; width: 22px; height: 22px; }
+.sign svg, .key svg, .me svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.sign svg { paint-order: stroke; filter: drop-shadow(0 0 1.5px #efe4c6) drop-shadow(0 0 1.5px #efe4c6); }
+#bench .sign.matiere { width: 18px; height: 18px; margin: -9px 0 0 -9px; background: rgb(243 234 208 / 0.9); box-shadow: 0 0 0 1px rgb(58 44 32 / 0.45); }
+.sign.matiere > i { width: 17px; height: 17px; }
+.sign.filon svg, .key svg:has(path[d^='M12 3l6']) { color: var(--tint, #3a2c20); fill: color-mix(in srgb, currentColor 35%, transparent); }
+.sign.repere { color: #a8391b !important; }
+.sign.repere svg { stroke-width: 3; }
+.sign.faint { opacity: 0.5; }
+.sign.aside { opacity: 0.14; }
+.sign.chosen::before { content: ''; position: absolute; inset: -4px; border: 1.5px solid #a8391b; border-radius: 50%; }
+.map.near .sign { scale: 1.35; }
+.me { position: absolute; width: 22px; height: 22px; pointer-events: none; }
+.me svg { fill: #a8391b; stroke: #f3ead0; stroke-width: 1.6; }
+.spot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid #a8391b; border-radius: 50%; pointer-events: none; }
+.legend { flex: 1 1 210px; min-width: 0; }
+.legend > strong { font: 400 20px/1.2 Georgia, serif; }
+.legend > p { margin: 3px 0 0; font-size: 14px; font-style: italic; color: var(--dim); }
+.word { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 8px 0; }
+.word p { margin: 0; font-size: 13px; line-height: 1.35; color: var(--dim); }
+.word .named { font: 400 17px/1.2 Georgia, serif; color: var(--ink); }
+.word button { min-height: 42px; padding: 4px 12px; font-size: 14px; }
+.key { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 4px; }
+.key button { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 3px 9px 3px 6px; font-size: 13px; background: none; border-color: transparent; }
+.key button[aria-pressed='true'] { border-color: var(--ember); color: var(--ember); }
+.key i { flex: none; width: 20px; height: 20px; }
+.key b { font-size: 12px; color: var(--dim); }
+.key .faint { opacity: 0.6; }
+@media (max-height: 460px) { .map { width: min(56%, 66vh); } .chart { flex-wrap: nowrap; } }
+@media (max-width: 420px) { .halves { gap: 3px; } .halves button { padding: 4px 3px; font-size: 13px; } }

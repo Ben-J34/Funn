@@ -1,3 +1,4 @@
+import { ChartView, type ChartActions } from './chart';
 import { edgeState, wearOf } from '../craft/wear';
 import { MAX_PARTS, assemble, canAssemble, omen, usesOf, type Assembly, type EffectKind } from '../craft/assemble';
 import { Bag, type Stack } from '../craft/bag';
@@ -47,8 +48,8 @@ const ICONS: Record<Page | 'fermer', string> = {
   reglages: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
   fermer: 'M6 6l12 12M18 6L6 18',
 };
-/** Les quatre parts du carnet : ce qui reste à trouver, ce qui l'est, ce qui vit ici, et les jours passés. */
-type Part = 'idees' | 'trouve' | 'vivant' | 'jours';
+/** Les cinq parts du carnet : ce qui reste à trouver, ce qui l'est, les îles, ce qui y vit, et les jours passés. */
+export type Part = 'idees' | 'trouve' | 'carte' | 'vivant' | 'jours';
 /** Ce que montre l'atelier quand on compose : tout, une qualité, ou un rôle recherché. */
 type View = Property | `r:${Role}` | null;
 
@@ -80,6 +81,8 @@ export interface BenchActions {
   /** Combien de fois on a réfléchi à chaque pressentiment ; gardé avec la partie. */
   pondered: Map<DiscoveryId, number>;
   portray(el: HTMLElement, id: BeastId): void;
+  /** Les cartes des îles connues, et ce qu'on peut y noter. */
+  atlas: Omit<ChartActions, 'paint'>;
   /** La page des réglages ; `redraw` la redessine après un choix. */
   settings(redraw: () => void): HTMLElement[];
 }
@@ -155,6 +158,7 @@ export class Bench {
   /** Catégories, trouvailles et bêtes dépliées dans le carnet. */
   private readonly unfolded = new Set<string>();
   private part: Part | null = null;
+  private readonly chart: ChartView;
   /** Besoin auquel on borne les idées. */
   private need: Need | null = null;
   /** Idées déjà lues ; les autres sont signalées. */
@@ -169,9 +173,10 @@ export class Bench {
     private readonly thumbs: Thumbs, private readonly actions: BenchActions,
   ) {
     this.told = new Set(this.ideas().map((d) => d.id));
+    this.chart = new ChartView({ ...actions.atlas, paint: (el, m) => thumbs.paint(el, m) }, () => this.open && this.page === 'carnet' && this.part === 'carte' && this.render());
     // Un glissement du doigt passe d'une page à l'autre.
     let from: PointerEvent | null = null;
-    this.root.addEventListener('pointerdown', (e) => (from = e.pointerType === 'mouse' || (e.target as HTMLElement).closest('.sorter .chips') ? null : e));
+    this.root.addEventListener('pointerdown', (e) => (from = e.pointerType === 'mouse' || (e.target as HTMLElement).closest('.sorter .chips, .map') ? null : e));
     this.root.addEventListener('pointerup', (e) => {
       const dx = from ? e.clientX - from.clientX : 0, dy = from ? e.clientY - from.clientY : 0;
       from = null;
@@ -222,6 +227,15 @@ export class Bench {
     this.root.querySelector('.scroll')!.scrollTop = 0;
   }
 
+  /** Ouvre le carnet à une de ses parts. */
+  turnTo(part: Part): void {
+    this.part = part;
+    this.go('carnet');
+  }
+  get reading(): Part | null {
+    return this.page === 'carnet' ? this.part : null;
+  }
+
   /** Page suivante ou précédente, sans dépasser les bouts. */
   turn(by: number): void {
     const next = this.pages[this.pages.indexOf(this.page) + by];
@@ -238,6 +252,7 @@ export class Bench {
     this.chest = chest;
     if (open) {
       this.part = null;
+      this.chart.open();
       this.go(page);
     } else {
       this.parts = [];
@@ -568,7 +583,7 @@ export class Bench {
     const tabs = el('div', '', 'chips halves'), ideas = this.ideas(), total = REALMS.reduce((n, r) => n + r.beasts.length, 0);
     const all = BRANCHES.reduce((n, b) => n + b.items.length, 0), part = (this.part ??= ideas.length ? 'idees' : 'trouve');
     const names: Record<Part, [string, string]> = {
-      idees: ['Idées', String(ideas.length)], trouve: ['Trouvailles', `${this.known.size}/${all}`], vivant: ['Bestiaire', `${this.actions.beasts.size}/${total}`], jours: ['Journal', String(this.actions.diary().length)],
+      idees: ['Idées', String(ideas.length)], trouve: ['Trouvailles', `${this.known.size}/${all}`], carte: ['Carte', String(this.actions.atlas.sheets().length)], vivant: ['Bestiaire', `${this.actions.beasts.size}/${total}`], jours: ['Journal', String(this.actions.diary().length)],
     };
     for (const p of Object.keys(names) as Part[]) {
       const b = button(names[p][0], () => {
@@ -579,7 +594,7 @@ export class Bench {
       b.setAttribute('aria-pressed', String(part === p));
       tabs.append(b);
     }
-    const body = part === 'jours' ? this.days() : part === 'vivant' ? this.bestiary() : part === 'trouve' ? this.finds() : this.musings(ideas);
+    const body = part === 'jours' ? this.days() : part === 'carte' ? this.chart.render() : part === 'vivant' ? this.bestiary() : part === 'trouve' ? this.finds() : this.musings(ideas);
     return [tabs, ...body];
   }
 

@@ -158,3 +158,33 @@ it('par beau temps, les dauphins longent la côte assez près pour qu’on les v
   }
   setIsle('grande');
 }, 20000);
+
+it('une bande sortie de son enclos suit, puis rentre dans un autre', async () => {
+  const { a, eye, live, heightAt } = await wild(), { PLAIN } = await import('./grande'), { PEN } = await import('./homestead');
+  const herd = { species: 'chevre' as const, n: 3, fed: 9, since: 0, grow: 0 }, pen = { x: PLAIN.x, z: PLAIN.z, herd }, road: import('./animals').Pen = { x: PLAIN.x, z: PLAIN.z, herd, loose: true };
+  const all: import('./animals').Pen[] = [pen];
+  a.pens = () => all;
+  eye.set(PLAIN.x, heightAt(PLAIN.x, PLAIN.z) + 1.7, PLAIN.z);
+  live(1);
+  const mine = (p: object) => a.list.filter((b) => b.pen === p), far = (p: { x: number; z: number }) => Math.max(...mine(p).map((b) => Math.hypot(b.object.position.x - p.x, b.object.position.z - p.z)));
+  expect(mine(pen)).toHaveLength(3);
+  expect(far(pen)).toBeLessThan(PEN.r);
+  const bodies = mine(pen).map((b) => b.object);
+  all[0] = road;
+  a.shift(pen, road);
+  // On les mène à quelques pas, tranquillement.
+  for (let i = 0; i < 20; i++) {
+    road.x -= 0.8;
+    eye.x -= 0.8;
+    live(0.3);
+  }
+  live(2);
+  expect(mine(road).map((b) => b.object)).toEqual(bodies);
+  expect(far(road)).toBeLessThan(5);
+  const next = { x: road.x - 4, z: road.z, herd };
+  all[0] = next;
+  a.shift(road, next);
+  live(6);
+  expect(mine(next).map((b) => b.object)).toEqual(bodies);
+  expect(far(next)).toBeLessThan(PEN.r);
+});

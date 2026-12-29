@@ -13,7 +13,7 @@ import { offshore, settleVisit, told, visitOf } from './ties';
 import { honed, wearOf } from '../craft/wear';
 import { departed, haul, RATION, readTrip, returned, sailing, type Trip } from './expeditions';
 import { blend, CRAFT, isKin, rankOf, relative, rootOf, type KinId, type Relative } from './kin';
-import { bring, coursesOf, fitYard, HAND, heave, kindAt, mastRank, missing, readWorks, readYard, together, untouched, type Landmark, type Turn, type WorkKind, type Yard } from './works';
+import { bring, coursesOf, fitYard, HAND, heave, kindAt, lowering, mastRank, missing, moved, readWorks, readYard, together, untouched, type Landmark, type Turn, type WorkKind, type Yard } from './works';
 
 /**
  * Ton village : qui vient, à quelles conditions, et ce que chacun y fait. Sans Three.js.
@@ -31,6 +31,8 @@ export const isVillager = (who: string): who is Guest | KinId => isGuest(who) ||
 
 /** Distance au grenier au-delà de laquelle un ouvrage n'est plus du village. */
 export const REACH = 45;
+/** Jours avant que le village ne choisisse lui-même où rebâtir ce qu'il a démonté. */
+const WAIT = 1.5;
 /** Vivres qu'il faut voir au grenier pour oser s'installer, par personne. */
 export const WELCOME = 4;
 /** Ce que tiennent le grenier et l'établi avant qu'on cesse d'y ajouter. */
@@ -77,7 +79,7 @@ export type Piece = 'ossature' | 'toit' | 'mur' | 'litiere' | 'porte' | 'torchis
 export interface Settled { who: Guest; since: number }
 /** Un proche venu les rejoindre. */
 export interface Joined { id: KinId; since: number }
-export interface Village { folk: Settled[]; kin?: Joined[]; /** Grands ouvrages debout, celui qui monte, et le jour où l'on pensera au suivant. */ works?: Landmark[]; yard?: Yard; rest?: number; /** Le passeur, parti vers une autre île. */ trip?: Trip; /** Jour jusqu'où le travail est compté. */ seen: number; /** Travail commencé, par métier, et repas dus. */ done: Partial<Record<Guest | KinId, number>>; owed: number; turn: number }
+export interface Village { folk: Settled[]; kin?: Joined[]; /** Grands ouvrages debout, celui qui monte, et le jour où l'on pensera au suivant. */ works?: Landmark[]; yard?: Yard; /** Ouvrage démonté, en fagots, et le jour où il l'a été. */ bundle?: { n: number; since: number }; rest?: number; /** Le passeur, parti vers une autre île. */ trip?: Trip; /** Jour jusqu'où le travail est compté. */ seen: number; /** Travail commencé, par métier, et repas dus. */ done: Partial<Record<Guest | KinId, number>>; owed: number; turn: number }
 
 /** Ce qui fait venir chacun, et comment il le montre quand cela manque. */
 const CALLS: Record<Guest, (s: Site) => boolean> = {
@@ -123,6 +125,8 @@ export class Hamlet {
   readonly kin: Joined[];
   readonly works: Landmark[];
   yard: Yard | null;
+  /** Un ouvrage démonté qui attend qu'on lui montre sa place. */
+  bundle: { n: number; since: number } | null;
   trip: Trip | null;
   private rest: number;
   private seen: number;
@@ -146,6 +150,7 @@ export class Hamlet {
     this.kin = v?.kin?.map((k) => ({ ...k })) ?? [];
     this.works = v?.works?.map((w) => ({ ...w })) ?? [];
     this.yard = v?.yard ? { ...v.yard, got: [...v.yard.got] } : null;
+    this.bundle = v?.bundle ?? null;
     this.trip = v?.trip ?? null;
     this.rest = v?.rest ?? 0;
     this.seen = Math.min(v?.seen ?? days, days);
@@ -156,7 +161,7 @@ export class Hamlet {
 
   toJSON(): Village {
     const short = (n: number) => +n.toFixed(4);
-    return { folk: this.folk, ...(this.kin.length && { kin: this.kin }), ...(this.works.length && { works: this.works }), ...(this.yard && { yard: this.yard }), ...(this.trip && { trip: this.trip }), ...(this.rest && { rest: short(this.rest) }), seen: short(this.seen), done: Object.fromEntries(Object.entries(this.done).map(([k, n]) => [k, short(n!)])), owed: short(this.owed), turn: this.turn };
+    return { folk: this.folk, ...(this.kin.length && { kin: this.kin }), ...(this.works.length && { works: this.works }), ...(this.yard && { yard: this.yard }), ...(this.bundle && { bundle: this.bundle }), ...(this.trip && { trip: this.trip }), ...(this.rest && { rest: short(this.rest) }), seen: short(this.seen), done: Object.fromEntries(Object.entries(this.done).map(([k, n]) => [k, short(n!)])), owed: short(this.owed), turn: this.turn };
   }
 
   /** Jours écoulés depuis le dernier compte. */
@@ -240,14 +245,38 @@ export class Hamlet {
   /** Les piquets arrachés, tant que rien n'est posé : ils iront voir ailleurs, un autre jour. */
   uproot(days: number): boolean {
     if (!this.yard || !untouched(this.yard)) return false;
+    if (this.yard.kept) {
+      // Ses pièces restent en fagots : on lui cherche une autre place.
+      this.bundle = { n: this.yard.n, since: days };
+      this.yard = null;
+      return true;
+    }
     this.yard = null;
     this.spurned++;
     this.rest = days + 0.5;
     return true;
   }
+  /** On descend un ouvrage pour le rebâtir ailleurs ; un seul chantier à la fois. */
+  lower(n: number): boolean {
+    const i = this.works.findIndex((w) => w.n === n);
+    if (i < 0 || this.yard || this.bundle || !this.people) return false;
+    this.yard = lowering(this.seed, this.works.splice(i, 1)[0]);
+    return true;
+  }
+  /** Sa nouvelle place est choisie. */
+  replant(at: { x: number; z: number; yaw: number }): boolean {
+    if (!this.bundle || this.yard) return false;
+    this.yard = moved(this.seed, { n: this.bundle.n, ...at });
+    this.bundle = null;
+    return true;
+  }
   private settled(t: Turn, now: number): void {
     const y = this.yard!;
     if (!t) return;
+    if (t === 'defait') {
+      this.bundle = { n: y.n, since: now };
+      this.yard = null;
+    }
     if (t === 'fini') {
       this.works.push({ n: y.n, x: y.x, z: y.z, yaw: y.yaw });
       this.yard = null;
@@ -259,6 +288,12 @@ export class Hamlet {
   /** Le grand ouvrage du moment : en choisir un quand tout va bien, puis y travailler ensemble. */
   private raise(s: Site, now: number, pace: number, cosy: boolean): void {
     if (this.yard) return this.settled(together(this.seed, this.yard, 1 + this.people / 3, STEP * pace * (this.hungry ? 0.4 : 1), this.part, s.bench), now);
+    if (this.bundle) {
+      // Personne ne leur montre où : ils finissent par choisir.
+      const at = now > this.bundle.since + WAIT && s.ground ? s.ground(kindAt(this.seed, this.bundle.n), this.bundle.n) : null;
+      if (at) this.replant(at);
+      return;
+    }
     if (!cosy || this.hungry || this.people < HAMLET || now < this.rest || !s.ground) return;
     const up = new Set(this.works.map((w) => w.n)), next = 1 + Math.max(2, ...up);
     for (const n of [0, 1, 2, next]) {
@@ -473,6 +508,8 @@ export class Hamlet {
     if (who === 'potiere' && !s.kiln) return { sign: 'souffle', text: 'Elle souffle sur des braises absentes, et ouvre ses mains pleines d’argile sèche. Il n’y a plus de four.' };
     if (who === 'pisteur' && !s.smoke) return { sign: 'non', text: 'Il montre sa prise, puis le ciel vide. Rien ne fume, rien ne se gardera.' };
     if (who === 'tisseuse' && !s.pen) return { sign: 'noue', text: 'Elle file du vide entre deux doigts, puis dessine un cercle au sol. L’enclos lui manque.' };
+    if (this.bundle) return { sign: 'tendre', text: `${he} montre les fagots noués, puis toi, puis le village tout autour : où ?` };
+    if (this.yard?.down) return { sign: 'dresse', text: `${he} défait un nœud invisible, et rattrape avec soin ce qui tombe.` };
     if (this.yard) {
       const [need] = missing(this.seed, this.yard);
       return need ? { sign: 'dresse', text: `${he} montre le chantier, puis ${HOLDS[need[0]] ?? 'ses mains vides'}.` } : { sign: 'dresse', text: `${he} crache dans ses mains et te tend un bout de corde. Tout est là : il n’y a plus qu’à hisser.` };
@@ -538,7 +575,7 @@ export function readVillage(v: unknown): Village | undefined {
   if (!o || !Array.isArray(o.folk) || !ok(o.seen)) return undefined;
   const folk = o.folk.filter((f, i, all) => GUESTS.includes(f?.who) && ok(f.since) && all.findIndex((g) => g?.who === f.who) === i).map(({ who, since }) => ({ who, since }));
   const kin = (Array.isArray(o.kin) ? o.kin : []).filter((k, i, all) => typeof k?.id === 'string' && /^proche-[1-9]\d{0,5}-\w+$/.test(k.id) && isGuest(rootOf(k.id)) && ok(k.since) && all.findIndex((g) => g?.id === k.id) === i).map(({ id, since }) => ({ id, since }));
-  const works = readWorks(o.works), yard = readYard(o.yard), trip = readTrip(o.trip);
+  const works = readWorks(o.works), yard = readYard(o.yard), b = o.bundle, bundle = ok(b?.n) && Number.isInteger(b.n) && ok(b.since) && !works.some((w) => w.n === b.n) ? { n: b.n, since: b.since } : null, trip = readTrip(o.trip);
   const done = [...GUESTS.map((g): [Guest | KinId, number] => [g, 1]), ...kin.map((k): [Guest | KinId, number] => [k.id, ROUND])].flatMap(([k, top]) => (ok(o.done?.[k]) ? [[k, Math.min(top, o.done![k]!)]] : []));
-  return { folk, ...(kin.length && { kin }), ...(works.length && { works }), ...(yard && !works.some((w) => w.n === yard.n) && { yard }), ...(trip && { trip }), ...(ok(o.rest) && o.rest && { rest: o.rest }), seen: o.seen, done: Object.fromEntries(done), owed: ok(o.owed) ? Math.min(3, o.owed) : 0, turn: ok(o.turn) ? Math.floor(o.turn) : 0 };
+  return { folk, ...(kin.length && { kin }), ...(works.length && { works }), ...(yard && !works.some((w) => w.n === yard.n) && { yard }), ...(bundle && { bundle }), ...(trip && { trip }), ...(ok(o.rest) && o.rest && { rest: o.rest }), seen: o.seen, done: Object.fromEntries(done), owed: ok(o.owed) ? Math.min(3, o.owed) : 0, turn: ok(o.turn) ? Math.floor(o.turn) : 0 };
 }

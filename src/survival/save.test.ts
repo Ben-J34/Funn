@@ -113,3 +113,10 @@ it('garde une construction libre et ce qui est posé à l’étage', () => {
   const read = Frame.read(4, 30, 0.4, (s.lands.epave!.camp[0] as unknown as { frame: unknown }).frame, () => 3)!;
   expect(JSON.stringify(read)).toBe(JSON.stringify(house));
 });
+
+it('garde les bêtes en chemin, et oublie celles qu’on ne sait plus lire', () => {
+  const herd = { species: 'chevre', n: 2, fed: 3, since: 2, grow: 2 }, land = (drove: unknown) => parse(JSON.stringify({ lands: { grande: { camp: [], left: [], drove } } }))!.lands.grande!.drove;
+  expect(land({ x: 4, z: 5, herd })).toEqual({ x: 4, z: 5, herd });
+  expect(land({ x: 'a', z: 5, herd })).toBeUndefined();
+  expect(land({ x: 4, z: 5, herd: { ...herd, species: 'dragon' } })).toBeUndefined();
+});

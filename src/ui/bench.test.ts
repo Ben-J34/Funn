@@ -46,7 +46,7 @@ const buttons = (text: string) => root.all.filter((n) => n.tag === 'button' && n
 function open(known: Set<DiscoveryId>, beasts = new Map<BeastId, Page>(), pondered = new Map<DiscoveryId, number>()) {
   const bag = new Bag(), none = () => {};
   for (const m of Object.values(BASES)) bag.add(m, 2);
-  const bench = new make(bag, new Belt(), known, { paint: none } as unknown as Thumbs, { assemble: () => null, drop: none, hold: none, eat: none, release: none, holding: () => null, stow: none, strap: none, close: none, chronicle: () => null, era: () => ({ name: 'L’âge de la pierre taillée', share: 0, scent: '', offer: [], have: [] }), learn() {}, almanac: () => '', beasts, pondered, settings: () => [], diary: () => [{ title: 'Jour 1', lines: ['Une vague.'] }], portray: none });
+  const bench = new make(bag, new Belt(), known, { paint: none } as unknown as Thumbs, { assemble: () => null, drop: none, hold: none, eat: none, release: none, holding: () => null, stow: none, strap: none, close: none, chronicle: () => null, atlas: { sheets: () => [], relief: async () => new Float32Array(), pin: () => false, unpin() {} }, era: () => ({ name: 'L’âge de la pierre taillée', share: 0, scent: '', offer: [], have: [] }), learn() {}, almanac: () => '', beasts, pondered, settings: () => [], diary: () => [{ title: 'Jour 1', lines: ['Une vague.'] }], portray: none });
   bench.toggle(true, 'carnet');
   return bench;
 }

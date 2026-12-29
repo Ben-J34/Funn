@@ -1,9 +1,11 @@
 import type { Stack } from '../craft/bag';
 import type { Matter } from '../craft/matter';
 import type { DiscoveryId } from '../craft/plans';
+import { readChart, type Charted } from './atlas';
 import { DAWN } from './climate';
 import { isKnack, type Knack } from './eras';
 import { isPlace, type FarId } from './isles';
+import { readHerd, type Herd } from './herd';
 import { readLodes, type Lode } from './lodes';
 import { FOLK, type Bond } from './meeting';
 import { readWaking, type Waking } from './stones';
@@ -35,6 +37,10 @@ export interface Ground {
   waking?: Waking;
   /** Filons ouverts, et ce qu'on en a tiré. */
   lodes?: (Lode | null)[];
+  /** Bêtes sorties de leur enclos, qui te suivent ou t'attendent. */
+  drove?: { x: number; z: number; herd: Herd };
+  /** La carte dressée en marchant. */
+  chart?: Charted;
 }
 
 export interface Save {
@@ -87,11 +93,11 @@ function bond(b: Partial<Bond> | undefined): { folk?: Bond } {
 }
 
 function ground(g: Partial<Ground> | undefined, isle: Place, seed = 0): Ground {
-  const village = readVillage(g?.village), waking = readWaking(g?.waking), found = list(g?.found, (id: string) => typeof id === 'string').slice(-60);
+  const village = readVillage(g?.village), waking = readWaking(g?.waking), found = list(g?.found, (id: string) => typeof id === 'string').slice(-60), chart = readChart(g?.chart), herd = readHerd(g?.drove?.herd);
   return {
     camp: list(g?.camp, (s) => num(s.x, -1e3, 1e3) && num(s.z, -1e3, 1e3)),
     left: list(g?.left, (o: Ground['left'][number]) => Array.isArray(o) && isMatter(o[0]) && num(o[1], -1e3, 1e3) && num(o[2], -1e3, 1e3) && (o[3] === undefined || num(o[3], -1e3, 1e3))),
-    ...(g?.met && { met: true as const }), ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk), ...(village && { village }), ...(waking && { waking }), ...(Array.isArray(g?.lodes) && { lodes: readLodes(g.lodes, isle, seed) }), ...(found.length && { found }),
+    ...(g?.met && { met: true as const }), ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk), ...(village && { village }), ...(chart && { chart }), ...(herd && num(g!.drove!.x, -1e3, 1e3) && num(g!.drove!.z, -1e3, 1e3) && { drove: { x: g!.drove!.x, z: g!.drove!.z, herd } }), ...(waking && { waking }), ...(Array.isArray(g?.lodes) && { lodes: readLodes(g.lodes, isle, seed) }), ...(found.length && { found }),
   };
 }
 

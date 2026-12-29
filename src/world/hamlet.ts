@@ -70,6 +70,7 @@ export class Settlers extends Company<Anyone> {
     this.rules.onWork = (turn, n) => {
       const { rules } = this, kind = kindAt(rules.seed, n), at = rules.yard ?? rules.works.find((w) => w.n === n);
       this.marks.show(rules.works, rules.yard, rules.seed);
+      if (turn === 'defait') return this.onSee('Tout est à terre, en fagots bien noués. Ils te regardent : où le veux-tu ? Mains vides, montre-leur la place.', `Au village, on a démonté ${TITLES[kind]}, sans rien casser.`);
       if (turn === 'piquets') return this.onSee(STAKES[kind], 'Des piquets et une corde, au village : quelque chose de grand se prépare.');
       this.onWord('pose', at);
       if (turn !== 'fini') return;
@@ -179,24 +180,30 @@ export class Settlers extends Company<Anyone> {
   }
   /** Un sol assez plat et libre ; la tour prend le plus haut. */
   private plain(kind: WorkKind, n: number): Spot | null {
-    const { x: hx, z: hz } = this.heart!, [w, d] = SPAN[kind].map((s) => s + 0.7), wide = Math.hypot(w, d), { built } = this.camp;
+    const { x: hx, z: hz } = this.heart!;
     let best: Spot | null = null, top = -Infinity;
     for (let i = 0; i < 230; i++) {
-      const a = i * 2.39996 + n * 1.7 + this.rules.turned, r = (kind === 'mat' ? 5 : 8) + i * 0.14, x = hx + Math.sin(a) * r, z = hz + Math.cos(a) * r, h = heightAt(x, z), yaw = Math.atan2(hx - x, hz - z);
-      if (h < 1.3 || slopeAt(x, z) > 0.3) continue;
-      if (built.some((s) => Math.hypot(s.x - x, s.z - z) < wide + (kindOf(s.matter) || s.frame ? 3 : s.matter.plan === 'enclos' ? 3.4 : 1.8)) || this.rules.works.some((o) => Math.hypot(o.x - x, o.z - z) < wide + Math.hypot(...SPAN[kindAt(this.rules.seed, o.n)]) + 0.8)) continue;
-      const c = Math.cos(yaw), s = Math.sin(yaw), free = (u: number, t: number) => {
-        const px = x + u * w * c + t * d * s, pz = z - u * w * s + t * d * c;
-        return Math.abs(heightAt(px, pz) - h) < 0.55 && !this.closed(px, pz, 0.35);
-      };
-      const step = kind === 'halle' ? 0.25 : 0.5;
-      let ok = !this.closed(x, z, 0.4);
-      for (let u = -1; ok && u <= 1; u += 0.5) for (let t = -1; ok && t <= 1; t += step) ok = free(u, t);
-      if (!ok) continue;
-      if (kind !== 'vigie') return { x, z, yaw };
-      if (h > top) [top, best] = [h, { x, z, yaw }];
+      const a = i * 2.39996 + n * 1.7 + this.rules.turned, r = (kind === 'mat' ? 5 : 8) + i * 0.14, x = hx + Math.sin(a) * r, z = hz + Math.cos(a) * r, at = { x, z, yaw: Math.atan2(hx - x, hz - z) };
+      if (!this.holds(kind, at)) continue;
+      if (kind !== 'vigie') return at;
+      const h = heightAt(x, z);
+      if (h > top) [top, best] = [h, at];
     }
     return best;
+  }
+  /** Un grand ouvrage tiendrait là : ni pente, ni eau, ni rien sous ses pieds. */
+  private holds(kind: WorkKind, { x, z, yaw }: Spot): boolean {
+    const [w, d] = SPAN[kind].map((s) => s + 0.7), wide = Math.hypot(w, d), { built } = this.camp, h = heightAt(x, z);
+    if (h < 1.3 || slopeAt(x, z) > 0.3) return false;
+    if (built.some((s) => Math.hypot(s.x - x, s.z - z) < wide + (kindOf(s.matter) || s.frame ? 3 : s.matter.plan === 'enclos' ? 3.4 : 1.8)) || this.rules.works.some((o) => Math.hypot(o.x - x, o.z - z) < wide + Math.hypot(...SPAN[kindAt(this.rules.seed, o.n)]) + 0.8)) return false;
+    const c = Math.cos(yaw), s = Math.sin(yaw), free = (u: number, t: number) => {
+      const px = x + u * w * c + t * d * s, pz = z - u * w * s + t * d * c;
+      return Math.abs(heightAt(px, pz) - h) < 0.55 && !this.closed(px, pz, 0.35);
+    };
+    const step = kind === 'halle' ? 0.25 : 0.5;
+    let ok = !this.closed(x, z, 0.4);
+    for (let u = -1; ok && u <= 1; u += 0.5) for (let t = -1; ok && t <= 1; t += step) ok = free(u, t);
+    return ok;
   }
 
   /** Où bâtir : un sol plat et libre près du grenier, l'entrée tournée vers lui. Retenu tant que rien ne bouge autour. */
@@ -392,6 +399,18 @@ export class Settlers extends Company<Anyone> {
   /** Le chantier que tu as sous les yeux. */
   yardAhead(eye: THREE.Vector3, forward: THREE.Vector3): boolean {
     return this.marks.facing(eye, forward, this.rules.yard, this.rules.seed);
+  }
+  /** L'ouvrage debout que tu as devant toi. */
+  workAhead(eye: THREE.Vector3, forward: THREE.Vector3): { n: number; kind: WorkKind } | null {
+    const { works, seed } = this.rules, w = works.find((o) => this.marks.facing(eye, forward, o, seed));
+    return w ? { n: w.n, kind: kindAt(seed, w.n) } : null;
+  }
+  /** Ce qui attend sa place tiendrait-il ici ? Null s'il n'y a rien à placer. */
+  place(x: number, z: number, yaw: number): { kind: WorkKind; at: Spot; fits: boolean; far: boolean } | null {
+    const { bundle, seed } = this.rules;
+    if (!bundle || !this.heart) return null;
+    const kind = kindAt(seed, bundle.n), at = { x, z, yaw }, away = Math.hypot(x - this.heart.x, z - this.heart.z);
+    return { kind, at, far: away > REACH - 4, fits: away <= REACH - 4 && this.holds(kind, at) };
   }
   /** Redessine les grands ouvrages après un coup de main. */
   refresh(): void {

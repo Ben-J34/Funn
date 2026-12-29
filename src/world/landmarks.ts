@@ -325,7 +325,7 @@ export class Landmarks {
 
   /** Redessine ce qui a changé. */
   show(works: readonly Landmark[], yard: Yard | null, seed: number): void {
-    const key = `${seed}|${works.map((w) => w.n)}|${yard ? [yard.n, yard.x, yard.z, yard.stage, yard.got] : ''}`;
+    const key = `${seed}|${works.map((w) => w.n)}|${yard ? [yard.n, yard.x, yard.z, yard.stage, yard.got, yard.down] : ''}`;
     if (key === this.shown) return;
     this.shown = key;
     this.group.traverse((o) => o.userData.own && (o as THREE.Mesh).geometry.dispose());
@@ -396,8 +396,8 @@ export class Landmarks {
     return this.blazes.map((b) => b.at);
   }
 
-  /** Le chantier à portée de main, si on le regarde. */
-  facing(eye: V, forward: V, yard: Yard | null, seed: number): boolean {
+  /** Le chantier, ou l'ouvrage, à portée de main, si on le regarde. */
+  facing(eye: V, forward: V, yard: Landmark | null, seed: number): boolean {
     if (!yard) return false;
     const [w, l] = SPAN[kindAt(seed, yard.n)], dx = yard.x - eye.x, dz = yard.z - eye.z, far = Math.hypot(dx, dz);
     // Au milieu du tracé, on est au chantier où que l'on regarde.

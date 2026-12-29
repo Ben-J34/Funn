@@ -287,3 +287,39 @@ it('un feu au large, un ponton, une île trouvée : le passeur s’en va et revi
   expect(tales.some((t) => t.includes('Au fond de sa coque'))).toBe(true);
   expect(s.bench!.list().concat(s.store!.list()).some((x) => x.matter.key.includes('~'))).toBe(true);
 });
+
+it('déplace un grand ouvrage : démonté ensemble, il attend sa place, puis se redresse', () => {
+  const s = site({ store: bag([poisson, 60], [igname, 40], [baies, 40]), ...COMFY() }), said: string[] = [];
+  const make = () => new Hamlet({ folk: GUESTS.map((who) => ({ who, since: 5 })), seen: 10, done: {}, owed: 0, turn: 0, works: [0, 1].map((n) => ({ n, x: n * 9, z: 0, yaw: 0 })) }, 10);
+  const h = make();
+  h.seed = 7;
+  h.onWork = (t, n) => said.push(`${t} ${n}`);
+  expect(h.lower(4)).toBe(false);
+  expect(h.lower(0)).toBe(true);
+  // Un seul chantier à la fois.
+  expect([h.lower(1), h.uproot(10), h.works.length]).toEqual([false, false, 1]);
+  expect(h.mime('passeur', s).text).toContain('défait');
+  for (let i = 0; i < 200 && h.yard; i++) h.pull(10);
+  expect(said.at(-1)).toBe('defait 0');
+  expect(h.bundle).toMatchObject({ n: 0 });
+  expect(h.mime('passeur', s).text).toContain('fagots');
+  // Relue, la partie n'a rien oublié.
+  const again = new Hamlet(readVillage(JSON.parse(JSON.stringify(h))), 10);
+  expect(again.toJSON()).toEqual(JSON.parse(JSON.stringify(h)));
+  expect(h.replant({ x: 20, z: 5, yaw: 0 })).toBe(true);
+  // On peut encore changer d'avis.
+  expect(h.uproot(10)).toBe(true);
+  expect(h.bundle).not.toBeNull();
+  h.replant({ x: 25, z: 5, yaw: 0 });
+  h.advance(s, 14, true);
+  expect(h.works.find((w) => w.n === 0)).toMatchObject({ x: 25, z: 5 });
+  // Sans réponse, ils choisissent eux-mêmes ; sans place nulle part, ils attendent.
+  const alone = make();
+  alone.seed = 7;
+  alone.lower(1);
+  alone.advance(s, 16, true);
+  expect(alone.works).toHaveLength(1);
+  expect(alone.bundle).toMatchObject({ n: 1 });
+  alone.advance({ ...s, ground: () => ({ x: 40, z: 0, yaw: 0 }) }, 20, true);
+  expect(alone.works.find((w) => w.n === 1)).toMatchObject({ x: 40 });
+});

@@ -38,7 +38,13 @@ export function coursesOf(seed: number, n: number): Course[] {
 }
 
 /** Un chantier ouvert. */
-export interface Yard { n: number; x: number; z: number; yaw: number; stage: number; got: number[]; toil: number }
+export interface Yard {
+  n: number; x: number; z: number; yaw: number; stage: number; got: number[]; toil: number;
+  /** On le démonte pour le rebâtir ailleurs, assise après assise. */
+  down?: true;
+  /** Ses pièces viennent de l'ancien : tout est déjà là. */
+  kept?: true;
+}
 /** Un ouvrage debout. */
 export interface Landmark { n: number; x: number; z: number; yaw: number }
 
@@ -47,31 +53,47 @@ const LOAD = 3;
 /** Ce que vaut un coup de main, en journées. */
 export const HAND = 0.06;
 
-export const missing = (seed: number, y: Yard): [Role, number][] => coursesOf(seed, y.n)[y.stage].needs.map(([r, n], i): [Role, number] => [r, n - y.got[i]]).filter(([, n]) => n > 0);
+export const missing = (seed: number, y: Yard): [Role, number][] => y.down || y.kept ? [] : coursesOf(seed, y.n)[y.stage].needs.map(([r, n], i): [Role, number] => [r, n - y.got[i]]).filter(([, n]) => n > 0);
 /** Tout est là : il ne reste qu'à hisser. */
 export const gathered = (seed: number, y: Yard): boolean => missing(seed, y).length === 0;
 /** Rien n'est encore posé : on peut arracher les piquets. */
-export const untouched = (y: Yard): boolean => y.stage === 0 && y.got.every((n) => n === 0);
+export const untouched = (y: Yard): boolean => !y.down && y.stage === 0 && (y.kept ? y.toil <= 0 : y.got.every((n) => n === 0));
+
+/** Le temps de voir où l'on replante les piquets, avant que tous s'y mettent. */
+const PAUSE = -0.6;
+const full = (seed: number, n: number, stage: number): number[] => (coursesOf(seed, n)[stage]?.needs ?? []).map(([, k]) => k);
+/** Un ouvrage debout que l'on va descendre. Rien ne se perd : ses pièces l'attendent. */
+export const lowering = (seed: number, { n, x, z, yaw }: Landmark): Yard => ({ n, x, z, yaw, stage: coursesOf(seed, n).length, got: [], toil: 0, down: true });
+/** Le même, à dresser à sa nouvelle place. */
+export const moved = (seed: number, { n, x, z, yaw }: Landmark): Yard => ({ n, x, z, yaw, stage: 0, got: full(seed, n, 0), toil: PAUSE, kept: true });
 
 /** Ajoute une pièce ; faux si elle ne sert à rien ici. Ce qui est instable n'entre dans aucun mur. */
 export function bring(seed: number, y: Yard, m: Matter): boolean {
-  if (m.props.instabilite > 0.5) return false;
+  if (y.down || y.kept || m.props.instabilite > 0.5) return false;
   const can = rolesOf(m, usesOf(m)), { needs } = coursesOf(seed, y.n)[y.stage], i = needs.findIndex(([r, n], k) => y.got[k] < n && can.includes(r));
   if (i < 0) return false;
   y.got[i]++;
   return true;
 }
 
-export type Turn = 'assise' | 'fini' | null;
+export type Turn = 'assise' | 'fini' | 'descend' | 'defait' | null;
 /** Hisse, si tout est là. */
 export function heave(seed: number, y: Yard, by: number): Turn {
   if (!gathered(seed, y)) return null;
   const all = coursesOf(seed, y.n);
   y.toil += by;
+  if (y.down) {
+    // Défaire va deux fois plus vite que faire.
+    if (y.toil < all[y.stage - 1].toil / 2) return null;
+    y.toil = 0;
+    y.stage--;
+    y.got = full(seed, y.n, y.stage);
+    return y.stage ? 'descend' : 'defait';
+  }
   if (y.toil < all[y.stage].toil) return null;
   y.toil = 0;
   y.stage++;
-  y.got = (all[y.stage]?.needs ?? []).map(() => 0);
+  y.got = y.kept ? full(seed, y.n, y.stage) : (all[y.stage]?.needs ?? []).map(() => 0);
   return y.stage >= all.length ? 'fini' : 'assise';
 }
 
@@ -119,10 +141,12 @@ export function readWorks(v: unknown): Landmark[] {
 /** Relit un chantier. La graine n'est pas encore connue : `fitYard` le remet à la mesure de son plan. */
 export function readYard(v: unknown): Yard | undefined {
   const o = v as Partial<Yard> | undefined;
-  if (!placed<Yard>(o) || !count(o.stage, 9) || !Array.isArray(o.got) || !o.got.every((n) => count(n, 99)) || !count(o.toil, 99)) return undefined;
-  return { n: o.n, x: o.x, z: o.z, yaw: o.yaw, stage: Math.floor(o.stage), got: o.got.map(Math.floor), toil: o.toil };
+  if (!placed<Yard>(o) || !count(o.stage, 9) || !Array.isArray(o.got) || !o.got.every((n) => count(n, 99)) || typeof o.toil !== 'number' || !(o.toil >= PAUSE && o.toil <= 99)) return undefined;
+  return { n: o.n, x: o.x, z: o.z, yaw: o.yaw, stage: Math.floor(o.stage), got: o.got.map(Math.floor), toil: o.toil, ...(o.down ? { down: true as const } : o.kept && { kept: true as const }) };
 }
 export function fitYard(seed: number, y: Yard): Yard {
   const all = coursesOf(seed, y.n), stage = Math.min(y.stage, all.length - 1);
+  if (y.down) return { ...y, stage: Math.max(1, Math.min(y.stage, all.length)) };
+  if (y.kept) return { ...y, stage, got: full(seed, y.n, stage) };
   return { ...y, stage, got: all[stage].needs.map(([, n], i) => Math.min(n, y.got[i] ?? 0)) };
 }

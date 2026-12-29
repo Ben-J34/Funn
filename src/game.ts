@@ -13,7 +13,8 @@ import { might, stamina } from './craft/make';
 import { DULLEST, dulled, edged, honed, keenness, lasts, THINNEST, wearOf } from './craft/wear';
 import type { Ground, Sound } from './audio/sound';
 import { REFUSALS, atSea, eatenOnTheWay, epilogue, obstacle, passage, rations, sideOf, tooHeavy, weigh } from './survival/voyage';
-import { SAVE_KEY, STATE_KEY, crossTo, leaveWith, load, read, write, type Save } from './survival/save';
+import { SAVE_KEY, STATE_KEY, crossTo, leaveWith, load, read, write, type Place, type Save } from './survival/save';
+import { Chart, outlook, rarities, signsOf } from './survival/atlas';
 import type { Climate } from './survival/climate';
 import { FLOOD, OMENS, TRACES, buried, washedUp, type Haul } from './survival/events';
 import { DRIFT, PLOT, mingle, reap, sprouts, type Crop } from './survival/garden';
@@ -23,7 +24,7 @@ import type { Property } from './craft/matter';
 import type { Awakening } from './world/awakening';
 import { ageHue } from './world/awake';
 import { Diary, wakes } from './survival/diary';
-import { STOCK, feed, founded, given, hungry, take, tempts, type Stock } from './survival/herd';
+import { STOCK, feed, founded, given, hungry, room, take, tempts, type Herd, type Stock } from './survival/herd';
 import { GULP, HEAD, PIPE, SIP, SKIN, endOf, isPipe, lay, tapNear } from './survival/water';
 import { spoils, wasted } from './survival/hunt';
 import { ASTIR, TURNS, almanac, bite as frost, gloom, seasonOf, shoals, vigour, yearAt, type Season } from './survival/seasons';
@@ -38,9 +39,11 @@ import type { Hand, Motion } from './player/hand';
 import type { Player } from './player/player';
 import { BeltBar } from './ui/beltBar';
 import { Bench, SHELVES, type Page } from './ui/bench';
+import type { Sheet } from './ui/chart';
+import { sketch } from './world/generate';
 import { keepFullscreen } from './ui/screen';
 import type { Thumbs } from './ui/thumbs';
-import { FALL, sense, type Animal, type Animals } from './world/animals';
+import { FALL, sense, type Animal, type Animals, type Pen } from './world/animals';
 import { SHOAL, WRECKAGE, type Arrivals } from './world/arrivals';
 import { Builder, type Plan } from './player/builder';
 import type { Camp, Structure } from './world/camp';
@@ -51,13 +54,13 @@ import { EBB, cleanAt, ebb, mangroveAt, seaAt } from './world/tide';
 import type { Settlers } from './world/hamlet';
 import { JETTY } from './world/steading';
 import { isVillager, stores } from './survival/village';
-import { gathered, tally, untouched } from './survival/works';
+import { TITLES, gathered, tally, untouched } from './survival/works';
 import type { Effects } from './world/effects';
 import type { Items, Pickup } from './world/items';
 import type { Folk } from './world/folk';
 import type { Forest, Trunk } from './world/forest';
 import { HEARTH as HEARTHSIDE, SIGHTS } from './world/grande';
-import { isle, type IsleId } from './world/isle';
+import { isle, isleOf, type IsleId } from './world/isle';
 import { plan } from './world/large';
 import { layRelic } from './world/relics';
 import { RELIC_NOTES, farNumber, routes } from './survival/isles';
@@ -70,7 +73,7 @@ import { bounce, touch, type Vec } from './world/solids';
 import { wind } from './world/wind';
 import { CREEP, canStalk, quiet, scentOf, surprise, windWord } from './survival/stalk';
 import { wrap } from './world/steer';
-import { calm, freshAt, heightAt, jungle, meadow, shoreZ, slopeAt } from './world/terrain';
+import { calm, freshAt, heightAt, jungle, meadow, shoreZ, slopeAt, springAt } from './world/terrain';
 import { LADDER, SPOTS, WRECK, WRECKED, deckAt, type SpotId } from './world/wreck';
 import { walker } from './world/crop';
 
@@ -243,6 +246,13 @@ export class Game {
   private readonly foot: THREE.Vector2;
   /** Les îles, telles qu'on les a laissées ; et celle d'où l'on arrive. */
   private lands: Save['lands'] = {};
+  /** La carte d'ici, ce qui y est rare, et les cartes des autres îles, relues au besoin. */
+  private chart = new Chart(isle.size);
+  private rare: ReadonlySet<string> = new Set();
+  private readonly shelf = new Map<Place, Chart>();
+  /** Bêtes sans enclos, menées ailleurs. */
+  private drove: (Pen & { herd: Herd }) | null = null;
+  private surveyIn = 0;
   private from?: IsleId;
   private torchLeft = TORCH_SECONDS;
   /** Lumière qui reste dans la lanterne, en secondes. */
@@ -306,6 +316,7 @@ export class Game {
     const floor = this.camp.standAt(world.spawn.x, world.spawn.z);
     if (floor !== null) this.player.land(world.spawn.x, world.spawn.z, floor);
     world.veins.open(this.seed, load()?.lands[isle.id]?.lodes ?? []);
+    this.unfold();
     this.ripen(true);
     this.bag.onChange = () => this.syncBag();
     this.beltBar = new BeltBar(this.bag, this.belt, world.thumbs, (i) => this.draw(i), () => this.letGo());
@@ -340,6 +351,12 @@ export class Game {
       diary: () => this.diary.pages(),
       era: () => ({ ...next(this.known, this.turns), name: eraName(this.era, this.seed).name, offer: this.era > this.knacks.length ? offer(this.seed, this.knacks) : [], have: this.knacks }),
       learn: (k) => this.learn(k),
+      atlas: {
+        sheets: () => this.sheets(),
+        relief: sketch,
+        pin: (x, z) => this.chart.pin(x, z),
+        unpin: (x, z) => this.chart.unpin(x, z),
+      },
       portray: (el, id) => (isFish(id) ? world.thumbs.paint(el, fishOf({ id })) : world.thumbs.portray(el, id, () => this.animals.portrait(id))),
     });
     this.syncBag();
@@ -420,6 +437,10 @@ export class Game {
       } else if (/^Shift/.test(e.code) && this.stalking) {
         // Se mettre à courir, c'est renoncer.
         this.stalk();
+      } else if (e.code === 'KeyN') {
+        if (this.bench.open && this.bench.reading === 'carte') return this.toggleBench(false);
+        this.toggleBench(true, 'carnet');
+        this.bench.turnTo('carte');
       } else if (e.code === 'KeyC' || e.code === 'KeyB') {
         // D'une autre page, on y passe ; de la même, on referme.
         const page = e.code === 'KeyC' ? 'carnet' : 'atelier';
@@ -499,7 +520,7 @@ export class Game {
         this.toast('Il t’a bousculé et file déjà. Un pas de côté aurait suffi.');
       }
     };
-    this.animals.pens = () => this.camp.pens;
+    this.animals.pens = () => (this.drove ? [...this.camp.pens, this.drove] : this.camp.pens);
     this.animals.onPenned = (pen, species) => this.penned(pen as Structure, species);
     this.camp.onBorn = (s) => {
       this.diary.note(this.climate.days, 'bati', `un petit chez les ${STOCK[s.herd!.species].many}`);
@@ -724,6 +745,7 @@ export class Game {
     this.animals.lure = this.world.arrivals.shoal;
     this.animals.bait = !!this.held && tempts(this.held) && !this.player.running;
     this.camp.update(dt, this.chest, this.climate.days);
+    this.herdOn(dt);
     this.creep(dt);
     this.focus(dt);
     this.watch(dt);
@@ -736,6 +758,7 @@ export class Game {
       this.weather(dt);
       this.listen();
     }
+    if (this.started && !this.gone) this.mapOut(dt);
     this.fly(dt, now);
     this.scatter(dt);
     this.fish(dt, now, free);
@@ -990,6 +1013,55 @@ export class Game {
     this.player.body.setMouseSensitivity(4 * (camera.fov / WIDE));
     this.hand.group.visible = this.zoom < 0.35;
     document.getElementById('spy')!.style.opacity = String(Math.max(0, k * 1.6 - 0.6).toFixed(2));
+  }
+
+  /** Reprend la carte de cette île ; à défaut, on se souvient au moins des abords de ce qu'on y a bâti. */
+  private unfold(): void {
+    this.chart = new Chart(isle.size, this.lands[isle.id]?.chart);
+    this.rare = rarities(this.items.pickups.filter((p) => p.natural && !p.afloat).map((p) => ({ key: p.native ? p.matter.key : p.matter.key.split('~')[0], native: p.native })));
+    if (!this.chart.blank) return;
+    for (const s of [...this.camp.built, ...(this.lands[isle.id] ? [{ x: this.wake.x, z: this.wake.y }] : [])]) this.chart.look(s.x, s.z, 26);
+    for (const l of this.world.veins.save()) if (l?.taken) this.chart.note(`filon:${l.n}`, l.x, l.z);
+  }
+  /** Marcher dresse la carte : ce que l'on voit d'ici, et ce que l'on trouve en chemin. */
+  private mapOut(dt: number): void {
+    if ((this.surveyIn -= dt) > 0) return;
+    this.surveyIn = 0.3;
+    const { chart, eye } = this, h = heightAt(eye.x, eye.z), near = (x: number, z: number, r: number) => Math.hypot(eye.x - x, eye.z - z) < r;
+    chart.look(eye.x, eye.z, outlook(eye.y - 1.7, jungle(eye.x, eye.z, h)));
+    // La longue-vue dévoile l'endroit que l'on vise.
+    if (this.spying && this.zoom > 0.8) for (let d = 20; d < 170; d += 4) {
+      const x = eye.x + this.forward.x * d, z = eye.z + this.forward.z * d;
+      if (heightAt(x, z) < eye.y + this.forward.y * d) continue;
+      if (heightAt(x, z) > 0) chart.look(x, z, 15);
+      break;
+    }
+    const lodes = this.world.veins.save();
+    chart.prune(lodes);
+    for (const l of lodes) if (l && near(l.x, l.z, 11) && chart.note(`filon:${l.n}`, l.x, l.z)) this.later(1.5, () => this.toast(this.touch ? 'Une veine dans la roche. Tu la notes sur ta carte, dans le carnet.' : 'Une veine dans la roche. Tu la notes sur ta carte (N).'));
+    const well = springAt();
+    if (well && near(...well, 9)) chart.note('lieu:source', ...well);
+    if (WRECKED && near(WRECK.x, WRECK.z, 60)) chart.note('lieu:epave', WRECK.x, WRECK.z);
+    if (isle.id === 'grande') for (const s of SIGHTS) if (near(s.x, s.z, s.radius + 4)) chart.note(`lieu:${s.id}`, s.x, s.z);
+    if (isle.far && near(plan().relic.x, plan().relic.z, 16)) chart.note('lieu:vestige', plan().relic.x, plan().relic.z);
+  }
+  /** Les cartes à montrer : celle d'ici d'abord, puis celles des îles d'où l'on vient. */
+  private sheets(): Sheet[] {
+    const here = this.snapshot().lands[isle.id]!, { home, parts } = this.raft;
+    // La carte s'arrête un peu au large : au-delà, il n'y a que de l'eau.
+    const wide = (id: Place) => (id === 'epave' ? 0.88 : 0.7), others = (Object.keys(this.lands) as Place[]).filter((id) => id !== isle.id).map((id): Sheet => {
+      const land = this.lands[id]!, { size, name } = isleOf(id, this.seed);
+      let chart = this.shelf.get(id);
+      if (!chart) {
+        this.shelf.set(id, (chart = new Chart(size, land.chart)));
+        if (chart.blank) for (const s of [...land.camp, ...(land.wake ? [{ x: land.wake[0], z: land.wake[1] }] : [])]) chart.look(s.x, s.z, 26);
+      }
+      return { id, name, size, view: size * wide(id), seed: this.seed, chart, signs: signsOf(id, this.seed, land, chart.notes) };
+    });
+    return [{
+      id: isle.id, name: isle.name, size: isle.size, view: isle.size * wide(isle.id), seed: this.seed, chart: this.chart, signs: signsOf(isle.id, this.seed, here, this.chart.notes, parts.length ? { x: home.x, z: home.y } : null),
+      here: { x: this.eye.x, z: this.eye.z, yaw: Math.atan2(this.forward.x, this.forward.z) },
+    }, ...others];
   }
 
   /** De quel côté se trouve un point, dit comme on le dirait. */
@@ -1346,6 +1418,38 @@ export class Game {
   }
 
   /** Celle qui te suivait est entrée. */
+  /** L'enclos se reprend ; les bêtes sortent, et suivent jusqu'au prochain. */
+  private unpen(pen: Structure): void {
+    if (this.drove) return this.toast('D’autres bêtes attendent déjà un enclos. Installe-les d’abord.');
+    const herd = pen.herd!, { many } = STOCK[herd.species];
+    this.drove = { x: pen.x, z: pen.z, herd, loose: true };
+    this.animals.shift(pen, this.drove);
+    delete pen.herd;
+    this.dismantle(pen, -1);
+    this.toast(herd.n > 1 ? `Les ${many} sortent une à une et se rangent derrière toi. Un enclos posé près d’elles, et elles y rentreront.` : 'La bête sort et se range derrière toi. Un enclos posé près d’elle, et elle y rentrera.');
+  }
+  /** La bande marche dans tes pas, t'attend si tu t'éloignes, et entre dans le premier enclos où il y a de la place. */
+  private herdOn(dt: number): void {
+    const { drove, eye } = this;
+    if (!drove) return;
+    const dx = eye.x - drove.x, dz = eye.z - drove.z, d = Math.hypot(dx, dz);
+    if (d > 3.4 && d < 26 && !this.player.aboard && !this.player.perched) {
+      const step = Math.min(d - 3.4, dt * Math.min(5, 1 + d * 0.5)), x = drove.x + (dx / d) * step, z = drove.z + (dz / d) * step;
+      if (heightAt(x, z) > seaAt(x, z) - 0.2) [drove.x, drove.z] = [x, z];
+    }
+    const { herd } = drove, pen = this.camp.pens.find((s) => room(s.herd, herd.species) && Math.hypot(s.x - drove.x, s.z - drove.z) < PEN.r + 3);
+    if (!pen) return;
+    const old = pen.herd, n = old ? Math.min(herd.n, STOCK[herd.species].most - old.n) : herd.n;
+    if (old) old.n += n;
+    else pen.herd = { ...herd, n };
+    this.animals.shift(drove, pen, n);
+    herd.n -= n;
+    if (herd.n < 1) this.drove = null;
+    this.camp.settleWater();
+    this.toast(this.drove ? 'L’enclos est plein. Le reste de la bande te suit toujours.' : 'Elles reconnaissent la barrière, et la passent une à une.');
+    this.saveState();
+  }
+
   private penned(pen: Structure, species: Stock): void {
     if (pen.herd?.n) pen.herd.n++;
     else pen.herd = founded(species, this.climate.days);
@@ -1787,6 +1891,8 @@ export class Game {
       if (like.length) this.receive(matter, like.length);
       if (target.natural && Math.random() < 0.2 * this.skill('glane')) this.receive(matter);
       this.gain(matter);
+      const root = target.native ? matter.key : matter.key.split('~')[0];
+      if (target.natural && !target.afloat && this.rare.has(root)) this.chart.note(`m:${root}`, home.x, home.z);
       if (matter === BASES.etoile) this.discover('etoiles');
       if (!this.held && !this.free) this.hold(matter);
       return;
@@ -1926,15 +2032,16 @@ export class Game {
 
   /** Le geste découle des aptitudes de l'objet et de ce qui est devant le joueur. */
   private findGesture(): Gesture | null {
-    return this.folkGesture() ?? this.yardGesture() ?? this.matGesture() ?? this.stoneGesture() ?? this.veinGesture() ?? this.ownGesture() ?? (this.held ? null : this.undoGesture(false)) ?? this.suggest() ?? this.undoGesture();
+    return this.folkGesture() ?? this.yardGesture() ?? this.matGesture() ?? this.stoneGesture() ?? this.veinGesture() ?? this.ownGesture() ?? (this.held ? null : this.undoGesture(false) ?? (this.free ? this.shiftGesture() : null)) ?? this.suggest() ?? this.undoGesture();
   }
 
   /** Un grand ouvrage en chantier : y porter ce qui convient, hisser avec les autres, ou refuser l'endroit tant que rien n'est posé. */
   private yardGesture(): Gesture | null {
     const { settlers } = this.world, m = this.held, days = this.climate.days;
-    if (!settlers || this.player.aboard || !settlers.yardAhead(this.eye, this.forward)) return null;
+    if (!settlers || this.player.aboard) return null;
+    if (!settlers.yardAhead(this.eye, this.forward)) return null;
     const { rules } = settlers, yard = rules.yard!, at = new THREE.Vector3(yard.x, heightAt(yard.x, yard.z) + 0.4, yard.z);
-    if (gathered(rules.seed, yard)) return { label: 'Hisser avec eux', motion: 'prendre', again: true, run: () => {
+    if (gathered(rules.seed, yard)) return { label: yard.down ? 'Démonter avec eux' : 'Hisser avec eux', motion: 'prendre', again: true, run: () => {
       if (!rules.yard) return;
       this.sound.play('batir');
       this.effects.particles.burst('poussiere', at, 5);
@@ -1953,16 +2060,50 @@ export class Game {
     } };
     if (m) return null;
     // Mains vidées exprès, sur un tracé encore intact : on n'est pas venu pour porter.
+    if (yard.down) return null;
     const fit = this.free && untouched(yard) ? null : this.bag.list().map((s) => s.matter).find((x) => !x.plan && rules.suits(x));
     if (fit) return { label: `Prendre : ${fit.name}`, run: () => this.hold(fit) };
     return !untouched(yard) ? null : { label: 'Arracher les piquets', motion: 'prendre', run: () => {
+      const kept = yard.kept;
       if (!rules.uproot(days)) return;
       this.sound.play('creuser');
       settlers.refresh();
-      this.toast('Tu roules la corde. Ils haussent les épaules, sans fâcherie : ce sera ailleurs.');
+      this.toast(kept ? 'Tu roules la corde. Les fagots attendent : montre-leur une autre place.' : 'Tu roules la corde. Ils haussent les épaules, sans fâcherie : ce sera ailleurs.');
       this.saveState();
     } };
   }
+
+  /** Mains vidées exprès : demander qu'un grand ouvrage aille ailleurs, puis montrer où. */
+  private shiftGesture(): Gesture | null {
+    const { settlers } = this.world;
+    if (!settlers || this.player.aboard || this.player.perched) return null;
+    const { rules } = settlers, own = this.undoGesture();
+    if (own) return own;
+    const yaw = Math.atan2(-this.forward.x, -this.forward.z), spot = settlers.place(...this.ahead(4.2), yaw);
+    if (spot && !spot.far) return { label: `Planter ici : ${TITLES[spot.kind]}`, motion: 'poser', run: () => {
+      if (!spot.fits) return this.toast('Ils secouent la tête : trop de pente, ou trop de choses autour. Il lui faut un sol plat et dégagé.');
+      if (!rules.replant(spot.at)) return;
+      this.sound.play('batir');
+      settlers.refresh();
+      this.toast('Les piquets sont plantés, et les fagots suivent. Tout y est : il n’y a plus qu’à hisser.');
+      this.saveState();
+    } };
+    const work = settlers.workAhead(this.eye, this.forward);
+    if (!work || !rules.people) return null;
+    return { label: `Faire déplacer : ${TITLES[work.kind]}`, motion: 'prendre', run: () => {
+      if (rules.yard || rules.bundle) return this.toast('Ils ont déjà un chantier sur les bras. Un seul à la fois.');
+      if (this.asked.n !== work.n || this.climate.days - this.asked.at > 0.02) {
+        this.asked = { n: work.n, at: this.climate.days };
+        return this.toast('Tu montres l’ouvrage, puis l’horizon. Ils hésitent : le démonter, vraiment ? Refais le geste, s’ils ont bien compris.');
+      }
+      if (!rules.lower(work.n)) return;
+      this.sound.play('batir');
+      settlers.refresh();
+      this.toast('Ils ont compris. On va le descendre pièce par pièce, sans rien casser. Un coup de main irait plus vite.');
+      this.saveState();
+    } };
+  }
+  private asked = { n: -1, at: 0 };
 
   /** La natte de passage : regarder ce qui y est posé, ou proposer en échange ce qu'on tient. */
   private matGesture(): Gesture | null {
@@ -2149,7 +2290,7 @@ export class Game {
       } else this.camp.undo(plot, -1);
       this.saveState();
     } };
-    const hearth = ground && (this.camp.near('four', this.eye, 2.3, this.forward) ?? this.camp.near('fumoir', this.eye, 2.3, this.forward) ?? this.camp.near('foyer', this.eye, 2, this.forward) ?? this.camp.near('puits', this.eye, 2, this.forward) ?? this.camp.near('ponton', this.eye, 2, this.forward) ?? this.camp.near('citerne', this.eye, 2.2, this.forward) ?? this.camp.near('reverbere', this.eye, 1.9, this.forward) ?? this.camp.near('conduite', this.eye, 2.3, this.forward) ?? this.camp.near('roue', this.eye, 3.6, this.forward) ?? [this.camp.penNear(this.eye, 1.2, this.forward)].find((s) => s && !s.herd));
+    const hearth = ground && (this.camp.near('four', this.eye, 2.3, this.forward) ?? this.camp.near('fumoir', this.eye, 2.3, this.forward) ?? this.camp.near('foyer', this.eye, 2, this.forward) ?? this.camp.near('puits', this.eye, 2, this.forward) ?? this.camp.near('ponton', this.eye, 2, this.forward) ?? this.camp.near('citerne', this.eye, 2.2, this.forward) ?? this.camp.near('reverbere', this.eye, 1.9, this.forward) ?? this.camp.near('conduite', this.eye, 2.3, this.forward) ?? this.camp.near('roue', this.eye, 3.6, this.forward) ?? [this.camp.penNear(this.eye, 1.2, this.forward)][0]);
     if (hearth && hearth.blown) return { label: 'Reprendre le soufflet', motion: 'prendre', run: () => {
       if (hearth.batch?.length) return this.toast('Une fournée est en cours : il doit souffler jusqu’au bout.');
       this.receive(hearth.blown!);
@@ -2158,7 +2299,7 @@ export class Game {
       this.sound.play('batir');
       this.saveState();
     } };
-    if (hearth && !this.effects.fireNear(new THREE.Vector3(hearth.x, 0, hearth.z), 0.6)) return { label: `Démonter : ${hearth.matter.name}`, motion: 'prendre', run: () => (hearth.batch?.length ? this.toast(hearth.matter.plan === 'fumoir' ? 'La claie est encore chargée.' : 'Une fournée est encore dedans.') : this.dismantle(hearth, -1)) };
+    if (hearth && !this.effects.fireNear(new THREE.Vector3(hearth.x, 0, hearth.z), 0.6)) return { label: `Démonter : ${hearth.matter.name}`, motion: 'prendre', run: () => (hearth.herd ? this.unpen(hearth) : hearth.batch?.length ? this.toast(hearth.matter.plan === 'fumoir' ? 'La claie est encore chargée.' : 'Une fournée est encore dedans.') : this.dismantle(hearth, -1)) };
     const s = this.camp.shelterNear(this.eye.x, this.eye.z, 2.8);
     if (!s) return null;
     const i = this.camp.aimed(s, this.eye, this.forward), name = (s.parts?.[i]?.matter ?? s.matter).name;
@@ -2832,7 +2973,7 @@ export class Game {
       lands: {
         ...this.lands,
         [isle.id]: {
-          ...(isle.far && this.started && { met: true as const }), lodes: this.world.veins.save(), ...(this.world.arrivals.found.size && { found: [...this.world.arrivals.found] }), ...(this.world.awakening && { waking: this.world.awakening.circle.toJSON() }), ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), ...(this.world.settlers?.rules.folk.length && { village: this.world.settlers.rules.toJSON() }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
+          ...(isle.far && this.started && { met: true as const }), lodes: this.world.veins.save(), ...(this.world.arrivals.found.size && { found: [...this.world.arrivals.found] }), ...(this.world.awakening && { waking: this.world.awakening.circle.toJSON() }), ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), ...(this.world.settlers?.rules.folk.length && { village: this.world.settlers.rules.toJSON() }), chart: this.chart.save(), ...(this.drove && { drove: { x: +this.drove.x.toFixed(2), z: +this.drove.z.toFixed(2), herd: this.drove.herd } }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
           // Ce qui vole ou flotte encore est gardé là où il finira.
           left: [...this.items.pickups.filter((p) => !p.natural && !p.tag).map(({ matter, home }) => [matter, home.x, home.z, this.camp.floorAt(home.x, home.z, home.y, 0.05, true) === null ? undefined : home.y] as const), ...this.thrown.map((t) => [t.matter, ...this.ashore(t.object.position.x, t.object.position.z)] as const)]
             .slice(-MAX_LEFT).map(([m, x, z, y]) => [m, +x.toFixed(2), +z.toFixed(2), ...(y === undefined ? [] : [+y.toFixed(2)])] as [Matter, number, number, number?]),
@@ -2874,6 +3015,7 @@ export class Game {
       }
     });
     each(land?.camp ?? [], (b) => this.camp.place(b as Structure));
+    if (land?.drove) this.drove = { ...land.drove, loose: true };
     if (land?.wake) this.wake.fromArray(land.wake);
     each(land?.left ?? [], ([m, x, z, y]) => this.items.drop(m, x, z, false, false, undefined, y));
     const { x, z, parts } = s.raft, beach = [4, -6, 9, -11, 14].map((bx): [number, number] => [bx, shoreZ(bx) + 1]);

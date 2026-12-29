@@ -55,3 +55,15 @@ export function setIsle(id: IsleId, seed = 0): void {
   isle = isleOf(id, seed);
   WORLD_SIZE = isle.size;
 }
+
+/** Le temps d'un calcul, sur une autre île ; celle qui est chargée revient aussitôt, inchangée. */
+export function visiting<T>(id: IsleId, seed: number, run: () => T): T {
+  const here = isle;
+  setIsle(id, seed);
+  try {
+    return run();
+  } finally {
+    isle = here;
+    WORLD_SIZE = here.size;
+  }
+}

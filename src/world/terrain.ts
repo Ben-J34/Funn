@@ -91,6 +91,9 @@ export function settleSpring(built: readonly { x: number; z: number }[]): [numbe
   return (spring = isle.id === 'grande' ? null : (isle.far ? large.plan().springs : SPRINGS).find(([x, z]) => built.every((s) => Math.hypot(s.x - x, s.z - z) > 3.4)) ?? null);
 }
 
+/** Où sourd la source de cette île, s'il y en a une. */
+export const springAt = (): [number, number] | null => spring;
+
 /** Eau douce : la source, là où il y en a une, la rivière de la grande île avant que le lagon ne la sale, les mares d'un marais. */
 export function freshAt(x: number, z: number): boolean {
   if (spring && Math.hypot(x - spring[0], z - spring[1]) < SPRING_R + 0.2) return true;

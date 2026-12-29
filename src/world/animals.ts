@@ -107,7 +107,7 @@ export interface Animal {
   leap?: { from: THREE.Vector3; to: THREE.Vector3; t: number };
 }
 /** Un enclos, tel que les bêtes le voient. */
-export interface Pen { x: number; z: number; herd?: Herd }
+export interface Pen { x: number; z: number; herd?: Herd; /** Une bande en chemin, sans barrière : son milieu avance avec toi. */ loose?: true }
 
 const RETURN = 150;
 /** Le temps de rouler sur le flanc. */
@@ -310,6 +310,14 @@ export class Animals {
   get follower(): Animal | null {
     return this.list.find((a) => a.tame) ?? null;
   }
+  /** Les bêtes d'un enclos passent dans un autre, ou sur le chemin, sans disparaître. */
+  shift(from: Pen, to: Pen, n = Infinity): void {
+    for (const a of this.list) if (a.pen === from && a.falling <= 0 && n-- > 0) {
+      a.pen = to;
+      a.home.x += to.x - from.x;
+      a.home.y += to.z - from.z;
+    }
+  }
   /** On en prend une dans l'enclos : elle tombe sur place. */
   cull(pen: Pen): THREE.Vector3 | null {
     const a = this.list.find((b) => b.pen === pen && b.falling <= 0);
@@ -353,7 +361,7 @@ export class Animals {
   /** Celle qui suit marche dans tes pas ; près d'un enclos où il reste de la place, elle y entre. */
   private follow(a: Animal, dx: number, dz: number, d: number): number {
     const p = a.object.position, species = a.species as Stock;
-    const pen = this.pens().find((q) => room(q.herd, species) && Math.hypot(q.x - p.x, q.z - p.z) < PEN.r + 2.4);
+    const pen = this.pens().find((q) => !q.loose && room(q.herd, species) && Math.hypot(q.x - p.x, q.z - p.z) < PEN.r + 2.4);
     if (pen) {
       a.tame = false;
       a.bites = 0;
@@ -367,6 +375,15 @@ export class Animals {
     a.yaw = Math.atan2(-dx, -dz);
     a.state = d > 2.3 ? 'marche' : 'repos';
     return d > 7 ? a.kind.flee * 0.85 : d > 2.3 ? Math.max(1.5, d * 0.62) : 0;
+  }
+
+  /** Une bête menée rejoint sa bande, chacune à sa place ; une fois rendue, elle broute. Null : elle fait ce qu'elle veut. */
+  private join(a: Animal, pen: Pen): number | null {
+    const p = a.object.position, turn = a.nerve * 47, wide = pen.loose ? 1.5 : 0.8, x = pen.x + Math.sin(turn) * wide - p.x, z = pen.z + Math.cos(turn) * wide - p.z, d = Math.hypot(x, z);
+    if (d < (pen.loose ? 1.3 : 0.5)) return null;
+    a.yaw = Math.atan2(x, z);
+    a.state = 'marche';
+    return Math.min(a.kind.flee * 0.85, Math.max(0.9, d * 0.8));
   }
 
   private readonly haunts: Record<'sarcelle' | 'heron' | 'faisan', [number, number][]> = { sarcelle: [], heron: [], faisan: [] };
@@ -836,7 +853,7 @@ export class Animals {
         return;
       }
     }
-    const led = a.tame ? this.follow(a, dx, dz, d) : a.species === 'renard' && !wake && !busy ? this.prowl(a, dt) : null;
+    const led = a.tame ? this.follow(a, dx, dz, d) : a.pen && (a.pen.loose || Math.hypot(p.x - a.pen.x, p.z - a.pen.z) > PEN.r - 0.4) ? this.join(a, a.pen) : a.species === 'renard' && !wake && !busy ? this.prowl(a, dt) : null;
     if (a.gone > 0) return;
     const wanted = led !== null ? led : a.state === 'repos' || (wake && a.state === 'marche') ? 0 : a.state === 'marche' ? k.walk * a.dash : k.flee * (0.85 + a.nerve * 0.2) * (a.state === 'charge' ? 1.05 : 1);
     a.pace += (wanted - a.pace) * (1 - Math.exp(-dt * (busy ? 9 : 5)));
@@ -847,7 +864,9 @@ export class Animals {
       // Contourne : le premier cap libre, du plus droit au plus détourné.
       for (const turn of [0, 0.5, -0.5, 1.1, -1.1, 1.8, -1.8, 2.6]) {
         const yaw = a.yaw + turn, x = p.x + Math.sin(yaw) * look, z = p.z + Math.cos(yaw) * look;
-        if (a.pen ? Math.hypot(x - a.pen.x, z - a.pen.z) > PEN.r - 0.5 : (!a.tame && !k.lives(x, z)) || (a.tame && heightAt(x, z) < seaAt(x, z) - 0.3) || this.rock(x, z)) continue;
+        // Dans l'enclos, on n'en sort pas ; d'où que l'on vienne, on y rentre.
+        const out = a.pen && !a.pen.loose ? Math.hypot(x - a.pen.x, z - a.pen.z) : 0;
+        if (out > PEN.r - 0.5 ? out > Math.hypot(p.x - a.pen!.x, p.z - a.pen!.z) : a.pen ? a.pen.loose && (heightAt(x, z) < seaAt(x, z) - 0.3 || this.rock(x, z)) : (!a.tame && !k.lives(x, z)) || (a.tame && heightAt(x, z) < seaAt(x, z) - 0.3) || this.rock(x, z)) continue;
         a.yaw = yaw;
         clear = true;
         break;

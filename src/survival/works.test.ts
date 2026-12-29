@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { Bag } from '../craft/bag';
 import { assemble } from '../craft/assemble';
 import { BASES, type Matter } from '../craft/matter';
-import { bring, coursesOf, fitYard, gathered, heave, kindAt, mastRank, missing, readWorks, readYard, tally, together, untouched, type Yard } from './works';
+import { bring, coursesOf, fitYard, gathered, heave, kindAt, lowering, mastRank, missing, moved, readWorks, readYard, tally, together, untouched, type Yard } from './works';
 
 const open = (seed: number, n: number): Yard => ({ n, x: 1, z: 2, yaw: 0, stage: 0, got: coursesOf(seed, n)[0].needs.map(() => 0), toil: 0 });
 const plain = Object.values(BASES);
@@ -79,4 +79,27 @@ it('se relit, et remet à sa mesure un chantier abîmé', () => {
   expect(gathered(5, odd)).toBe(true);
   expect(readWorks([{ n: 0, x: 1, z: 1, yaw: 0 }, { n: 0, x: 2, z: 2, yaw: 0 }, { n: 1.5, x: 1, z: 1, yaw: 0 }, null, 'x'])).toEqual([{ n: 0, x: 1, z: 1, yaw: 0 }]);
   expect(readWorks('x')).toEqual([]);
+});
+
+it('se démonte sans rien perdre, puis se rebâtit ailleurs avec les mêmes pièces', () => {
+  for (const n of [0, 1, 2, 7]) {
+    const down = lowering(5, { n, x: 3, z: 4, yaw: 1 }), steps = coursesOf(5, n).length;
+    expect([gathered(5, down), untouched(down), bring(5, down, BASES.bois), tally(5, down)]).toEqual([true, false, false, '']);
+    const said: string[] = [], again = () => fitYard(5, readYard(JSON.parse(JSON.stringify(down)))!);
+    expect(again()).toEqual(down);
+    let down_ = 0;
+    for (; down_ < 90 && said.at(-1) !== 'defait'; down_++) {
+      const t = heave(5, down, 0.1);
+      if (t) said.push(t);
+      if (t === 'descend') expect(again()).toEqual(down);
+    }
+    expect(said).toEqual([...Array(steps - 1).fill('descend'), 'defait']);
+    const up = moved(5, { n, x: 30, z: 4, yaw: 1 });
+    expect([gathered(5, up), untouched(up), bring(5, up, BASES.bois)]).toEqual([true, true, false]);
+    expect(fitYard(5, readYard(JSON.parse(JSON.stringify(up)))!)).toEqual(up);
+    let up_ = 0, end = null;
+    for (; up_ < 200 && end !== 'fini'; up_++) end = heave(5, up, 0.1);
+    expect(end).toBe('fini');
+    expect(down_).toBeLessThan(up_);
+  }
 });
