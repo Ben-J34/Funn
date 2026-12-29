@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { assemble } from './assemble';
 import { BASES } from './matter';
-import { MAX_RAFT_PARTS, paceUnder, raftSpot, raftState } from './raft';
+import { CRAFTS, MAX_RAFT_PARTS, paceUnder, raftSpot, raftState, refloat } from './raft';
 
 it('va plus vite et plus haut avec de l’instable', () => {
   const { bois, liane, algue } = BASES;
@@ -37,4 +37,32 @@ it('trouve toujours une place à une meilleure pièce', () => {
   expect(raftState(crowded.map((p, i) => (i === at ? sail : p))).ready).toBe(true);
   expect(raftSpot(crowded, liane)).toBeNull();
   expect(raftSpot([...base, sail, sail], sail)).toBeNull();
+});
+
+it('passe du radeau à la pirogue, puis au voilier, sans rien perdre', () => {
+  const { bois, liane, bambou, toile, resine, cuivre } = BASES, make = (...p: (typeof bois)[]) => assemble(p).item;
+  const solid = make(bois, bois, bois, liane), hollow = make(bambou, bambou, bambou, liane), sail = make(toile, toile, bois, liane), claie = make(bois, bois, liane), helm = make(claie, bois, bois, liane);
+  const ribs = make(bois, bois, liane, liane), nailed = make(cuivre, bois, bois), pirogue = make(ribs, toile, toile, resine), voilier = make(ribs, nailed, nailed, resine);
+  expect([pirogue.plan, voilier.plan]).toEqual(['pirogue', 'voilier']);
+  const raft = [solid, solid, hollow, liane, liane, sail, sail, helm], one = refloat(raft, pirogue), two = refloat(one.parts, voilier);
+  expect(one.parts.length + one.back.length).toBe(raft.length + 1);
+  // Elle garde le meilleur flotteur, une voile et le gouvernail.
+  expect(one.parts).toEqual(expect.arrayContaining([pirogue, hollow, sail, helm]));
+  expect(one.back.filter((p) => p === solid)).toHaveLength(2);
+  expect(two.back).toEqual(expect.arrayContaining([pirogue, hollow]));
+  const s = [raft, one.parts, [...two.parts, sail]].map(raftState);
+  expect(s.map((x) => x.ready)).toEqual([true, true, true]);
+  expect(s.map((x) => x.kind)).toEqual(['radeau', 'pirogue', 'voilier']);
+  expect(s[1].speed).toBeGreaterThan(s[0].speed);
+  expect(s[2].speed).toBeGreaterThan(s[1].speed);
+  expect(s[2].load).toBeGreaterThan(s[1].load);
+  expect(CRAFTS.voilier.days).toBeLessThan(CRAFTS.pirogue.days);
+  // Vent debout, c'est la coque bordée qui perd le moins.
+  const lost = s.map((x) => paceUnder(x, -1, 1) / paceUnder(x, 0, 1));
+  expect(lost[2]).toBeGreaterThan(lost[1]);
+  expect(raftState([pirogue]).ready).toBe(false);
+  expect(raftSpot([pirogue], hollow)).toBe(-1);
+  expect(raftSpot([pirogue, solid], hollow)).toBe(1);
+  expect(raftSpot([voilier], hollow)).toBeNull();
+  expect(raftSpot([voilier], pirogue)).toBeNull();
 });

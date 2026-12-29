@@ -5,13 +5,13 @@ import { BELT_SIZE, BELT_WIDE, Belt } from './craft/belt';
 import { BASES, type BaseId, type Matter } from './craft/matter';
 import { BRANCHES, ROLE_INFO, discovery, fits, rolesOf, type DiscoveryId } from './craft/plans';
 import { bake, filled, heatOf, milked, skinned, smoke } from './craft/kiln';
-import { FLOATS_NEEDED, fitsRaft, isFloat, isRaftPart, raftSpot } from './craft/raft';
+import { CRAFTS, FLOATS_NEEDED, craftOf, fitsRaft, isFloat, isHull, isRaftPart, raftSpot, type Craft } from './craft/raft';
 import { advice, kindOf, placeFor, slotOf, type ShelterState } from './craft/shelter';
 import { familyOf, isTool } from './craft/sort';
 import { might, stamina } from './craft/make';
 import { DULLEST, dulled, edged, honed, keenness, lasts, THINNEST, wearOf } from './craft/wear';
 import type { Ground, Sound } from './audio/sound';
-import { REFUSALS, eatenOnTheWay, epilogue, obstacle, passage, rations, tooHeavy, weigh } from './survival/voyage';
+import { REFUSALS, atSea, eatenOnTheWay, epilogue, obstacle, passage, rations, tooHeavy, weigh } from './survival/voyage';
 import { SAVE_KEY, STATE_KEY, crossTo, leaveWith, load, read, write, type Save } from './survival/save';
 import type { Climate } from './survival/climate';
 import { FLOOD, OMENS, TRACES, buried, washedUp, type Haul } from './survival/events';
@@ -464,7 +464,7 @@ export class Game {
     this.started = true;
     this.player.setActive(true);
     if (isle.id === 'grande' && !this.known.has('terre')) this.discover('terre');
-    else this.toast(this.from ? 'Tu tires le radeau au sec.' : this.known.size ? 'Tu reprends où tu en étais.' : 'Le froid gagne. Fouille la plage et les pins, puis ouvre l’atelier : deux choses dures, pour commencer.');
+    else this.toast(this.from ? `Tu tires ${CRAFTS[this.raft.state.kind].the} au sec.` : this.known.size ? 'Tu reprends où tu en étais.' : 'Le froid gagne. Fouille la plage et les pins, puis ouvre l’atelier : deux choses dures, pour commencer.');
     this.saveState();
   }
 
@@ -537,7 +537,7 @@ export class Game {
     this.raft.open = !stop;
     if (stop && r > isle.bar && !this.turned) {
       this.turned = true;
-      this.toast(stop === 'charge' ? tooHeavy(weight, most) : REFUSALS[stop]);
+      this.toast(stop === 'charge' ? tooHeavy(weight, most, CRAFTS[this.raft.state.kind].the) : REFUSALS[stop]);
     } else if (!stop && r > isle.bar + 12) this.leave();
   }
 
@@ -550,7 +550,7 @@ export class Game {
     const known = (ids: DiscoveryId[]) => ids.filter((id) => this.known.has(id)).length, all = BRANCHES.flatMap((b) => b.items.map((d) => d.id));
     const tale = first
       ? epilogue({ days: this.climate.days, night: this.climate.night, raft: this.raft.state, pages: known(['page1', 'page2', 'page3']), cabin: known(['cabane']) > 0, found: known(all), total: all.length })
-      : { lines: passage(to, this.climate.night), sum: '' };
+      : { lines: passage(to, this.climate.night, CRAFTS[this.raft.state.kind].days), sum: '' };
     const end = document.getElementById('end')!, row = document.createElement('div');
     const button = (text: string, run: () => void) => row.append(Object.assign(document.createElement('button'), { textContent: text, onclick: run }));
     button(first ? 'Suivre la fumée' : 'Poursuivre', () => this.voyage(to));
@@ -560,13 +560,13 @@ export class Game {
     end.hidden = false;
   }
 
-  /** Trois jours de mer : on mange en route, puis la page recharge l'autre île. Celle-ci reste comme elle est. */
+  /** Quelques jours de mer : on mange en route, puis la page recharge l'autre île. Celle-ci reste comme elle est. */
   private voyage(to: IsleId): void {
-    const eaten = eatenOnTheWay(this.bag.list());
+    const eaten = eatenOnTheWay(this.bag.list(), CRAFTS[this.raft.state.kind].rations);
     this.bag.take(eaten);
     for (const m of eaten) if (m.keeps) this.bag.add(m.keeps);
     keepFullscreen();
-    leaveWith(JSON.stringify(crossTo(this.snapshot(), to)), this.bag.serialize());
+    leaveWith(JSON.stringify(crossTo(this.snapshot(), to, CRAFTS[this.raft.state.kind].days)), this.bag.serialize());
   }
 
   /** Demi-tour : rien n'est perdu, ni le radeau, ni le sac. */
@@ -859,10 +859,10 @@ export class Game {
   /** Embarquer, débarquer, monter à l'épave ou en redescendre, si c'est possible ici. */
   private raftStep(): string | null {
     const r = this.raft, at = r.group.position, { foot, top } = LADDER;
-    if (this.player.perched) return Math.hypot(top.x - this.eye.x, top.z - this.eye.z) < 1.9 ? 'Regagner le radeau' : null;
+    if (this.player.perched) return Math.hypot(top.x - this.eye.x, top.z - this.eye.z) < 1.9 ? `Regagner ${CRAFTS[r.state.kind].the}` : null;
     if (WRECKED && this.player.aboard && Math.hypot(foot.x - at.x, foot.z - at.z) < 6.5) return 'Monter à bord';
     if (this.player.aboard) return r.depth < 1 ? 'Débarquer' : null;
-    return r.state.ready && Math.hypot(at.x - this.eye.x, at.z - this.eye.z) < 3 ? 'Embarquer' : null;
+    return r.state.ready && Math.hypot(at.x - this.eye.x, at.z - this.eye.z) < (r.state.kind === 'radeau' ? 3 : 3.8) ? 'Embarquer' : null;
   }
 
   /** Ce qui reste à fouiller devant soi, à bord de l'épave. */
@@ -1629,7 +1629,7 @@ export class Game {
       this.discover('bord');
       return;
     }
-    if (step === 'Regagner le radeau') return this.player.board(this.raft.group);
+    if (step.startsWith('Regagner')) return this.player.board(this.raft.group);
     if (step === 'Embarquer') this.player.board(this.raft.group);
     else this.player.land(this.raft.group.position.x, this.raft.group.position.z);
   }
@@ -2015,6 +2015,14 @@ export class Game {
   private raftGesture(m: Matter): Gesture | null {
     const { raft } = this, { x, z } = this.player.position, made = isRaftPart(m), { aboard } = this.player;
     if (!fitsRaft(m) || (aboard && !made)) return null;
+    const { the, a } = CRAFTS[raft.state.kind];
+    if (isHull(m)) {
+      const near = Math.hypot(raft.group.position.x - this.eye.x, raft.group.position.z - this.eye.z) < 5;
+      if (raft.exists && raftSpot(raft.parts, m) === null) return near ? { label: 'Mettre à l’eau', run: () => this.toast(`Tu as déjà mieux : ${the}.`) } : null;
+      if (raft.exists && near) return { label: `Remplacer ${the}`, motion: 'poser', run: () => this.refloat(m) };
+      if (raft.exists) return { label: `Où est ${the} ?`, run: () => this.toast(`Elle prendra la place de ce qui flotte déjà, pièce pour pièce : à ${Math.round(Math.hypot(raft.group.position.x - this.eye.x, raft.group.position.z - this.eye.z) / 0.7)} pas, ${this.bearing(raft.group.position.x, raft.group.position.z)}.`) };
+      return heightAt(x, z) < 0.6 ? { label: 'Mettre à l’eau', motion: 'poser', run: () => this.refloat(m) } : { label: 'Mettre à l’eau', run: () => this.toast('Il faut la porter au bord de la plage.') };
+    }
     if (!raft.exists) {
       if (!made) return null;
       if (!isFloat(m)) return { label: 'Fixer au radeau', run: () => this.toast('Il faut d’abord un radeau : des flotteurs, au bord de l’eau.') };
@@ -2025,12 +2033,12 @@ export class Game {
     const dx = raft.group.position.x - this.eye.x, dz = raft.group.position.z - this.eye.z, away = Math.hypot(dx, dz);
     if (away < 4) {
       const spot = raftSpot(raft.parts, m);
-      if (spot !== null) return { label: spot >= 0 && isFloat(m) && isFloat(raft.parts[spot]) ? 'Remplacer un flotteur' : 'Fixer au radeau', motion: 'poser', run: () => this.extendRaft(m) };
-      return made ? { label: 'Fixer au radeau', run: () => this.toast(isFloat(m) ? 'Cinq flotteurs, côte à côte : il n’y a plus de place. Un flotteur creux remplacerait un plein.' : 'Il en porte déjà assez.') } : null;
+      if (spot !== null) return { label: spot >= 0 && isFloat(m) && isFloat(raft.parts[spot]) ? 'Remplacer un flotteur' : `Fixer ${a}`, motion: 'poser', run: () => this.extendRaft(m) };
+      return made ? { label: `Fixer ${a}`, run: () => this.toast(isFloat(m) && raft.state.kind === 'voilier' ? 'Sa coque n’en a pas besoin.' : isFloat(m) && raft.state.kind === 'pirogue' ? 'Un seul bras posé sur l’eau suffit.' : isFloat(m) ? 'Cinq flotteurs, côte à côte : il n’y a plus de place. Un flotteur creux remplacerait un plein.' : 'Il en porte déjà assez.') } : null;
     }
     // Trop loin pour le voir : on dit de quel côté il attend.
-    return made ? { label: 'Où est le radeau ?', run: () => {
-      this.toast(`Cela se fixe au radeau, qui attend au bord de l’eau : à ${Math.round(away / 0.7)} pas, ${this.bearing(raft.group.position.x, raft.group.position.z)}.`);
+    return made ? { label: `Où est ${the} ?`, run: () => {
+      this.toast(`Cela se fixe ${a}, qui attend au bord de l’eau : à ${Math.round(away / 0.7)} pas, ${this.bearing(raft.group.position.x, raft.group.position.z)}.`);
     } } : null;
   }
 
@@ -2481,6 +2489,22 @@ export class Game {
     this.effects.ignite(logs, 420, 0.7);
   }
 
+  /** Une coque neuve : à l'eau, ou à la place de ce qui flottait, dont on garde voile et gouvernail. */
+  private refloat(m: Matter): void {
+    if (ebb.value > 0.2 && !this.raft.exists) return this.toast('La mer est trop loin. Attends qu’elle revienne.');
+    if (!this.raft.exists && !this.raft.launch(...this.ahead(2.6))) return this.toast('La mer brise trop fort ici.');
+    if (!this.spend(m)) return;
+    this.sound.play('eau');
+    const back = this.raft.refloat(m), { ready, sails, helm } = this.raft.state, kind = m.plan as Craft;
+    for (const p of back) this.receive(p);
+    if (back.length) this.announce([...new Set(back)].map((p) => `+ ${back.filter((q) => q === p).length} ${p.name}`).join('   '));
+    this.effects.particles.burst('embrun', this.raft.group.position.clone().setY(0.3), 26);
+    this.toast(kind === 'voilier' ? `Elle s’assied dans l’eau sans un bruit. ${sails ? 'La toile claque déjà.' : 'Il lui faut une voile, deux si tu peux.'}${helm ? '' : ' Et un gouvernail.'}`
+      : ready ? 'La coque file dès qu’on la touche. Le flotteur court à côté.' : 'Elle flotte comme une feuille, et roule au premier souffle. Il lui faudrait un bras posé sur l’eau.');
+    if (ready && kind === 'pirogue') this.discover('bras');
+    this.saveState();
+  }
+
   private extendRaft(m: Matter): void {
     if (!this.raft.exists && ebb.value > 0.2) return this.toast('La mer est trop loin. Attends qu’elle revienne.');
     if (!this.raft.exists && !this.raft.launch(...this.ahead(1.5))) return this.toast('La mer brise trop fort ici.');
@@ -2488,7 +2512,14 @@ export class Game {
     this.sound.play('eau');
     const { ready: wasReady, load } = this.raft.state, old = this.raft.fit(m, raftSpot(this.raft.parts, m) ?? -1);
     if (old) this.receive(old);
-    const { floats, ready, load: now } = this.raft.state;
+    const { floats, ready, load: now, kind } = this.raft.state;
+    if (kind !== 'radeau') {
+      if (ready && !wasReady) {
+        this.toast('Le flotteur mord l’eau, et la coque cesse de rouler.');
+        this.discover('bras');
+      } else if (!ready) this.toast(floats ? 'Le bras joue dans son logement : il faut le lier.' : 'Elle roule encore. Un flotteur au bout d’un bras la tiendrait.');
+      return this.saveState();
+    }
     if (ready && wasReady && isFloat(m)) this.toast(`Il s’enfonce moins : il porte ${now} kilos, au lieu de ${load}.${old ? ' Tu récupères l’ancien flotteur.' : ''}`);
     if (ready && !wasReady) {
       if (this.known.has('radeau')) this.toast('Il flotte, et il tient.');
@@ -2537,7 +2568,7 @@ export class Game {
     this.knacks = [...(s.knacks ?? [])];
     this.morning = Math.floor(s.days);
     this.diary.restore(s.diary);
-    if (s.from) this.diary.note(s.days, 'mer', isle.id === 'grande' ? 'Trois jours de mer, puis un lagon.' : 'Trois jours de mer, puis la plage à l’épave.');
+    if (s.from) this.diary.note(s.days, 'mer', `${atSea(CRAFTS[craftOf(s.raft.parts)].days)}, puis ${isle.id === 'grande' ? 'un lagon' : 'la plage à l’épave'}.`);
     this.from = s.from;
     this.oil = s.oil ?? LAMP_SECONDS;
     this.beasts.restore(s.beasts);
@@ -2559,7 +2590,7 @@ export class Game {
     if (land?.wake) this.wake.fromArray(land.wake);
     each(land?.left ?? [], ([m, x, z]) => this.items.drop(m, x, z));
     const { x, z, parts } = s.raft, beach = [4, -6, 9, -11, 14].map((bx): [number, number] => [bx, shoreZ(bx) + 1]);
-    if (parts.length && [...(x !== undefined && z !== undefined && isle.id === s.isle ? [[x, z] as [number, number]] : []), ...beach].some((p) => this.raft.launch(...p))) each(parts, (m) => this.raft.add(m));
+    if (parts.length && [...(x !== undefined && z !== undefined && isle.id === s.isle ? [[x, z] as [number, number]] : []), ...beach].some((p) => this.raft.launch(...p))) this.raft.rebuild(parts);
   }
 
   private syncBag(): void {

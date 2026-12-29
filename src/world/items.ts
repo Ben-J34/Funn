@@ -12,6 +12,7 @@ import { manner } from './drawn';
 import { drape, gain, rockMaterial, sway, woodMaterial } from './materials';
 import { rockGeometry } from './rocks';
 import { fishMaterial, fishShapes } from './fishes';
+import { model } from './hulls';
 import { heightAt, shoreZ, slopeAt } from './terrain';
 import type { Trunk } from './forest';
 import { TREES } from './plants';
@@ -659,6 +660,25 @@ export class Items {
         }
         shaft(0.8).position.y = 0.11;
         wrap(0, 0.17).position.y = 0.12;
+        return true;
+      }
+      case 'membrure': {
+        for (const z of [-0.05, 0.05]) shaft(1.6, 0, z);
+        for (const x of [-0.5, -0.17, 0.17, 0.5]) wrap(x, 0.2);
+        return true;
+      }
+      case 'bordage':
+        for (let i = 0; i < 3; i++) shaft(1.5, 0, (i - 1) * 0.13).scale.set(1.5, 0.55, 3.2);
+        for (const x of [-0.5, 0, 0.5]) {
+          const n = add(pick('cuivre', 'fer', 'ferbrut', 'etain', 'astre'));
+          n.scale.set(0.12, 0.3, 1.1);
+          n.position.set(x, 0.03, 0);
+        }
+        return true;
+      case 'pirogue':
+      case 'voilier': {
+        // La coque entière, bien plus petite : ce que l'on porte n'est qu'une idée de ce qu'elle sera.
+        for (const [geometry, look] of model(m.plan, m.plan === 'voilier' ? pick('bois', 'bambou') : pick('peau', 'toile', 'fougere', 'plume'), pick('bois', 'bambou'))) add(look).geometry = geometry;
         return true;
       }
       case 'ossature':

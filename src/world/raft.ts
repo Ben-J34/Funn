@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
 import type { Matter } from '../craft/matter';
-import { FLOATS_NEEDED, isFloat, paceUnder, raftState, type RaftState } from '../craft/raft';
+import type { BaseId } from '../craft/matter';
+import { FLOATS_NEEDED, isFloat, isHull, paceUnder, raftState, refloat, type RaftState } from '../craft/raft';
+import { HULLS, arms, hull, lid, rig } from './hulls';
 import { isle } from './isle';
 import type { Items } from './items';
 import { beachMask, heightAt } from './terrain';
@@ -27,7 +29,7 @@ export class Raft {
   private readonly velocity = new THREE.Vector2();
   private readonly helm = new THREE.Group();
   /** Les toiles, que le vent gonfle d'un côté ou de l'autre. */
-  private cloths: THREE.Mesh[] = [];
+  private cloths: { mesh: THREE.Mesh; aft: boolean }[] = [];
 
   constructor(private readonly items: Items, private readonly sea: (x: number, z: number) => number) {
     this.group.visible = false;
@@ -68,19 +70,62 @@ export class Raft {
     }
     const all = [...this.parts], old = all[at];
     all[at] = m;
+    this.rebuild(all);
+    return old;
+  }
+
+  /** Une coque prend la place de l'ancienne : rend ce qui n'y trouve plus d'emploi. */
+  refloat(m: Matter): Matter[] {
+    const { parts, back } = refloat(this.parts, m);
+    this.rebuild(parts);
+    return back;
+  }
+
+  /** Redessine tout, la coque d'abord : le reste s'y accroche. */
+  rebuild(all: readonly Matter[]): void {
     this.parts = [];
+    this.state = raftState([]);
+    this.helm.position.set(0, 0.34, -0.8);
+    this.group.userData.stand = [0, 0];
     this.cloths = [];
     this.helm.clear();
     this.group.clear();
     this.group.add(this.helm);
-    for (const p of all) this.add(p);
-    return old;
+    for (const p of [...all].sort((a, b) => Number(isHull(b)) - Number(isHull(a)))) this.add(p);
+  }
+
+  private readonly own = (g: THREE.BufferGeometry, look: BaseId): THREE.Mesh => {
+    const mesh = new THREE.Mesh(g, this.items.looks[look].mat);
+    mesh.castShadow = mesh.receiveShadow = true;
+    return mesh;
+  };
+  private pick(m: Matter, ids: BaseId[]): BaseId {
+    return ids.reduce((a, b) => ((m.content[b] ?? 0) > (m.content[a] ?? 0) ? b : a));
   }
 
   add(m: Matter): void {
     const same = this.parts.filter((p) => (isFloat(m) ? isFloat(p) : p.plan === m.plan)).length;
-    const o = this.items.mesh(m);
-    if (isFloat(m)) {
+    const kind = isHull(m) ? (m.plan as 'pirogue' | 'voilier') : this.state.kind, lines = kind === 'radeau' ? null : HULLS[kind], o = lines && (isHull(m) || m.plan === 'voile') ? new THREE.Group() : this.items.mesh(m);
+    if (isHull(m)) {
+      o.add(hull(m.plan as 'pirogue', this.own, m.plan === 'voilier' ? this.pick(m, ['bois', 'bambou']) : this.pick(m, ['peau', 'toile', 'fougere', 'plume']), this.pick(m, ['bois', 'bambou'])));
+      this.group.add(lid(m.plan as 'pirogue'));
+      this.helm.position.set(0, ...lines!.helm);
+      this.group.userData.stand = lines!.stand;
+    } else if (lines && isFloat(m)) {
+      o.rotation.y = Math.PI / 2;
+      o.position.set(-lines.arm, -0.14, 0);
+      o.scale.multiplyScalar(1.12);
+      const bars = arms(this.own, 'bois');
+      this.group.add(bars);
+    } else if (lines && m.plan === 'voile') {
+      const { group, cloth } = rig(kind as 'pirogue', same, this.own, this.pick(m, ['toile', 'peau', 'fougere']));
+      o.add(group);
+      this.cloths.push({ mesh: cloth, aft: true });
+    } else if (lines && m.plan !== 'gouvernail') {
+      // Les liens et le reste, lovés au fond, à la poupe.
+      const n = this.parts.length;
+      o.position.set(((n % 3) - 1) * lines.half * 0.32, lines.floor + 0.02, -1.1 - (n % 2) * 0.35);
+    } else if (isFloat(m)) {
       o.rotation.y = Math.PI / 2;
       o.position.set([0, -0.62, 0.62, -1.24, 1.24, 0][same % 6], -0.12, 0);
     } else if (m.plan === 'voile') {
@@ -118,7 +163,7 @@ export class Raft {
     cloth.computeVertexNormals();
     const id = (['toile', 'peau', 'fougere'] as const).find((k) => m.content[k]) ?? 'toile';
     const canvas = new THREE.Mesh(cloth, looks[id].mat);
-    this.cloths.push(canvas);
+    this.cloths.push({ mesh: canvas, aft: false });
     g.add(mast, yard, canvas);
     g.traverse((c) => (c.castShadow = true));
     return g;
@@ -162,13 +207,17 @@ export class Raft {
     this.helm.rotation.y += (Math.max(-0.6, Math.min(0.6, turn)) - this.helm.rotation.y) * (1 - Math.exp(-dt * 3));
 
     // Le vent apparent gonfle la toile ; quand il tombe, elle bat.
-    const full = (ax - v.x) * Math.sin(spin.y) + (az - v.y) * Math.cos(spin.y);
-    const want = Math.max(-1.25, Math.min(1.25, full * 0.45 + 0.1 * Math.sin(now * 5.3)));
-    for (const m of this.cloths) m.scale.z += ((Math.abs(want) < 0.15 ? 0.15 : want) - m.scale.z) * (1 - Math.exp(-dt * 3));
+    const wx = ax - v.x, wz = az - v.y, flap = 0.1 * Math.sin(now * 5.3), bend = (full: number) => Math.max(-1.25, Math.min(1.25, full * 0.45 + flap));
+    const breeze = bend(wx * Math.sin(spin.y) + wz * Math.cos(spin.y)), across = wx * Math.cos(spin.y) - wz * Math.sin(spin.y);
+    for (const { mesh: m, aft } of this.cloths) if (aft) {
+      // Une voile en long se creuse du côté sous le vent, même par vent de face.
+      const side = bend(across + Math.sign(across || 1) * 0.8);
+      m.scale.x += ((Math.abs(side) < 0.15 ? 0.15 : side) - m.scale.x) * (1 - Math.exp(-dt * 3));
+    } else m.scale.z += ((Math.abs(breeze) < 0.15 ? 0.15 : breeze) - m.scale.z) * (1 - Math.exp(-dt * 3));
 
-    const e = 0.8, c = Math.cos(spin.y) * e, d = Math.sin(spin.y) * e;
+    const e = this.state.kind === 'radeau' ? 0.8 : 1.5, c = Math.cos(spin.y) * e, d = Math.sin(spin.y) * e;
     const n = this.sea(p.x - d, p.z - c), s = this.sea(p.x + d, p.z + c), w = this.sea(p.x - c, p.z + d), o = this.sea(p.x + c, p.z - d);
-    const sink = Math.max(0, 1 - this.state.floats / FLOATS_NEEDED) * 0.12;
+    const sink = this.state.kind === 'radeau' ? Math.max(0, 1 - this.state.floats / FLOATS_NEEDED) * 0.12 : 0;
     const float = this.state.hover * (1 + 0.15 * Math.sin(now * 1.3));
     // La mer retirée, il repose sur le sable.
     p.y = Math.max((n + s + w + o) / 4 + 0.16 - sink, heightAt(p.x, p.z) + 0.14) + float;

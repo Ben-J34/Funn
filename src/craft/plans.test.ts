@@ -36,6 +36,7 @@ it('mène des matières brutes à la lance et au radeau, étape par étape', () 
     ['pelle', [pierre, bois, os, corde]], ['panier', [bois, liane, corde, liane]], ['fanal', [claie, toile, resine]], ['fumoir', [toit, claie]], ['bottes', [peau, peau, liane, corde]], ['longuevue', [loupe, loupe, peau, corde]],
     ['pic', [fonte, fonte, bois, corde]], ['soufflet', [peau, toile, claie]],
     ['outre', [peau, resine, liane]], ['citerne', [toile, graisse, bois, bambou]], ['conduite', [bambou, bois, bambou]], ['roue', [claie, claie, bois, corde]], ['enclos', [claie, corde, claie, claie]],
+    ['membrure', [bois, bois, liane, liane]], ['bordage', [cuivre, bois, bois]], ['pirogue', [make(bois, bois, liane, liane).item, toile, resine, toile]], ['voilier', [make(bois, bois, liane, liane).item, make(cuivre, bois, bois).item, make(cuivre, bois, bois).item, resine]],
     ['faucille', [eclat, eclat, corde]], ['pate', [epis, eau, epis]], ['potage', [eau, epis, igname]], ['fromage', [milked(eau.keeps!), sel]], ['reverbere', [make(claie, toile, resine).item, bois]],
   ];
   for (const [id, parts] of cases) {

@@ -5,7 +5,7 @@ import type { Matter, Use } from './matter';
  * Un plan décrit des rôles (un manche, une lame, un lien…) et un rôle se lit dans les propriétés :
  * toute matière qui convient fait l'affaire, y compris un objet déjà fabriqué.
  */
-export const ROLES = ['lame', 'dur', 'manche', 'lien', 'nappe', 'poix', 'terre', 'crochet', 'tige', 'verre', 'perle', 'cristal', 'vivre', 'metal', 'eau', 'moule', 'fonte', 'claie', 'torchis', 'toit', 'toitepais', 'lentille', 'grain', 'lait', 'fanal'] as const;
+export const ROLES = ['lame', 'dur', 'manche', 'lien', 'nappe', 'poix', 'terre', 'crochet', 'tige', 'verre', 'perle', 'cristal', 'vivre', 'metal', 'eau', 'moule', 'fonte', 'claie', 'torchis', 'toit', 'toitepais', 'membrure', 'bordage', 'lentille', 'grain', 'lait', 'fanal'] as const;
 export type Role = (typeof ROLES)[number];
 
 type Uses = Record<Use, number>;
@@ -13,7 +13,7 @@ type Uses = Record<Use, number>;
 /** Pièces d'ouvrage : elles ne valent plus que pour ce qu'elles sont, jamais comme simple lien ou simple nappe. */
 const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri', 'porte', 'coffre', 'gouvernail', 'balancier', 'nasse', 'salaison', 'parure',
   'four', 'potcru', 'pot', 'eau', 'potage', 'moulecru', 'moule', 'coulee', 'parcelle', 'soufflet', 'grenier', 'atelier', 'puits', 'ponton', 'fumoir', 'panier', 'fanal', 'bottes', 'longuevue',
-  'outre', 'citerne', 'roue', 'conduite', 'enclos', 'lait', 'fromage', 'pate', 'pain', 'reverbere'];
+  'outre', 'citerne', 'roue', 'conduite', 'enclos', 'lait', 'fromage', 'pate', 'pain', 'reverbere', 'membrure', 'bordage', 'pirogue', 'voilier'];
 
 /** Comment un rôle s'appelle, ce qu'on y cherche, et où. */
 export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string; where: string }> = {
@@ -38,6 +38,8 @@ export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string
   torchis: { name: 'torchis', many: 'torchis', sense: 'ce qui garnit un mur', where: 'tu sais déjà le faire' },
   toit: { name: 'toit', many: 'toits', sense: 'ce qui abrite', where: 'tu sais déjà le faire' },
   toitepais: { name: 'toit épais', many: 'toits épais', sense: 'ce qui abrite mieux', where: 'tu sais déjà le faire' },
+  membrure: { name: 'membrure', many: 'membrures', sense: 'la carcasse d’une coque', where: 'tu sais déjà la faire' },
+  bordage: { name: 'bordage', many: 'bordages', sense: 'des planches qui se tiennent', where: 'tu sais déjà le faire' },
   grain: { name: 'grain', many: 'grains', sense: 'sec et vivant à la fois : ce qui se moud et se garde', where: 'dans les hautes herbes, pour qui a de quoi les faucher' },
   lait: { name: 'lait', many: 'laits', sense: 'ce que donne une bête qui a confiance', where: 'dans un enclos nourri, un pot à la main' },
   fanal: { name: 'lampe close', many: 'lampes closes', sense: 'une flamme que le vent n’éteint pas', where: 'tu sais déjà la faire' },
@@ -70,6 +72,8 @@ const FITS: Record<Role, (m: Matter, u: Uses) => boolean> = {
   torchis: (m) => m.plan === 'torchis',
   toit: (m) => m.plan === 'toit',
   toitepais: (m) => m.plan === 'toitepais',
+  membrure: (m) => m.plan === 'membrure',
+  bordage: (m) => m.plan === 'bordage',
   // Une graine : assez vivante pour lever, assez sèche pour brûler.
   grain: (m) => !m.plan && !m.cooked && m.props.vivant >= 0.5 && m.props.inflammabilite >= 0.2 && m.props.inflammabilite < 0.5 && m.props.souplesse < 0.4 && m.props.durete < 0.4,
   lait: (m) => m.plan === 'lait',
@@ -77,7 +81,7 @@ const FITS: Record<Role, (m: Matter, u: Uses) => boolean> = {
   // Taillé et poli : dur sans la moindre souplesse, léger, et bien moins dur que ce que la terre donne brut.
   lentille: (m) => !m.plan && m.props.durete >= 0.65 && m.props.durete < 0.9 && m.props.souplesse <= 0.01 && m.mass <= 0.3 && m.props.vivant < 0.05,
 };
-const PIECE_ROLES: Role[] = ['lait', 'fanal', 'eau', 'moule', 'fonte', 'claie', 'torchis', 'toit', 'toitepais'];
+const PIECE_ROLES: Role[] = ['lait', 'fanal', 'eau', 'moule', 'fonte', 'claie', 'torchis', 'toit', 'toitepais', 'membrure', 'bordage'];
 
 /** Cette matière peut-elle tenir ce rôle ? */
 export const fits = (role: Role, m: Matter, u: Uses): boolean =>
@@ -91,7 +95,7 @@ const isSheet = (m: Matter) => m.props.souplesse >= 0.7 && m.props.vivant < 0.3 
 export type PlanId =
   | 'eclat' | 'corde' | 'foyer' | 'torche' | 'couteau' | 'hache' | 'masse' | 'lance' | 'abri' | 'manteau' | 'flotteur' | 'voile' | 'hamecon' | 'canne'
   | 'claie' | 'torchis' | 'mur' | 'toit' | 'toitepais' | 'toitetanche' | 'ossature' | 'litiere' | 'porte' | 'coffre' | 'rame' | 'gouvernail'
-  | 'balancier' | 'nasse' | 'salaison' | 'coupecoupe' | 'parure'
+  | 'membrure' | 'bordage' | 'pirogue' | 'voilier' | 'balancier' | 'nasse' | 'salaison' | 'coupecoupe' | 'parure'
   | 'grenier' | 'atelier' | 'puits' | 'ponton'
   | 'pelle' | 'panier' | 'fanal' | 'fumoir' | 'bottes' | 'longuevue'
   | 'four' | 'potcru' | 'potage' | 'moulecru' | 'coulee' | 'cognee' | 'houe' | 'pic' | 'soufflet'
@@ -100,7 +104,7 @@ export type PlanId =
   | 'pain' | 'lait' | 'pot' | 'eau' | 'moule' | 'fonte' | 'parcelle';
 
 /** Découvertes qui ne sont pas des objets, mais des gestes. */
-export type DiscoveryId = PlanId | 'source' | 'irrigation' | 'apprivoise' | 'betail' | 'faux' | 'bourg' | 'fil' | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte' | 'voisin' | 'village' | 'eveil' | 'age' | 'variete' | 'sauvage' | 'echouage' | 'maree' | 'banc' | 'etoiles' | 'filon' | 'alliage' | 'natte' | 'forge' | 'tombe';
+export type DiscoveryId = PlanId | 'bras' | 'source' | 'irrigation' | 'apprivoise' | 'betail' | 'faux' | 'bourg' | 'fil' | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte' | 'voisin' | 'village' | 'eveil' | 'age' | 'variete' | 'sauvage' | 'echouage' | 'maree' | 'banc' | 'etoiles' | 'filon' | 'alliage' | 'natte' | 'forge' | 'tombe';
 
 export interface Plan {
   id: PlanId;
@@ -130,6 +134,9 @@ export const PLANS: Plan[] = [
   { id: 'roue', name: 'Roue à eau', roles: ['claie', 'claie', 'manche', 'lien'], structure: true },
   { id: 'enclos', name: 'Enclos', roles: ['claie', 'claie', 'claie', 'lien'], structure: true },
   { id: 'citerne', name: 'Citerne', roles: ['nappe', 'poix', 'manche', 'manche'], structure: true },
+  { id: 'pirogue', name: 'Pirogue', roles: ['membrure', 'nappe', 'nappe', 'poix'] },
+  { id: 'voilier', name: 'Voilier', roles: ['membrure', 'bordage', 'bordage', 'poix'] },
+  { id: 'membrure', name: 'Membrure', roles: ['manche', 'manche', 'lien', 'lien'] },
   { id: 'pelle', name: 'Pelle', roles: ['dur', 'manche', 'manche', 'lien'] },
   { id: 'panier', name: 'Panier', roles: ['manche', 'lien', 'lien', 'lien'] },
   { id: 'longuevue', name: 'Longue-vue', roles: ['lentille', 'lentille', 'nappe', 'lien'] },
@@ -143,6 +150,7 @@ export const PLANS: Plan[] = [
   { id: 'coulee', name: 'Moule garni', roles: ['moule', 'metal', 'metal'], keeps: 'moule' },
   { id: 'pate', name: 'Pâte', roles: ['grain', 'grain', 'eau'], keeps: 'eau' },
   { id: 'potage', name: 'Potage', roles: ['eau', 'vivre', 'vivre'], portions: 2, keeps: 'eau' },
+  { id: 'bordage', name: 'Bordage', roles: ['metal', 'manche', 'manche'] },
   { id: 'faucille', name: 'Faucille', roles: ['lame', 'lame', 'lien'] },
   { id: 'conduite', name: 'Conduite', roles: ['tige', 'tige', 'manche'] },
   { id: 'outre', name: 'Outre', roles: ['nappe', 'poix', 'lien'] },
@@ -320,6 +328,11 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'bord', name: 'À bord', after: ['epave'], hint: 'Du côté où elle penche, un filet pend jusqu’à l’eau.', aid: 'Amène le radeau contre le côté le plus bas de la coque : le filet s’y grimpe.', note: 'Le pont tient encore. Tout n’a pas été emporté.' },
       { id: 'gouvernail', name: 'Gouvernail', after: ['voile', 'rame'], hint: 'Le vent pousse, mais il choisit la route. Une rame plus longue, fixée à la poupe, déciderait à sa place.', note: 'Une claie au bout de deux perches. Fixé au radeau, il tient le cap jusque dans la barre.' },
       { id: 'large', name: 'Le large', after: ['gouvernail', 'cap'], hint: 'Le cap est connu, le radeau obéit. Reste à choisir son jour, et à remplir le sac pour la route.', aid: 'Un gouvernail et une voile sur le radeau, un ciel calme, de quoi manger, un sac pas trop lourd. Puis droit sur le couchant.', note: 'La barre s’est ouverte. Tu sais maintenant que l’île se quitte.' },
+      { id: 'membrure', name: 'Membrure', after: ['radeau', 'gouvernail'], hint: 'Le radeau pousse l’eau devant lui. Une coque la fendrait ; il lui faut d’abord des côtes et une échine.', note: 'Deux perches ployées, deux liens. La carcasse d’une coque ; reste à l’habiller.' },
+      { id: 'pirogue', name: 'Pirogue', after: ['membrure'], hint: 'Sur des côtes, on tend une peau. Et ce qui colle ferme les coutures.', note: 'Une membrure, deux nappes, de la poix. Au bord de l’eau, elle remplace le radeau et garde sa voile et son gouvernail. Seule, elle roule.' },
+      { id: 'bras', name: 'Le bras de mer', after: ['pirogue'], hint: 'Si fine, elle se coucherait à la première lame. Il lui faudrait un bras posé sur l’eau.', aid: 'Un seul flotteur suffit, creux de préférence, tenu près de la pirogue ; puis un lien.', note: 'Le flotteur court à côté, et la coque ne roule plus. Deux jours de mer au lieu de trois.' },
+      { id: 'bordage', name: 'Bordage', after: ['pirogue', 'metal'], hint: 'La peau s’use au sel. Du bois plat tiendrait des années, si quelque chose de dur le clouait.', note: 'Deux perches fendues, un peu de métal en clous. De quoi border une coque.' },
+      { id: 'voilier', name: 'Voilier', after: ['bordage'], hint: 'Des côtes, des bordages des deux côtés, et de quoi fermer les joints.', note: 'Une membrure, deux bordages, de la poix. Il porte deux voiles, remonte le vent, et l’autre île n’est plus qu’à un jour.' },
     ],
   },
   {

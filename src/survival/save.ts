@@ -128,10 +128,10 @@ export function parse(text: string | null): Save | null {
 export const PASSAGE = 3;
 
 /** La même partie, trois jours plus tard, à l'aube, sur l'autre rive. L'île quittée reste comme on l'a laissée. */
-export function crossTo(s: Save, to: Place): Save {
+export function crossTo(s: Save, to: Place, sea = PASSAGE): Save {
   const { at: _, ...land } = ground(s.lands[to], to);
   return {
-    ...s, isle: to, from: s.isle, days: Math.floor(s.days - DAWN) + PASSAGE + DAWN,
+    ...s, isle: to, from: s.isle, days: Math.floor(s.days - DAWN) + sea + DAWN,
     warmth: Math.min(s.warmth, 0.6), food: Math.max(s.food, 0.5), water: Math.max(s.water ?? 0.8, 0.5), raft: { parts: s.raft.parts }, lands: { ...s.lands, [to]: land },
   };
 }

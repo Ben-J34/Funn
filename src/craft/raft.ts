@@ -1,12 +1,43 @@
 import { usesOf } from './assemble';
 import type { Matter } from './matter';
 
-/** Un radeau se construit : des flotteurs fabriqués d'abord, puis des liens pour les tenir entre eux. */
+/**
+ * Ce qui va sur l'eau. Un radeau se construit : des flotteurs, puis des liens pour les tenir entre eux.
+ * Une coque prend un jour sa place : la pirogue, qui ne tient debout qu'avec un flotteur au bout d'un bras, puis le voilier, bordé et cloué.
+ */
+export type Craft = 'radeau' | 'pirogue' | 'voilier';
+interface Trim {
+  /** Comment on en parle. */
+  the: string;
+  a: string;
+  /** Allure sans vent, et ce qu'ajoute chaque voile ; combien en portent. */
+  base: number;
+  sail: number;
+  sails: number;
+  floats: number;
+  /** Ce que perd la voile vent debout. */
+  close: number;
+  load: number;
+  /** Jours de mer d'une île à l'autre, et portions qu'il faut pour les passer. */
+  days: number;
+  rations: number;
+}
+export const CRAFTS: Record<Craft, Trim> = {
+  radeau: { the: 'le radeau', a: 'au radeau', base: 1.7, sail: 1.3, sails: 2, floats: 5, close: 0.4, load: 0, days: 3, rations: 5 },
+  pirogue: { the: 'la pirogue', a: 'à la pirogue', base: 2.7, sail: 2.6, sails: 1, floats: 1, close: 0.3, load: 75, days: 2, rations: 3 },
+  voilier: { the: 'le voilier', a: 'au voilier', base: 2.5, sail: 2.3, sails: 2, floats: 0, close: 0.16, load: 190, days: 1, rations: 2 },
+};
+export const isHull = (m: Matter): boolean => m.plan === 'pirogue' || m.plan === 'voilier';
+export const craftOf = (parts: readonly Matter[]): Craft => (parts.find(isHull)?.plan as Craft | undefined) ?? 'radeau';
+/** Une pirogue sans son flotteur roule ; un seul lien suffit à le tenir. */
+const LASHED = 0.5;
+
 export const FLOATS_NEEDED = 3;
 export const HOLD_NEEDED = 1.1;
 export const MAX_RAFT_PARTS = 12;
 
 export interface RaftState {
+  kind: Craft;
   floats: number;
   hold: number;
   ready: boolean;
@@ -31,20 +62,20 @@ export function fitsRaft(m: Matter): boolean {
   return isRaftPart(m) || (!m.plan || m.plan === 'corde') && (usesOf(m).lier >= 0.5 || m.props.instabilite > 0.5);
 }
 
-/** Ce qui tient sur le pont : flotteurs côte à côte, deux voiles, un gouvernail. */
-const FLOAT_ROOM = 5, SAIL_ROOM = 2;
 /** Fait pour le radeau, et pour lui seul. */
-export const isRaftPart = (m: Matter): boolean => isFloat(m) || m.plan === 'voile' || m.plan === 'gouvernail';
+export const isRaftPart = (m: Matter): boolean => isFloat(m) || isHull(m) || m.plan === 'voile' || m.plan === 'gouvernail';
 
 /** Où irait une pièce : rang de celle qu'elle remplace, -1 si la place est libre, null si elle n'apporterait rien. */
 export function raftSpot(parts: readonly Matter[], m: Matter): number | null {
-  const full = parts.length >= MAX_RAFT_PARTS;
+  const full = parts.length >= MAX_RAFT_PARTS, kind = craftOf(parts), trim = CRAFTS[kind];
+  // Une coque se met à la place du reste : c'est `refloat()` qui dit ce qu'elle garde.
+  if (isHull(m)) return kind === m.plan || kind === 'voilier' ? null : -1;
   if (!isRaftPart(m)) return full ? null : -1;
-  const room = isFloat(m) ? FLOAT_ROOM : m.plan === 'voile' ? SAIL_ROOM : 1;
+  const room = isFloat(m) ? trim.floats : m.plan === 'voile' ? trim.sails : 1;
   if (parts.filter((p) => (isFloat(m) ? isFloat(p) : p.plan === m.plan)).length < room) {
     if (!full) return -1;
     // Plus de place : un lien de trop cède la sienne.
-    const spare = parts.findIndex((p, i) => !isRaftPart(p) && raftState(parts.filter((_, k) => k !== i)).hold >= HOLD_NEEDED);
+    const spare = parts.findIndex((p, i) => !isRaftPart(p) && raftState(parts.filter((_, k) => k !== i)).ready);
     if (spare >= 0) return spare;
   }
   // Un flotteur creux vaut mieux qu'un plein.
@@ -52,17 +83,28 @@ export function raftSpot(parts: readonly Matter[], m: Matter): number | null {
   return heavy < 0 ? null : heavy;
 }
 
+/** Une coque neuve à la place de l'ancienne : ce qu'elle reprend, coque en tête, et ce qui est rendu. Rien ne se perd. */
+export function refloat(parts: readonly Matter[], hull: Matter): { parts: Matter[]; back: Matter[] } {
+  const { floats, sails } = CRAFTS[hull.plan as Craft], left = { float: floats, sail: sails }, kept = [hull], back: Matter[] = [];
+  for (const p of [...parts].sort((a, b) => Number(b.plan === 'balancier') - Number(a.plan === 'balancier'))) {
+    const keep = isHull(p) ? false : isFloat(p) ? left.float-- > 0 : p.plan === 'voile' ? left.sail-- > 0 : true;
+    (keep ? kept : back).push(p);
+  }
+  return { parts: kept, back };
+}
+
 /**
  * Mètres par seconde sous ce vent-là : les voiles poussent plus au vent arrière qu'au vent debout, sans jamais arrêter le radeau.
  * `along` : 1 quand on va avec le vent, -1 contre lui.
  */
-export function paceUnder({ speed, sails }: Pick<RaftState, 'speed' | 'sails'>, along: number, force: number): number {
-  const drive = Math.min(2, sails) * 1.3;
-  return speed - drive + drive * (0.95 + 0.4 * along - 0.1 * along * along) * Math.min(1.35, 0.7 + 0.3 * force);
+export function paceUnder({ speed, sails, kind = 'radeau' }: Pick<RaftState, 'speed' | 'sails'> & { kind?: Craft }, along: number, force: number): number {
+  const { sail, sails: most, close } = CRAFTS[kind], drive = Math.min(most, sails) * sail;
+  return speed - drive + drive * (0.95 + (along < 0 ? close : 0.4) * along - 0.1 * along * along) * Math.min(1.35, 0.7 + 0.3 * force);
 }
 
 export function raftState(parts: readonly Matter[]): RaftState {
-  let floats = 0, sails = 0, hold = 0, strange = 0, load = 0, light = 0, helm = false;
+  const kind = craftOf(parts), trim = CRAFTS[kind];
+  let floats = 0, sails = 0, hold = 0, strange = 0, load = trim.load, light = 0, helm = false;
   for (const p of parts) {
     if (isFloat(p)) {
       floats++;
@@ -71,14 +113,14 @@ export function raftState(parts: readonly Matter[]): RaftState {
     }
     else if (p.plan === 'voile') sails++;
     else if (p.plan === 'gouvernail') helm = true;
-    else hold += usesOf(p).lier;
+    else if (!isHull(p)) hold += usesOf(p).lier;
     strange += p.props.instabilite;
   }
   strange /= parts.length || 1;
   return {
-    floats, hold, sails, helm, load,
-    ready: floats >= FLOATS_NEEDED && hold >= HOLD_NEEDED,
-    speed: 1.7 + Math.min(2, sails) * 1.3 + Math.min(4, light) * 0.15 + strange * 3,
+    kind, floats, hold, sails, helm, load,
+    ready: kind === 'voilier' || (kind === 'pirogue' ? floats > 0 && hold >= LASHED : floats >= FLOATS_NEEDED && hold >= HOLD_NEEDED),
+    speed: trim.base + Math.min(trim.sails, sails) * trim.sail + Math.min(4, light) * 0.15 + strange * 3,
     hover: Math.max(0, strange - 0.2) * 1.2,
   };
 }

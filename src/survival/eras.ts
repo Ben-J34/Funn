@@ -28,22 +28,22 @@ export const ERAS: Era[] = [
   {
     name: 'L’âge de la terre cuite', dawn: 'Ce que le feu durcit ne redevient jamais boue. On peut garder, semer, attendre.',
     scent: 'La terre garde la forme qu’on lui donne, jusqu’à la pluie. Il lui manque une vraie chaleur.', key: 'pot', need: 2,
-    ways: ['four', 'houe', 'parcelle', 'eau', 'recolte', 'potage', 'grenier', 'fumoir', 'salaison', 'nasse', 'muet', 'echange', 'moulecru', 'faucille', 'enclos', 'citerne', 'lait', 'pain'],
+    ways: ['four', 'houe', 'parcelle', 'eau', 'recolte', 'potage', 'grenier', 'fumoir', 'salaison', 'nasse', 'muet', 'echange', 'moulecru', 'faucille', 'enclos', 'citerne', 'lait', 'pain', 'pirogue'],
   },
   {
     name: 'L’âge du cuivre', dawn: 'La pierre a coulé comme de l’eau. Plus rien n’est tout à fait dur.',
     scent: 'Certaines pierres pleurent vert. Dedans, quelque chose attend d’avoir assez chaud.', key: 'fonte', need: 1,
-    ways: ['cognee', 'pic', 'metal', 'filon', 'natte', 'coupecoupe', 'voisin', 'irrigation', 'betail', 'fromage'],
+    ways: ['cognee', 'pic', 'metal', 'filon', 'natte', 'coupecoupe', 'voisin', 'irrigation', 'betail', 'fromage', 'bras'],
   },
   {
     name: 'L’âge du bronze', dawn: 'Deux métaux faibles en font un fort. On cherche plus loin, et l’on commerce pour l’avoir.',
     scent: 'Le cuivre s’émousse vite. Il lui faudrait une compagnie, qui ne se trouve pas ici, ou pas facilement.', key: 'alliage', need: 2,
-    ways: ['pic', 'filon', 'natte', 'soufflet', 'cognee', 'voisin', 'pierres', 'echange', 'roue', 'reverbere', 'betail'],
+    ways: ['pic', 'filon', 'natte', 'soufflet', 'cognee', 'voisin', 'pierres', 'echange', 'roue', 'reverbere', 'betail', 'bordage'],
   },
   {
     name: 'L’âge du fer', dawn: 'La pierre rouge a cédé. Elle est partout, et elle ne plie devant presque rien.',
     scent: 'Des veines rouges courent dans la roche. Le four les noircit, sans plus : ce feu-là ne respire pas.', key: 'forge', need: 2,
-    ways: ['soufflet', 'filon', 'natte', 'village', 'eveil', 'voisin', 'amitie', 'puits', 'variete', 'bourg', 'roue'],
+    ways: ['soufflet', 'filon', 'natte', 'village', 'eveil', 'voisin', 'amitie', 'puits', 'variete', 'bourg', 'roue', 'voilier'],
   },
   {
     name: 'L’âge du ciel', dawn: 'Tu as fondu une étoile. Ceux qui viendront ne le croiront pas.',
@@ -101,7 +101,7 @@ export const KNACKS = {
   four: ['L’oreille au four', 'Tes fournées et tes fumées finissent bien plus tôt.'],
   troc: ['Le geste juste', 'À l’échange, ce que tu tends vaut un quart de plus.'],
   veine: ['Le flair des veines', 'Une fois sur trois, un filon rend une pierre de plus.'],
-  mer: ['Le pied marin', 'Ton radeau file un peu plus vite.'],
+  mer: ['Le pied marin', 'Ce que tu mènes sur l’eau file un peu plus vite.'],
   furtif: ['Le pas de brume', 'Les bêtes te laissent approcher davantage.'],
   marche: ['Le long pas', 'Tu marches et cours un peu plus vite.'],
 } as const satisfies Record<string, readonly [name: string, what: string]>;

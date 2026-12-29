@@ -121,6 +121,7 @@ export class Player {
     return out.length() > 1 ? out.normalize() : out;
   }
 
+  /** Monte à bord. `userData.stand` : où l'on se tient sur le pont, dans le repère du bateau. */
   board(deck: THREE.Object3D): void {
     this.perch = null;
     this.deck = deck;
@@ -171,9 +172,10 @@ export class Player {
     if (this.lift > 0 && (this.lift -= dt) <= 0) this.body.setGravity(GRAVITY / SCALE);
 
     if (this.deck) {
-      const d = this.deck.position;
+      const [x, z] = (this.deck.userData.stand as [number, number] | undefined) ?? [0, 0];
       this.body.playerVelocity.set(0, 0, 0);
-      this.position.set(d.x, d.y + 0.12 + this.body.getCapsuleGroundHeight(), d.z);
+      this.deck.updateMatrix();
+      this.position.set(x, 0, z).applyMatrix4(this.deck.matrix).y += 0.12 + this.body.getCapsuleGroundHeight();
       return;
     }
     const depth = this.depth;
