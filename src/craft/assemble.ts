@@ -209,7 +209,7 @@ function nameOf(use: Use | null, p: Properties, cohesion: number): string {
 }
 
 export function canAssemble(parts: readonly Matter[]): boolean {
-  return parts.length >= 2 && parts.length <= MAX_PARTS && parts.reduce((s, p) => s + pieceCount(p), 0) <= MAX_PIECES;
+  return parts.length >= 2 && parts.length <= MAX_PARTS && (parts.reduce((s, p) => s + pieceCount(p), 0) <= MAX_PIECES || !!planOf(parts, usesOf)?.vast);
 }
 
 export function assemble(parts: readonly Matter[]): Assembly {

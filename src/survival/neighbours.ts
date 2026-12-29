@@ -48,6 +48,14 @@ export function colonyOf(seed: number, n: number, since: number, help = 0): Colo
   return { from, stages, goods: [...kin, ...[...new Set(ores)].map((id) => BASES[id])] };
 }
 
+/** Ce qui les porte : une pirogue d'abord ; deux coques quand on a un établi ; un voilier quand le village a pris ses aises. */
+export type Boat = 'pirogue' | 'double' | 'voilier';
+const AFLOAT = 19;
+export function boatOf(c: Colony, days: number): Boat {
+  const done = c.stages.filter((s) => s.day <= days);
+  return done.length >= AFLOAT ? 'voilier' : done.some((s) => s.what === 'atelier') ? 'double' : 'pirogue';
+}
+
 /** Y a-t-il une fumée, là-bas ? */
 export const smoking = (seed: number, id: string, since: number | undefined, days: number): boolean => {
   const n = farNumber(id), c = n && since !== undefined ? colonyOf(seed, n, since) : null;

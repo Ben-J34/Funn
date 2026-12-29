@@ -38,7 +38,7 @@ export const ERAS: Era[] = [
   {
     name: 'L’âge du bronze', dawn: 'Deux métaux faibles en font un fort. On cherche plus loin, et l’on commerce pour l’avoir.',
     scent: 'Le cuivre s’émousse vite. Il lui faudrait une compagnie, qui ne se trouve pas ici, ou pas facilement.', key: 'alliage', need: 2,
-    ways: ['pic', 'filon', 'natte', 'soufflet', 'cognee', 'voisin', 'pierres', 'echange', 'roue', 'reverbere', 'betail', 'bordage'],
+    ways: ['pic', 'filon', 'natte', 'soufflet', 'cognee', 'voisin', 'pierres', 'echange', 'roue', 'reverbere', 'betail', 'bordage', 'double'],
   },
   {
     name: 'L’âge du fer', dawn: 'La pierre rouge a cédé. Elle est partout, et elle ne plie devant presque rien.',
@@ -48,7 +48,7 @@ export const ERAS: Era[] = [
   {
     name: 'L’âge du ciel', dawn: 'Tu as fondu une étoile. Ceux qui viendront ne le croiront pas.',
     scent: 'Il tombe parfois du ciel une pierre qui pèse trop.', key: 'tombe', need: 1,
-    ways: ['etoiles', 'village', 'foule', 'famille', 'traversee', 'ailleurs', 'visite', 'age', 'sauvage', 'variete'],
+    ways: ['etoiles', 'village', 'foule', 'famille', 'traversee', 'goelette', 'ailleurs', 'visite', 'age', 'sauvage', 'variete'],
   },
 ];
 

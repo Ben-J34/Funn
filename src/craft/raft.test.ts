@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { assemble } from './assemble';
+import { assemble, canAssemble } from './assemble';
 import { BASES } from './matter';
-import { CRAFTS, MAX_RAFT_PARTS, paceUnder, raftSpot, raftState, refloat } from './raft';
+import { CRAFTS, MAX_RAFT_PARTS, fitsRaft, paceUnder, raftSpot, raftState, refloat } from './raft';
 
 it('va plus vite et plus haut avec de l’instable', () => {
   const { bois, liane, algue } = BASES;
@@ -64,5 +64,30 @@ it('passe du radeau à la pirogue, puis au voilier, sans rien perdre', () => {
   expect(raftSpot([pirogue], hollow)).toBe(-1);
   expect(raftSpot([pirogue, solid], hollow)).toBe(1);
   expect(raftSpot([voilier], hollow)).toBeNull();
-  expect(raftSpot([voilier], pirogue)).toBeNull();
+  // Une coque en remplace une autre, dans un sens ou dans l'autre, jamais la même.
+  expect(raftSpot([voilier], pirogue)).toBe(-1);
+  expect(raftSpot([voilier], voilier)).toBeNull();
+});
+
+it('voit plus grand : deux coques sous un plancher, puis deux mâts, une parure et une lampe', () => {
+  const { bois, liane, bambou, toile, resine, cuivre, nacre } = BASES, make = (...p: (typeof bois)[]) => assemble(p).item;
+  const ribs = make(bois, bois, liane, liane), nailed = make(cuivre, bois, bois), pirogue = make(ribs, toile, toile, resine), claie = make(bois, bois, liane), sail = make(toile, toile, bois, liane), hollow = make(bambou, bambou, bambou, liane);
+  const double = make(pirogue, pirogue, claie, liane), tall = make(ribs, nailed, ribs, nailed), bead = make(nacre, nacre, liane), lamp = make(claie, toile, resine);
+  expect([double.plan, tall.plan, bead.plan, lamp.plan]).toEqual(['double', 'goelette', 'parure', 'fanal']);
+  // Trop de pièces pour tout autre assemblage : seules ces deux coques dépassent la mesure.
+  expect(canAssemble([pirogue, pirogue])).toBe(false);
+  const two = refloat([pirogue, hollow, liane, sail], double);
+  expect(two.back).toEqual(expect.arrayContaining([pirogue, hollow]));
+  const a = raftState(two.parts), b = raftState([tall, sail, sail, sail]), v = raftState([make(ribs, nailed, nailed, resine), sail, sail]), p = raftState([pirogue, hollow, liane, sail]);
+  expect([a.ready, b.ready]).toEqual([true, true]);
+  expect(p.speed).toBeLessThan(a.speed);
+  expect(a.speed).toBeLessThan(v.speed);
+  expect(v.speed).toBeLessThan(b.speed);
+  expect(b.load).toBeGreaterThan(v.load);
+  // Ce qui est beau ne tient lieu ni de lien ni de flotteur, et ne se met qu'une fois.
+  expect(fitsRaft(bead) && fitsRaft(lamp)).toBe(true);
+  expect(raftSpot([tall], bead)).toBe(-1);
+  expect(raftSpot([tall, bead], bead)).toBeNull();
+  expect(raftState([pirogue, hollow, bead, bead, bead]).ready).toBe(false);
+  expect(refloat([tall, bead, lamp], double).parts).toEqual([double, bead, lamp]);
 });

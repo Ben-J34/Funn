@@ -690,9 +690,11 @@ export class Items {
         }
         return true;
       case 'pirogue':
-      case 'voilier': {
+      case 'double':
+      case 'voilier':
+      case 'goelette': {
         // La coque entière, bien plus petite : ce que l'on porte n'est qu'une idée de ce qu'elle sera.
-        for (const [geometry, look] of model(m.plan, m.plan === 'voilier' ? pick('bois', 'bambou') : pick('peau', 'toile', 'fougere', 'plume'), pick('bois', 'bambou'))) add(look).geometry = geometry;
+        for (const [geometry, look] of model(m.plan, m.plan === 'voilier' || m.plan === 'goelette' ? pick('bois', 'bambou') : pick('peau', 'toile', 'fougere', 'plume'), pick('bois', 'bambou'))) add(look).geometry = geometry;
         return true;
       }
       case 'ossature':

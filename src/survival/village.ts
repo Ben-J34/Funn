@@ -15,7 +15,7 @@ import { callOf, faceOf, isCaller, PASSED, trade, VISITED, type Call, type Town 
 import { honed, wearOf } from '../craft/wear';
 import { departed, haul, RATION, readTrip, returned, sailing, type Trip } from './expeditions';
 import { blend, CRAFT, isKin, rankOf, relative, rootOf, type KinId, type Relative } from './kin';
-import { bring, coursesOf, fitYard, HAND, heave, kindAt, lowering, mastRank, missing, moved, readWorks, readYard, together, untouched, type Landmark, type Turn, type WorkKind, type Yard } from './works';
+import { bring, coursesOf, fitYard, HAND, heave, kindAt, lowering, mastRank, PORT, missing, moved, readWorks, readYard, together, untouched, type Landmark, type Turn, type WorkKind, type Yard } from './works';
 
 /**
  * Ton village : qui vient, à quelles conditions, et ce que chacun y fait. Sans Three.js.
@@ -319,8 +319,8 @@ export class Hamlet {
       return;
     }
     if (!cosy || this.hungry || this.people < HAMLET || now < this.rest || !s.ground) return;
-    const up = new Set(this.works.map((w) => w.n)), next = 1 + Math.max(2, ...up);
-    for (const n of [0, 1, 2, next]) {
+    const up = new Set(this.works.map((w) => w.n)), next = 1 + Math.max(2, ...[...up].filter((n) => n !== PORT));
+    for (const n of [...(up.size && s.jetty && !this.colony ? [PORT] : []), 0, 1, 2, next]) {
       if (up.has(n)) continue;
       const at = s.ground(kindAt(this.seed, n), n);
       if (!at) continue;
@@ -344,8 +344,8 @@ export class Hamlet {
       this.trip = null;
       return;
     }
-    if (!this.has('passeur') || !s.jetty || !this.stands('vigie') || food(store) < this.people + RATION + 2) return;
-    const t = sailing(this.seed, this.known, now - STEP, now);
+    if (!this.has('passeur') || !(s.jetty || this.stands('port')) || !this.stands('vigie') || food(store) < this.people + RATION + 2) return;
+    const t = sailing(this.seed, this.known, now - STEP, now, this.stands('port'));
     if (!t) return;
     for (let i = 0; i < RATION; i++) {
       const meal = store.list().filter((x) => edible(x.matter)).sort((a, b) => b.count - a.count)[0].matter;
@@ -371,9 +371,9 @@ export class Hamlet {
   /** La voile du jour, retenue tant que rien ne change ; nulle part ailleurs que chez toi. */
   private sails: { key: string; call: Call | null } = { key: '', call: null };
   call(days: number): Call | null {
-    const day = Math.floor(days), beacon = this.stands('vigie'), key = `${day},${beacon},${this.seed},${this.towns.map((t) => `${t.n}:${t.since}:${t.help}`).join()}`;
+    const day = Math.floor(days), beacon = this.stands('vigie'), quay = this.stands('port'), key = `${day},${beacon},${quay},${this.seed},${this.towns.map((t) => `${t.n}:${t.since}:${t.help}`).join()}`;
     if (this.colony || !this.towns.length) return null;
-    if (this.sails.key !== key) this.sails = { key, call: callOf(this.seed, day, this.towns, beacon) };
+    if (this.sails.key !== key) this.sails = { key, call: callOf(this.seed, day, this.towns, beacon, quay) };
     return this.sails.call;
   }
 

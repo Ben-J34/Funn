@@ -7,7 +7,7 @@ import { isDread, isGift, type Sign } from '../survival/meeting';
 import { visitAt } from '../survival/ties';
 import { COSY, GUESTS, HAMLET, Hamlet, comforts, isShe, REACH, stores, type Guest, type Piece, type Site, type Village } from '../survival/village';
 import { isKin, lookalike, outing, rankOf, rootOf, type KinId, type Relative } from '../survival/kin';
-import { kindAt, missing, STAKES, DONE, TITLES, type WorkKind } from '../survival/works';
+import { kindAt, missing, PORT, STAKES, DONE, TITLES, type WorkKind } from '../survival/works';
 import type { Role } from '../craft/plans';
 import { Landmarks, SPAN } from './landmarks';
 import type { Camp, Structure } from './camp';
@@ -16,6 +16,7 @@ import { Company, SQUAT, type Anyone, type Mind, type Solid, type Visitor } from
 import type { Folk } from './folk';
 import type { Items } from './items';
 import type { Person } from './people';
+import { fromQuay, QUAY, quayFits, quayOn, quayPort } from './quay';
 import { JETTY } from './steading';
 import { PEN } from './homestead';
 import { LANDED, TRUSTED, thank } from '../survival/neighbours';
@@ -82,7 +83,7 @@ export class Settlers extends Company<Anyone> {
     camp.asides.push(this.ferry.shell);
     this.rules.onWork = (turn, n) => {
       const { rules } = this, kind = kindAt(rules.seed, n), at = rules.yard ?? rules.works.find((w) => w.n === n);
-      this.marks.show(rules.works, rules.yard, rules.seed);
+      this.raiseAll();
       if (turn === 'defait') return this.onSee('Tout est à terre, en fagots bien noués. Ils te regardent : où le veux-tu ? Mains vides, montre-leur la place.', `Au village, on a démonté ${TITLES[kind]}, sans rien casser.`);
       if (turn === 'piquets') return this.onSee(STAKES[kind], 'Des piquets et une corde, au village : quelque chose de grand se prépare.');
       this.onWord('pose', at);
@@ -150,7 +151,7 @@ export class Settlers extends Company<Anyone> {
     const of = (plan: Matter['plan']) => near.find((s) => s.matter.plan === plan);
     this.site = {
       beds: bedsOf(near),
-      store: this.heart?.stash ?? null, bench: of('atelier')?.stash ?? null, jetty: !!of('ponton'), well: !!of('puits') || near.some((s) => (s.matter.plan === 'citerne' || s.matter.plan === 'conduite') && this.camp.wet(s)),
+      store: this.heart?.stash ?? null, bench: of('atelier')?.stash ?? null, jetty: !!of('ponton') || !!this.quay, well: !!of('puits') || near.some((s) => (s.matter.plan === 'citerne' || s.matter.plan === 'conduite') && this.camp.wet(s)),
       plots: near.filter((s) => s.matter.plan === 'parcelle'), friend, fire: !!of('foyer') || !!of('four'), lamp: !!of('reverbere'),
       herds: near.flatMap((s) => (s.herd ? [s.herd] : [])), piped: near.some((s) => s.crop && this.camp.irrigated(s)),
       kiln: !!of('four'), smoke: !!of('fumoir'), pen: !!of('enclos'),
@@ -213,11 +214,58 @@ export class Settlers extends Company<Anyone> {
   /** Où dresser un grand ouvrage, retenu tant que rien ne bouge autour ; jamais sous tes yeux. */
   private readonly sites = new Map<WorkKind, { key: string; at: Spot | null }>();
   private ground(kind: WorkKind, n: number): Spot | null {
-    const { built } = this.camp, { works } = this.rules, key = `${built.length},${works.length},${this.rules.turned}`, v = this.view;
+    if (kind === 'port') {
+      const at = this.shore();
+      return at && this.berthing(at) && !this.watched(at) ? at : null;
+    }
+    const { built } = this.camp, { works } = this.rules, key = `${built.length},${works.length},${this.rules.turned}`;
     let known = this.sites.get(kind);
     if (known?.key !== key) this.sites.set(kind, (known = { key, at: this.plain(kind, n) }));
     const { at } = known;
-    return at && v && Math.hypot(at.x - v.eye.x, at.z - v.eye.z) < 40 && (Math.hypot(at.x - v.eye.x, at.z - v.eye.z) < 6 || this.seen(v, at.x, at.z)) ? null : at;
+    return at && this.watched(at) ? null : at;
+  }
+  /** Tu es dessus, ou tu le regardes. */
+  private watched({ x, z }: Spot): boolean {
+    const v = this.view, far = v ? Math.hypot(x - v.eye.x, z - v.eye.z) : Infinity;
+    return far < 40 && (far < 6 || this.seen(v!, x, z));
+  }
+
+  /** Où un port tiendrait : une plage d'où le large est libre et d'où l'on rejoint le grenier. Cherchée d'avance, un peu à chaque image. */
+  private coast: { key: string; at: Spot | null } = { key: '', at: null };
+  private shore(): Spot | null {
+    const { heart, rules } = this, jetty = this.around.find((s) => s.matter.plan === 'ponton');
+    if (!heart) return null;
+    const key = `${heart.x},${heart.z},${jetty?.x},${rules.turned}`;
+    if (this.coast.key === key) return this.coast.at;
+    const coast = (this.coast = { key, at: null as Spot | null });
+    const scout = function* (this: Settlers): Generator<void, void> {
+      const near = (x: number, z: number) => this.untaken(x, z), search = harbour(heart.x, heart.z, near, REACH + 20);
+      let step = search.next();
+      while (!step.done) {
+        this.toil += step.value;
+        yield;
+        step = search.next();
+      }
+      // Un emplacement refusé une fois n'est pas proposé deux fois de suite.
+      const all = step.value, first = all.length ? rules.turned % Math.min(all.length, 6) : 0;
+      for (const port of [...all.slice(first, 14), ...all.slice(0, first)]) {
+        const at = quayOn(port, near), p = this.porch(1);
+        this.toil += 60;
+        yield;
+        if (!at || !(yield* this.path(...fromQuay(at, 0, -QUAY.ramp - 1.6), p.x, p.z, 2400))) continue;
+        coast.at = at;
+        return;
+      }
+    };
+    this.ponder(scout.call(this));
+    return null;
+  }
+  /** Ni bateau, ni ponton, ni rien de bâti à cet endroit de la rive. */
+  private untaken(x: number, z: number): boolean {
+    return !this.camp.closed(x, z, 0.5) && this.camp.deckAt(x, z, -1.2) === null && this.moorings().every((r) => Math.hypot(r.x - x, r.z - z) > 2.4);
+  }
+  private berthing(at: Spot): boolean {
+    return quayFits(at, (x, z) => this.untaken(x, z));
   }
   /** Un sol assez plat et libre ; la tour prend le plus haut. */
   private plain(kind: WorkKind, n: number): Spot | null {
@@ -234,6 +282,7 @@ export class Settlers extends Company<Anyone> {
   }
   /** Un grand ouvrage tiendrait là : ni pente, ni eau, ni rien sous ses pieds. */
   private holds(kind: WorkKind, { x, z, yaw }: Spot): boolean {
+    if (kind === 'port') return this.berthing({ x, z, yaw });
     const [w, d] = SPAN[kind].map((s) => s + 0.7), wide = Math.hypot(w, d), { built } = this.camp, h = heightAt(x, z);
     if (h < 1.3 || slopeAt(x, z) > 0.3) return false;
     if (built.some((s) => Math.hypot(s.x - x, s.z - z) < wide + (kindOf(s.matter) || s.frame ? 3 : s.matter.plan === 'enclos' ? 3.4 : 1.8)) || this.rules.works.some((o) => Math.hypot(o.x - x, o.z - z) < wide + Math.hypot(...SPAN[kindAt(this.rules.seed, o.n)]) + 0.8)) return false;
@@ -269,12 +318,13 @@ export class Settlers extends Company<Anyone> {
   /** À force d'aller et venir, l'herbe s'use entre le grenier et chaque porte. */
   private trodden = '';
   private tread(near: Structure[]): void {
-    const doors = this.rules.people ? near.filter((s) => s !== this.heart && (kindOf(s.matter) || ['atelier', 'puits', 'four', 'foyer', 'enclos', 'ponton', 'fumoir'].includes(s.matter.plan ?? ''))) : [];
-    const key = doors.map((s) => `${s.x.toFixed(1)},${s.z.toFixed(1)}`).join();
+    const doors = this.rules.people ? near.filter((s) => s !== this.heart && (kindOf(s.matter) || ['atelier', 'puits', 'four', 'foyer', 'enclos', 'ponton', 'fumoir'].includes(s.matter.plan ?? ''))) : [], { quay } = this;
+    const ways: { x: number; z: number }[] = quay && this.rules.people ? [...doors, ((p) => ({ x: p[0], z: p[1] }))(fromQuay(quay, 0, -QUAY.ramp - 0.6))] : doors;
+    const key = ways.map((s) => `${s.x.toFixed(1)},${s.z.toFixed(1)}`).join();
     if (key === this.trodden) return;
     this.trodden = key;
     const { x, z } = this.heart ?? { x: 0, z: 0 };
-    this.camp.bare('sentiers', doors.flatMap((s) => {
+    this.camp.bare('sentiers', ways.flatMap((s) => {
       const d = Math.hypot(s.x - x, s.z - z), n = Math.floor(d / 0.8);
       return Array.from({ length: Math.max(0, n - 1) }, (_, i) => {
         // Un sentier n'est jamais tout droit.
@@ -297,7 +347,7 @@ export class Settlers extends Company<Anyone> {
       this.found(days);
       void this.prepare();
       this.survey(friend);
-      this.marks.show(this.rules.works, this.rules.yard, this.rules.seed);
+      this.raiseAll();
       if (this.heart) this.tend(v, days, trip);
       else {
         // Plus de grenier : chacun rentre chez soi.
@@ -323,10 +373,11 @@ export class Settlers extends Company<Anyone> {
     this.rules.advance(this.site!, days, !this.fresh || this.rules.late(days) < 1);
     this.fresh = false;
     if (trip && !this.rules.trip) {
-      this.onSee('Une voile au ponton. Le passeur est rentré, et sa coque n’est pas vide.', '');
+      this.onSee(`Une voile au ${this.quay ? 'port' : 'ponton'}. Le passeur est rentré, et sa coque n’est pas vide.`, '');
       this.onWord('traversee');
     }
     this.stroll(days);
+    if (this.site?.jetty && this.rules.people >= HAMLET && !this.rules.colony && !this.quay) this.shore();
     if (!this.more && this.rules.folk.length >= HAMLET && this.crew.length) {
       this.more = true;
       void this.fetch(GUESTS.slice(HAMLET));
@@ -390,7 +441,7 @@ export class Settlers extends Company<Anyone> {
   private sail: { call: Call; stage: 'vient' | 'descend' | 'terre' | 'retour' | 'monte' | 'part'; m: Mind<Anyone> | null; pace: number; wait: number; shut: boolean } | null = null;
   /** Le jour dont la voile est passée, et ce que l'on sait de la plage ce jour-là. */
   private past = -1;
-  private haven: { day: number; port: Port | null; busy: boolean } = { day: -1, port: null, busy: false };
+  private haven: { day: number; port: Port | null; busy: boolean; quay: Spot | null } = { day: -1, port: null, busy: false, quay: null };
 
   /** Les voisins : voir venir leur voile, les faire débarquer, les laisser repartir. */
   private welcome(dt: number, v: Visitor, days: number): void {
@@ -471,14 +522,14 @@ export class Settlers extends Company<Anyone> {
   private sighted(v: Visitor, days: number): Settlers['sail'] {
     const call = this.rules.call(days), { ferry, haven } = this, { seed } = this.rules;
     if (!call || call.day === this.past || days < call.omen - 0.03 || days > call.until) return null;
-    if (haven.day !== call.day) return this.scoutHaven(call.day), null;
+    if (haven.day !== call.day || haven.quay !== this.quay) return this.scoutHaven(call.day), null;
     if (haven.busy || days < call.omen) return null;
     const { port } = haven, late = days >= call.from, welcome = !!this.heart && !!this.rules.people, m = port && call.lands && welcome ? this.passenger(call) : null;
     if (!port || (late && !m)) {
       this.past = call.day;
       return null;
     }
-    ferry.sight(port, colourOf(seed, call.n).rgb, m ? offAt((call.from - days) / SAIL) : OFFING);
+    ferry.sight(port, colourOf(seed, call.n).rgb, m ? offAt((call.from - days) / SAIL) : OFFING, call.boat);
     if (m) {
       m.visit = { day: call.day, who: m.person.who as Guest, to: 'village', from: call.from, until: call.until, gift: call.gift };
       m.leaving = false;
@@ -487,9 +538,15 @@ export class Settlers extends Company<Anyone> {
     return (this.sail = { call, stage: late ? 'terre' : 'vient', m, pace: 0, wait: 0, shut: call.lands && !welcome });
   }
   private scoutHaven(day: number): void {
-    const from = this.heart ?? this.camp.built.find((s) => s.matter.plan === 'foyer') ?? this.camp.built[0], haven: Settlers['haven'] = (this.haven = { day, port: null, busy: !!from });
+    const from = this.heart ?? this.camp.built.find((s) => s.matter.plan === 'foyer') ?? this.camp.built[0], haven: Settlers['haven'] = (this.haven = { day, port: null, busy: !!from, quay: this.quay });
     if (!from) return;
-    const moored = this.moorings(), free = (x: number, z: number) => !this.camp.closed(x, z, 1.2) && moored.every((r) => Math.hypot(r.x - x, r.z - z) > 6) && !this.camp.built.some((s) => s.matter.plan === 'ponton' && Math.hypot(s.x - x, s.z - z) < JETTY.long);
+    const { quay } = this, moored = this.moorings();
+    if (quay) {
+      // La place de droite est à eux, sauf si ton bateau y est déjà.
+      const port = quayPort(quay);
+      if (moored.every((r) => Math.hypot(r.x - port.x, r.z - port.z) > 5)) return void Object.assign(haven, { port, busy: false });
+    }
+    const free = (x: number, z: number) => !this.camp.closed(x, z, 1.2) && this.camp.deckAt(x, z, -3) === null && moored.every((r) => Math.hypot(r.x - x, r.z - z) > 6) && !this.camp.built.some((s) => s.matter.plan === 'ponton' && Math.hypot(s.x - x, s.z - z) < JETTY.long);
     const scout = function* (this: Settlers): Generator<void, void> {
       const search = harbour(from.x, from.z, free);
       let step = search.next();
@@ -632,12 +689,29 @@ export class Settlers extends Company<Anyone> {
   place(x: number, z: number, yaw: number): { kind: WorkKind; at: Spot; fits: boolean; far: boolean } | null {
     const { bundle, seed } = this.rules;
     if (!bundle || !this.heart) return null;
-    const kind = kindAt(seed, bundle.n), at = { x, z, yaw }, away = Math.hypot(x - this.heart.x, z - this.heart.z);
+    const kind = kindAt(seed, bundle.n);
+    if (kind === 'port') {
+      // On montre la mer : le quai part du bord de l'eau devant soi, tout droit vers le large.
+      const dx = -Math.sin(yaw), dz = -Math.cos(yaw);
+      let d = -4;
+      while (d < 7 && heightAt(x + dx * d, z + dz * d) > -0.05) d += 0.25;
+      const at = d < 7 && d > -4 ? quayOn({ x: x + dx * d, z: z + dz * d, dx, dz }, (a, b) => this.untaken(a, b)) : null, away = Math.hypot(x - this.heart.x, z - this.heart.z);
+      return { kind, at: at ?? { x, z, yaw }, far: away > REACH + 20, fits: !!at };
+    }
+    const at = { x, z, yaw }, away = Math.hypot(x - this.heart.x, z - this.heart.z);
     return { kind, at, far: away > REACH - 4, fits: away <= REACH - 4 && this.holds(kind, at) };
   }
   /** Redessine les grands ouvrages après un coup de main. */
   refresh(): void {
-    this.marks.show(this.rules.works, this.rules.yard, this.rules.seed);
+    this.raiseAll();
+  }
+  /** Les ouvrages tels qu'ils sont, et la coque du passeur s'il est à terre : elle aussi suit son époque. */
+  private raiseAll(): void {
+    const { rules } = this, { era } = rules;
+    this.marks.show(rules.works, rules.yard, rules.seed, !rules.trip && rules.has('passeur') && rules.stands('port') ? (era < 2 ? 'pirogue' : era < 4 ? 'double' : 'voilier') : null);
+  }
+  private get quay(): Spot | null {
+    return this.rules.works.find((w) => w.n === PORT) ?? null;
   }
 
   /** Devant le grenier, décalé pour ne pas gêner l'échelle. */
@@ -681,6 +755,13 @@ export class Settlers extends Company<Anyone> {
         add('peche', { ouvrage: 0.9 }, dry * 1.2, [{ x, z, yaw: s.yaw + (far ? 0 : -1.2) }, { long: 60, rod: true, take: BASES.poisson }], [store, { long: 5, acts: ['ramasser'], take: null }]);
         add('amarres', { ouvrage: 0.7 }, 1, [{ x, z, yaw: s.yaw }, { long: 18, squat: 1, acts: ['noue'] }]);
       }
+      const { quay } = this;
+      if (quay) {
+        const [x, z] = fromQuay(quay, -0.42, QUAY.berth + 1.1), [ex, ez] = fromQuay(quay, 0.1, QUAY.long - 0.8), [cx, cz] = fromQuay(quay, 1.1, 1.1);
+        add('coque', { ouvrage: 0.95 }, dry * 1.2, [{ x: cx, z: cz, yaw: quay.yaw + 1 }, { long: 7, acts: ['ramasser'], take: BASES.liane }], [{ x, z, yaw: quay.yaw - Math.PI / 2 }, { long: 24, squat: 0.8, acts: ['noue', 'pince'], take: null }]);
+        add('horizon', { curiosite: 0.8, ouvrage: 0.4 }, 1, [{ x: ex, z: ez, yaw: quay.yaw }, { long: 18, acts: ['visiere', 'hanches'] }]);
+        if (!s) add('peche', { ouvrage: 0.9 }, dry * 1.1, [{ x: ex, z: ez, yaw: quay.yaw }, { long: 60, rod: true, take: BASES.poisson }], [store, { long: 5, acts: ['ramasser'], take: null }]);
+      }
       const mat = this.mat(), spot = mat && Math.hypot(mat.x - heart.x, mat.z - heart.z) < REACH ? this.beside(mat.x, mat.z, 1.5) : null;
       if (spot) add('large', { curiosite: 1, compagnie: 0.4 }, 2.2, [spot, { long: 14, squat: 1, acts: ['tete', 'pince'] }], [{ ...spot, yaw: 0 }, { long: 8, acts: ['salut', 'designe', 'oui'] }]);
     } else if (who === 'semeuse') {
@@ -717,7 +798,7 @@ export class Settlers extends Company<Anyone> {
     }
     const { yard: works, seed } = this.rules;
     if (works) {
-      const [w, d] = SPAN[kindAt(seed, works.n)], [need] = missing(seed, works), site = this.beside(works.x, works.z, Math.hypot(w, d) * 0.72 + 0.9);
+      const [w, d] = SPAN[kindAt(seed, works.n)], [need] = missing(seed, works), site = works.n === PORT ? this.beside(...fromQuay(works, 0, -QUAY.ramp - 1.8), 0.9) : this.beside(works.x, works.z, Math.hypot(w, d) * 0.72 + 0.9);
       if (need) add('grand', { ouvrage: 0.9, compagnie: 0.3 }, dry * 1.7, [store, { long: 5, acts: ['ramasser'], take: LOADS[need[0]] ?? BASES.bois }], [site, { long: 16, acts: ['ramasser', 'designe', 'hanches'], take: null }]);
       else add('grand', { ouvrage: 1, compagnie: 0.4 }, dry * 2, [site, { long: 26, acts: ['dresse', 'dresse', 'noue', 'tranche'] }]);
     }

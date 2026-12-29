@@ -111,7 +111,7 @@ describe('refaire une création connue', () => {
     const pot = filled(bake(make(BASES.argile, BASES.argile))!), moule = bake(make(BASES.argile, eclat))!;
     const stock = bag([hache, 1], [silex, 3], [pierre, 3], [bois, 6], [liane, 4], [toile, 4], [resine, 2], [algue, 2], [BASES.argile, 2], [eclat, 2], [make(eclat, BASES.os), 1], [make(bois, bois, bois, liane), 1],
       [BASES.bambou, 3], [BASES.obsidienne, 2], [BASES.nacre, 2], [BASES.sel, 1], [baies, 2], [BASES.loupe, 2],
-      [BASES.cuivre, 2], [pot, 1], [moule, 1], [bake(make(moule, BASES.cuivre, BASES.cuivre))!, 2], [BASES.epis, 2], [milked(bake(make(BASES.argile, BASES.argile))!), 1], [cotes, 1], [cloue, 2], [fanal, 1], ...WORKS);
+      [BASES.cuivre, 2], [pot, 1], [moule, 1], [bake(make(moule, BASES.cuivre, BASES.cuivre))!, 2], [BASES.epis, 2], [milked(bake(make(BASES.argile, BASES.argile))!), 1], [cotes, 2], [cloue, 2], [make(cotes, BASES.peau, toile, resine), 2], [fanal, 1], ...WORKS);
     for (const p of PLANS) {
       const parts = gather(p.id, stock, usesOf);
       expect(parts, p.name).not.toBeNull();

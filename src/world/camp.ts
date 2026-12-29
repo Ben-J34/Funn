@@ -16,6 +16,7 @@ import { Building, fill, looksOf, shapeOf, stance } from './building';
 import { daub, lattice, type Items } from './items';
 import { plotGroup } from './plot';
 import { kilnGeometry } from './pottery';
+import { quayAt, quayFoot, quaySide, quayTaken, type Quay } from './quay';
 import { JETTY, SHOWN, STEADS, plankAt, pole as perch, steading, steadingSolids } from './steading';
 import { board, moved, rod, shove, type Solid } from './solids';
 import { heightAt } from './terrain';
@@ -161,6 +162,10 @@ export class Camp {
 
   /** Hauteur du tablier d'un ponton, ou null à côté. */
   deckAt(x: number, z: number, margin = 0): number | null {
+    for (const q of this.quays) {
+      const y = quayAt(q, x, z, margin);
+      if (y !== null) return y;
+    }
     for (const s of this.jetties) {
       const dx = x - s.x, dz = z - s.z;
       if (Math.abs(dx) > 8 || Math.abs(dz) > 8) continue;
@@ -170,9 +175,34 @@ export class Camp {
     return null;
   }
 
+  /** Le port du village, quand ses planches sont posées. `boat` : le passeur y a sa coque. */
+  readonly quays: (Quay & { boat: boolean })[] = [];
+  /** Le port vient de changer. */
+  moor(all: (Quay & { boat: boolean })[]): void {
+    const same = all.length === this.quays.length && all.every((q, i) => q.x === this.quays[i].x && q.z === this.quays[i].z && q.yaw === this.quays[i].yaw);
+    this.quays.splice(0, Infinity, ...all);
+    if (!same) this.onJetty(this.jetties);
+  }
+  /** Où débarquer depuis une coque à couple d'un quai ou d'un ponton ; null si rien n'est à portée de pas. */
+  alongside(x: number, z: number, reach: number): [number, number] | null {
+    for (const q of this.quays) {
+      const at = quaySide(q, x, z, reach);
+      if (at) return at;
+    }
+    for (const s of this.jetties) {
+      const [a, b] = this.local(s, x - s.x, z - s.z), pa = Math.max(0.3 - JETTY.half, Math.min(JETTY.half - 0.3, a)), pb = Math.max(1, Math.min(JETTY.long - 0.35, b));
+      if (Math.hypot(a - pa, b - pb) < reach) return this.from(s, pa, pb);
+    }
+    return null;
+  }
+  /** Une coque de demi-largeur `half` toucherait-elle des planches, ou celle du passeur ? */
+  scrapes(x: number, z: number, half: number): boolean {
+    return this.deckAt(x, z, -half) !== null || this.quays.some((q) => q.boat && quayTaken(q, x, z, half));
+  }
+
   /** Juste devant la rampe d'un ponton. */
   landing(x: number, z: number): boolean {
-    return this.jetties.some((s) => {
+    return this.quays.some((q) => quayFoot(q, x, z)) || this.jetties.some((s) => {
       const [a, b] = this.local(s, x - s.x, z - s.z);
       return Math.abs(a) < 0.6 && b <= -JETTY.ramp && b > -JETTY.ramp - 1.4;
     });

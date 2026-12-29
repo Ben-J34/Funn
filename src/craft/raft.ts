@@ -5,7 +5,9 @@ import type { Matter } from './matter';
  * Ce qui va sur l'eau. Un radeau se construit : des flotteurs, puis des liens pour les tenir entre eux.
  * Une coque prend un jour sa place : la pirogue, qui ne tient debout qu'avec un flotteur au bout d'un bras, puis le voilier, bordé et cloué.
  */
-export type Craft = 'radeau' | 'pirogue' | 'voilier';
+/** Puis deux qui voient plus grand : deux pirogues sous un même plancher, et la goélette à deux mâts. */
+export type Hull = 'pirogue' | 'double' | 'voilier' | 'goelette';
+export type Craft = 'radeau' | Hull;
 interface Trim {
   /** Comment on en parle. */
   the: string;
@@ -25,9 +27,14 @@ interface Trim {
 export const CRAFTS: Record<Craft, Trim> = {
   radeau: { the: 'le radeau', a: 'au radeau', base: 1.7, sail: 1.3, sails: 2, floats: 5, close: 0.4, load: 0, days: 3, rations: 5 },
   pirogue: { the: 'la pirogue', a: 'à la pirogue', base: 2.7, sail: 2.6, sails: 1, floats: 1, close: 0.3, load: 75, days: 2, rations: 3 },
+  double: { the: 'la pirogue double', a: 'à la pirogue double', base: 2.8, sail: 3.4, sails: 1, floats: 0, close: 0.26, load: 140, days: 2, rations: 3 },
   voilier: { the: 'le voilier', a: 'au voilier', base: 2.5, sail: 2.3, sails: 2, floats: 0, close: 0.16, load: 190, days: 1, rations: 2 },
+  goelette: { the: 'la goélette', a: 'à la goélette', base: 2.6, sail: 1.9, sails: 3, floats: 0, close: 0.12, load: 340, days: 1, rations: 1 },
 };
-export const isHull = (m: Matter): boolean => m.plan === 'pirogue' || m.plan === 'voilier';
+const HULLS: readonly string[] = ['pirogue', 'double', 'voilier', 'goelette'] satisfies Hull[];
+export const isHull = (m: Matter): boolean => !!m.plan && HULLS.includes(m.plan);
+/** Ce qu'un bateau porte pour être beau, ou pour être vu : une parure à la proue, une lampe au mât. Une de chaque. */
+export const isTrim = (m: Matter): boolean => m.plan === 'parure' || m.plan === 'fanal';
 export const craftOf = (parts: readonly Matter[]): Craft => (parts.find(isHull)?.plan as Craft | undefined) ?? 'radeau';
 /** Une pirogue sans son flotteur roule ; un seul lien suffit à le tenir. */
 const LASHED = 0.5;
@@ -59,7 +66,7 @@ export const isFloat = (m: Matter): boolean => m.plan === 'flotteur' || m.plan =
 
 /** Une pièce qui a sa place sur un radeau : flotteur, voile, lien, ou matière instable. */
 export function fitsRaft(m: Matter): boolean {
-  return isRaftPart(m) || (!m.plan || m.plan === 'corde') && (usesOf(m).lier >= 0.5 || m.props.instabilite > 0.5);
+  return isRaftPart(m) || isTrim(m) || (!m.plan || m.plan === 'corde') && (usesOf(m).lier >= 0.5 || m.props.instabilite > 0.5);
 }
 
 /** Fait pour le radeau, et pour lui seul. */
@@ -69,7 +76,8 @@ export const isRaftPart = (m: Matter): boolean => isFloat(m) || isHull(m) || m.p
 export function raftSpot(parts: readonly Matter[], m: Matter): number | null {
   const full = parts.length >= MAX_RAFT_PARTS, kind = craftOf(parts), trim = CRAFTS[kind];
   // Une coque se met à la place du reste : c'est `refloat()` qui dit ce qu'elle garde.
-  if (isHull(m)) return kind === m.plan || kind === 'voilier' ? null : -1;
+  if (isHull(m)) return kind === m.plan ? null : -1;
+  if (isTrim(m)) return full || parts.some((p) => p.plan === m.plan) ? null : -1;
   if (!isRaftPart(m)) return full ? null : -1;
   const room = isFloat(m) ? trim.floats : m.plan === 'voile' ? trim.sails : 1;
   if (parts.filter((p) => (isFloat(m) ? isFloat(p) : p.plan === m.plan)).length < room) {
@@ -113,13 +121,13 @@ export function raftState(parts: readonly Matter[]): RaftState {
     }
     else if (p.plan === 'voile') sails++;
     else if (p.plan === 'gouvernail') helm = true;
-    else if (!isHull(p)) hold += usesOf(p).lier;
+    else if (!isHull(p) && !isTrim(p)) hold += usesOf(p).lier;
     strange += p.props.instabilite;
   }
   strange /= parts.length || 1;
   return {
     kind, floats, hold, sails, helm, load,
-    ready: kind === 'voilier' || (kind === 'pirogue' ? floats > 0 && hold >= LASHED : floats >= FLOATS_NEEDED && hold >= HOLD_NEEDED),
+    ready: kind === 'radeau' ? floats >= FLOATS_NEEDED && hold >= HOLD_NEEDED : kind !== 'pirogue' || (floats > 0 && hold >= LASHED),
     speed: trim.base + Math.min(trim.sails, sails) * trim.sail + Math.min(4, light) * 0.15 + strange * 3,
     hover: Math.max(0, strange - 0.2) * 1.2,
   };

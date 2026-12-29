@@ -10,7 +10,7 @@ import { GUESTS, HAMLET, type Guest, type Village } from '../survival/village';
 import { isKin, rankOf, type KinId, type Relative } from '../survival/kin';
 import { SAIL, SHUT, callOf, isCaller, lackOf, weighed } from '../survival/callers';
 import { colonyOf } from '../survival/neighbours';
-import { coursesOf, kindAt } from '../survival/works';
+import { coursesOf, kindAt, PORT } from '../survival/works';
 import { Camp, type Structure } from './camp';
 import { Folk } from './folk';
 import { HEARTH } from './grande';
@@ -22,6 +22,7 @@ import { dice } from './whims';
 import type { Items } from './items';
 import type { Person } from './people';
 import { JETTY, jettyLevel } from './steading';
+import { fromQuay, QUAY, quayFits, quayLevel, toQuay } from './quay';
 import { Route, type Walker } from './steer';
 import { heightAt, shoreZ } from './terrain';
 
@@ -305,7 +306,7 @@ it('dresse de grands ouvrages sur un sol libre, et des proches viennent y vivre 
   // Ils vivent là plus nombreux qu'on n'en croise : l'image n'en montre jamais plus qu'elle ne peut.
   expect(kin.length).toBeGreaterThan(2);
   expect([most > 0, most <= 2, new Set(twins).size === twins.length]).toEqual([true, true, true]);
-  for (const w of works) {
+  for (const w of works.filter((o) => o.n !== PORT)) {
     const [half, long] = SPAN[kindAt(town.rules.seed, w.n)], c = Math.cos(w.yaw), n = Math.sin(w.yaw);
     for (const u of [-1, 1]) for (const t of [-1, 1]) expect(Math.abs(heightAt(w.x + u * half * c + t * long * n, w.z - u * half * n + t * long * c) - heightAt(w.x, w.z))).toBeLessThan(0.75);
     for (const o of camp.built) expect(Math.hypot(o.x - w.x, o.z - w.z), o.matter.plan).toBeGreaterThan(Math.min(half, long) + 0.9);
@@ -397,3 +398,48 @@ it('sans grenier, la voile passe et s’en va', async () => {
   s.live(20, SAIL * 0.6);
   expect(s.town.ferry.out).toBe(false);
 });
+
+it('un port : on trouve sa place, on s’y rend à pied, et les voisins y accostent à la place de droite', async () => {
+  const seed = 5, towns = [{ n: 1, since: 2, help: 0 }], first = Array.from({ length: 30 }, (_, i) => callOf(seed, i, towns)).find((c) => c?.lands)!, open = () => true;
+  const s = scene({ food: 60, days: first.omen - 0.02, village: { ...settled(...GUESTS), seen: first.omen - 0.02 } }), { town, camp } = s, { ferry, rules } = town;
+  Object.assign(rules, { seed, towns });
+  // Il se cherche une plage tout seul, dès qu'il y a un ponton et assez de monde.
+  s.eye.set(60, 0, -40);
+  s.live(1.2);
+  await Promise.resolve();
+  s.live(6);
+  const at = (town as unknown as { coast: { at: { x: number; z: number; yaw: number } | null } }).coast.at!;
+  expect(at).not.toBeNull();
+  expect(quayFits(at, open)).toBe(true);
+  rules.works.push({ n: PORT, ...at });
+  town.refresh();
+  expect(camp.quays).toHaveLength(1);
+  expect(camp.quays[0].boat).toBe(true);
+  expect(town.marks.beacons).toHaveLength(1);
+  const [mx, mz] = fromQuay(at, 0, 5);
+  expect(camp.deckAt(mx, mz)).toBeCloseTo(quayLevel(at), 5);
+  expect([camp.landing(...fromQuay(at, 0, -QUAY.ramp - 0.5)), camp.scrapes(...fromQuay(at, 1.6, 6), 1), camp.scrapes(...fromQuay(at, 5, 6), 1)]).toEqual([true, true, false]);
+  expect(camp.alongside(...fromQuay(at, 2, 6), 2)).not.toBeNull();
+  town.twin = ((_: unknown, r: Relative) => body(r.id as unknown as Guest)) as never;
+  s.eye.set(...((p) => [p[0], 0, p[1]] as [number, number, number])(fromQuay(at, 0, -8)));
+  s.live(20, first.omen + 0.002 - s.clock.days);
+  expect(ferry.out).toBe(true);
+  s.live(40, first.from - s.clock.days);
+  const guest = town.guests.find((p) => isKin(p.who) && isCaller(rankOf(p.who)))! as unknown as ReturnType<typeof body>, trail: number[][] = [];
+  // Un pas après l'autre : de la coque aux planches, puis jusqu'au sable.
+  for (let i = 0; i < 60; i++) {
+    s.live(0.5, 0.0003);
+    if (camp.deckAt(guest.at.x, guest.at.z) !== null) trail.push(toQuay(at, guest.at.x, guest.at.z));
+  }
+  expect(ferry.beached).toBe(true);
+  const [a, b] = toQuay(at, ferry.group.position.x, ferry.group.position.z);
+  expect([a > QUAY.pier, a < 3.4, Math.abs(b - QUAY.berth) < 0.5]).toEqual([true, true, true]);
+  expect([trail.length > 6, trail[0][1] > 5, trail.at(-1)![1] < 2.7]).toEqual([true, true, true]);
+  s.live(110, 0.05);
+  const { x, z } = camp.built[0];
+  expect(Math.hypot(guest.at.x - x, guest.at.z - z)).toBeLessThan(18);
+  // En mer, sa place est vide.
+  rules.trip = { to: 2, from: s.clock.days, until: s.clock.days + 1.6 };
+  town.refresh();
+  expect(camp.quays[0].boat).toBe(false);
+}, 30000);

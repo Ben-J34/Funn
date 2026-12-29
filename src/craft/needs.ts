@@ -16,7 +16,7 @@ export const NEEDS: Record<Need, { name: string; base: Ways[] }> = {
   cultiver: { name: 'Cultiver', base: [['parcelle'], ['recolte'], ['irrigation', 'faucille']] },
   elever: { name: 'Élever', base: [['apprivoise'], ['enclos'], ['betail', 'lait']] },
   ensemble: { name: 'Vivre ensemble', base: [['rencontre'], ['amitie', 'grenier'], ['voisin'], ['bourg', 'village'], ['ouvrage', 'famille']] },
-  voyager: { name: 'Prendre la mer', base: [['radeau'], ['voile', 'rame'], ['large'], ['pirogue', 'voilier']] },
+  voyager: { name: 'Prendre la mer', base: [['radeau'], ['voile', 'rame'], ['large'], ['pirogue', 'double', 'voilier', 'goelette']] },
   connaitre: { name: 'Connaître l’île', base: [['epave', 'page1'], ['echouage', 'maree', 'banc', 'etoiles'], ['cratere', 'pierres', 'variete']] },
 };
 export const ALL_NEEDS = Object.keys(NEEDS) as Need[];

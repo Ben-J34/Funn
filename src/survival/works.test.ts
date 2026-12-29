@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { Bag } from '../craft/bag';
 import { assemble } from '../craft/assemble';
 import { BASES, type Matter } from '../craft/matter';
-import { bring, coursesOf, fitYard, gathered, heave, kindAt, lowering, mastRank, missing, moved, readWorks, readYard, tally, together, untouched, type Yard } from './works';
+import { bring, coursesOf, fitYard, gathered, heave, kindAt, lowering, mastRank, missing, moved, PORT, readWorks, readYard, tally, together, untouched, type Yard } from './works';
 
 const open = (seed: number, n: number): Yard => ({ n, x: 1, z: 2, yaw: 0, stage: 0, got: coursesOf(seed, n)[0].needs.map(() => 0), toil: 0 });
 const plain = Object.values(BASES);
@@ -16,6 +16,8 @@ it('commence par trois ouvrages, dans un ordre à chaque partie, puis dresse des
     for (const n of [3, 10, 500]) expect(kindAt(seed, n)).toBe('mat');
   }
   expect(orders.size).toBe(6);
+  // Le port a son rang à lui : aucun mât d'une partie en cours ne change de place.
+  expect([kindAt(9, PORT), mastRank(PORT), readWorks([{ n: PORT, x: 1, z: 2, yaw: 0 }]).length]).toEqual(['port', 0, 1]);
   expect([mastRank(3), mastRank(4)]).toEqual([0, 1]);
   const load = (n: number) => coursesOf(1, n).flatMap((c) => c.needs).reduce((s, [, k]) => s + k, 0);
   expect(load(20)).toBeGreaterThan(load(3));
@@ -23,7 +25,7 @@ it('commence par trois ouvrages, dans un ordre à chaque partie, puis dresse des
 });
 
 it('se bâtit avec des rôles : toute matière qui convient fait l’affaire', () => {
-  for (const n of [0, 1, 2, 3]) {
+  for (const n of [0, 1, 2, 3, PORT]) {
     const y = open(5, n);
     let laps = 0;
     for (; laps < 400; laps++) {

@@ -4,11 +4,13 @@ import type { BaseId, Matter } from '../craft/matter';
 import type { ShelterState } from '../craft/shelter';
 import type { PlanId, Role } from '../craft/plans';
 import { draw } from '../survival/eras';
-import { coursesOf, kindAt, type Landmark, type WorkKind, type Yard } from '../survival/works';
+import type { Boat } from '../survival/neighbours';
+import { coursesOf, kindAt, PORT, type Landmark, type WorkKind, type Yard } from '../survival/works';
 import type { Camp } from './camp';
 import type { Foot } from './contact';
 import { nightLit } from './finds';
 import { lattice } from './items';
+import { fromQuay, Mooring, QUAY, quayGlass, quayHard, quayLamp, quayLevel, quayStage } from './quay';
 import { board, moved, rod, type Solid } from './solids';
 import { pole, type Kit } from './steading';
 import { heightAt } from './terrain';
@@ -24,7 +26,9 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 type Heap = Map<BaseId, G[]>;
 
 /** Demi-largeur et demi-longueur de l'emprise. */
-export const SPAN: Record<WorkKind, [number, number]> = { halle: [2.35, 3.9], vigie: [1.3, 1.3], moulin: [1.5, 1.5], mat: [0.45, 0.45] };
+export const SPAN: Record<WorkKind, [number, number]> = { halle: [2.35, 3.9], vigie: [1.3, 1.3], moulin: [1.5, 1.5], port: [2.9, 6.2], mat: [0.45, 0.45] };
+/** Le milieu de l'emprise. Un port part du bord de l'eau : le sien est devant. */
+export const hubOf = (kind: WorkKind, at: { x: number; z: number; yaw: number }): [number, number] => (kind === 'port' ? fromQuay(at, 0, 4.4) : [at.x, at.z]);
 const HALL = { w: 2.05, d: 3.6, wall: 2.15, ridge: 3.75 };
 const TOWER = { foot: 1.15, top: 0.72, mid: 3.1, high: 6.1 };
 const MILL = { foot: 1.4, top: 0.98, high: 3.7, hub: 4.15, sail: 2.05 };
@@ -39,7 +43,7 @@ const bare = (g: G): G => {
 
 class Draft {
   readonly heap: Heap = new Map();
-  constructor(private readonly stone: G, /** Hauteur du sol à cet endroit, rapportée au centre. */ readonly soil: (x: number, z: number) => number) {}
+  constructor(private readonly stone: G, /** Hauteur du sol à cet endroit, rapportée au centre. */ readonly soil: (x: number, z: number) => number, /** Tablier d'un port, rapporté de même. */ readonly up = 0) {}
   add(look: BaseId, ...g: G[]): void {
     this.heap.set(look, [...(this.heap.get(look) ?? []), ...g.map(bare)]);
   }
@@ -270,7 +274,7 @@ function mat(d: Draft, stage: number, seed: number, n: number): void {
   }
 }
 
-const BUILD: Record<WorkKind, (d: Draft, stage: number, seed: number, n: number) => void> = { halle, vigie, moulin, mat };
+const BUILD: Record<WorkKind, (d: Draft, stage: number, seed: number, n: number) => void> = { halle, vigie, moulin, port: (d, stage) => quayStage(d, stage, d.up), mat };
 /** Ce qui attend en tas, par rôle : sa matière d'emprunt, et sa façon de s'empiler. */
 const PILES: Partial<Record<Role, (d: Draft, x: number, z: number, many: number) => void>> = {
   manche: (d, x, z, many) => {
@@ -295,7 +299,8 @@ const PILES: Partial<Record<Role, (d: Draft, x: number, z: number, many: number)
 };
 
 /** Ce qui arrête un corps, une fois debout ; repère de l'ouvrage. */
-function hardOf(kind: WorkKind, stages: number): Solid[] {
+function hardOf(kind: WorkKind, stages: number, up: number): Solid[] {
+  if (kind === 'port') return quayHard(stages, up);
   const out: Solid[] = [];
   if (kind === 'halle') {
     if (stages > 0) for (const x of [-1, 1]) for (const t of [-1, -1 / 3, 1 / 3, 1]) out.push(rod([x * HALL.w, -0.5, t * HALL.d], [x * HALL.w, HALL.wall, t * HALL.d], 0.1));
@@ -316,6 +321,9 @@ export class Landmarks {
   private shown = '';
   private readonly wheels: THREE.Object3D[] = [];
   private readonly blazes: { flame: THREE.Object3D; at: V }[] = [];
+  /** La coque du passeur, au port. */
+  private hull: Mooring | null = null;
+  private readonly lamps: V[] = [];
   private spin = 0;
   private sites: { kind: WorkKind; at: Landmark; stages: number }[] = [];
   /** Une flamme, prêtée par les effets. */
@@ -323,29 +331,34 @@ export class Landmarks {
 
   constructor(private readonly camp: Camp) {}
 
-  /** Redessine ce qui a changé. */
-  show(works: readonly Landmark[], yard: Yard | null, seed: number): void {
-    const key = `${seed}|${works.map((w) => w.n)}|${yard ? [yard.n, yard.x, yard.z, yard.stage, yard.got, yard.down] : ''}`;
+  /** Redessine ce qui a changé. `boat` : la coque du passeur, quand il n'est pas en mer. */
+  show(works: readonly Landmark[], yard: Yard | null, seed: number, boat: Boat | null = null): void {
+    const key = `${seed}|${works.some((w) => w.n === PORT) ? boat : ''}|${works.map((w) => w.n)}|${yard ? [yard.n, yard.x, yard.z, yard.stage, yard.got, yard.down] : ''}`;
     if (key === this.shown) return;
     this.shown = key;
     this.group.traverse((o) => o.userData.own && (o as THREE.Mesh).geometry.dispose());
     this.group.clear();
-    this.wheels.length = this.blazes.length = 0;
+    this.wheels.length = this.blazes.length = this.lamps.length = 0;
+    this.hull = null;
     this.sites = [...works.map((at) => ({ kind: kindAt(seed, at.n), at, stages: 9 })), ...(yard ? [{ kind: kindAt(seed, yard.n), at: yard, stages: yard.stage }] : [])];
+    const port = boat && works.find((w) => w.n === PORT);
+    if (port) this.group.add((this.hull = new Mooring(this.camp.kit, port, boat)).group);
     for (const s of this.sites) this.group.add(this.draw(s.kind, s.at, Math.min(s.stages, coursesOf(seed, s.at.n).length), seed, s.at === yard ? yard : null));
     this.camp.landmarks.splice(0, Infinity, ...this.sites.map(({ kind, at, stages }) => {
-      const base = heightAt(at.x, at.z), wide = Math.hypot(...SPAN[kind]);
-      return { x: at.x, z: at.z, reach: wide + 0.5, solids: hardOf(kind, stages).map((o) => moved(o, at.x, base, at.z, at.yaw)), ...(kind === 'halle' && stages > 2 && { roof: AIRY, yaw: at.yaw, half: [HALL.w + 0.45, HALL.d + 0.4] as [number, number] }) };
+      const base = heightAt(at.x, at.z), wide = Math.hypot(...SPAN[kind]), [x, z] = hubOf(kind, at), up = quayLevel(at) - base;
+      return { x, z, reach: wide + 0.5, solids: [...hardOf(kind, stages, up), ...(kind === 'port' && this.hull ? [this.hull.hard(up)] : [])].map((o) => moved(o, at.x, base, at.z, at.yaw)), ...(kind === 'halle' && stages > 2 && { roof: AIRY, yaw: at.yaw, half: [HALL.w + 0.45, HALL.d + 0.4] as [number, number] }) };
     }));
+    this.camp.moor(this.sites.filter((s) => s.kind === 'port' && s.stages > 1).map(({ at: { x, z, yaw } }) => ({ x, z, yaw, boat: !!this.hull })));
     this.camp.bare('ouvrages', this.sites.flatMap(({ kind, at }) => {
       const [w, d] = SPAN[kind];
+      if (kind === 'port') return [-1.8, 0, 1.8].flatMap((a) => [-1, 1.2].map((b) => fromQuay(at, a, b))).map(([x, z]) => ({ x, z, radius: 1.5 }));
       return kind === 'halle' ? [-0.75, -0.25, 0.25, 0.75].map((t) => ({ x: at.x + Math.sin(at.yaw) * d * t, z: at.z + Math.cos(at.yaw) * d * t, radius: w })) : [{ x: at.x, z: at.z, radius: w + 0.35 }];
     }));
   }
 
   private draw(kind: WorkKind, at: Landmark, stages: number, seed: number, yard: Yard | null): THREE.Group {
     const g = new THREE.Group(), kit: Kit = this.camp.kit, base = heightAt(at.x, at.z), c = Math.cos(at.yaw), n = Math.sin(at.yaw);
-    const d = new Draft(kit.items.looks.pierre.geo, (x, z) => heightAt(at.x + x * c + z * n, at.z - x * n + z * c) - base);
+    const d = new Draft(kit.items.looks.pierre.geo, (x, z) => heightAt(at.x + x * c + z * n, at.z - x * n + z * c) - base, quayLevel(at) - base);
     for (let s = 0; s < stages; s++) BUILD[kind](d, s, seed, at.n);
     if (yard) this.pegs(d, kind, seed, yard);
     for (const [look, list] of d.heap) g.add(kit.own(mergeGeometries(list), look));
@@ -356,6 +369,10 @@ export class Landmarks {
       wheel.position.set(0, MILL.hub, MILL.top + 0.52);
       this.wheels.push(wheel);
       g.add(wheel);
+    }
+    if (kind === 'port' && stages > 3) {
+      g.add(quayGlass(kit, d.up));
+      this.lamps.push(quayLamp(at));
     }
     if (kind === 'vigie' && stages > 3 && this.flame) {
       const flame = this.flame(1.15);
@@ -371,6 +388,20 @@ export class Landmarks {
 
   /** Piquets, corde tendue de l'un à l'autre, et les tas qui montent. */
   private pegs(d: Draft, kind: WorkKind, seed: number, y: Yard): void {
+    const heaps = (at: (i: number) => [number, number]) => {
+      const { needs } = coursesOf(seed, y.n)[y.stage] ?? { needs: [] };
+      needs.forEach(([r], i) => y.got[i] && PILES[r]?.(d, ...at(i - (needs.length - 1) / 2), y.got[i]));
+    };
+    if (kind === 'port') {
+      // De l'eau jusqu'au bout : les piquets dépassent, la corde court de l'un à l'autre, et les tas attendent au sec.
+      const { half, deep, pier, long } = QUAY, ring: [number, number][] = [[-half, 0], [-half, deep], [-pier, deep], [-pier, long * 0.55], [-pier, long], [pier, long], [pier, long * 0.55], [pier, deep], [half, deep], [half, 0]], top = d.up + 0.45;
+      ring.forEach(([x, z], i) => {
+        const [a, b] = ring[(i + 1) % ring.length];
+        d.pole(v(x, d.soil(x, z) - 0.3, z), v(x + 0.02, top + 0.12, z), 0.034);
+        d.add('liane', new THREE.TubeGeometry(new THREE.CatmullRomCurve3([v(x, top, z), v((x + a) / 2, top - 0.1, (z + b) / 2), v(a, top, b)]), 10, 0.011, 5));
+      });
+      return heaps((i) => [i * 2.1, -QUAY.ramp - 1.1]);
+    }
     const [w, l] = SPAN[kind].map((k) => k + 0.45), round = kind !== 'halle' && kind !== 'vigie', many = round ? (kind === 'mat' ? 4 : 9) : 4;
     const pegs = round ? Array.from({ length: many }, (_, i): [number, number] => [Math.sin((i / many) * 6.283) * w, Math.cos((i / many) * 6.283) * l]) : [[-w, -l], [w, -l], [w, l], [-w, l]];
     pegs.forEach(([x, z], i) => {
@@ -379,13 +410,12 @@ export class Landmarks {
       const sag = new THREE.CatmullRomCurve3([v(x, low + 0.4, z), v((x + a) / 2, (low + next) / 2 + 0.3, (z + b) / 2), v(a, next + 0.4, b)]);
       d.add('liane', new THREE.TubeGeometry(sag, 10, 0.011, 5));
     });
-    if (y.stage >= coursesOf(seed, y.n).length) return;
-    const { needs } = coursesOf(seed, y.n)[y.stage];
-    needs.forEach(([r], i) => y.got[i] && PILES[r]?.(d, w + 0.85, (i - (needs.length - 1) / 2) * 2.1, y.got[i]));
+    heaps((i) => [w + 0.85, i * 2.1]);
   }
 
   /** `breeze` : force du vent. */
   update(dt: number, breeze: number): void {
+    this.hull?.update(dt);
     this.spin -= dt * (0.15 + breeze * 0.55);
     for (const w of this.wheels) w.rotation.z = this.spin;
     for (const b of this.blazes) b.flame.visible = nightLit.value > 0.15;
@@ -395,11 +425,15 @@ export class Landmarks {
   get fires(): V[] {
     return this.blazes.map((b) => b.at);
   }
+  /** La lampe du port. */
+  get beacons(): readonly V[] {
+    return this.lamps;
+  }
 
   /** Le chantier, ou l'ouvrage, à portée de main, si on le regarde. */
   facing(eye: V, forward: V, yard: Landmark | null, seed: number): boolean {
     if (!yard) return false;
-    const [w, l] = SPAN[kindAt(seed, yard.n)], dx = yard.x - eye.x, dz = yard.z - eye.z, far = Math.hypot(dx, dz);
+    const kind = kindAt(seed, yard.n), [w, l] = SPAN[kind], [x, z] = hubOf(kind, yard), dx = x - eye.x, dz = z - eye.z, far = Math.hypot(dx, dz);
     // Au milieu du tracé, on est au chantier où que l'on regarde.
     if (far < Math.min(w, l) + 0.4) return true;
     return far < Math.hypot(w, l) + 2.2 && (dx * forward.x + dz * forward.z) / (far * (Math.hypot(forward.x, forward.z) || 1)) > 0.55;
@@ -411,7 +445,7 @@ export class Landmarks {
   }
 
   *feet(): Generator<Foot> {
-    for (const { kind, at, stages } of this.sites) if (stages > 0) {
+    for (const { kind, at, stages } of this.sites) if (stages > 0 && kind !== 'port') {
       const [w, d] = SPAN[kind];
       yield { x: at.x, z: at.z, w: kind === 'mat' ? 0.5 : w + 0.2, d: kind === 'mat' ? 0.5 : d + 0.2, yaw: at.yaw };
     }

@@ -19,6 +19,7 @@ const claie = make(bois, bois, liane).item, toit = make(fougere, bois, liane).it
 const moule = bake(make(argile, eclat).item)!, fonte = bake(make(moule, cuivre, cuivre).item)!, eau = filled(bake(make(argile, argile).item)!);
 
 it('mène des matières brutes à la lance et au radeau, étape par étape', () => {
+  const hull = make(make(bois, bois, liane, liane).item, toile, resine, toile).item;
   const cases: [string, Matter[]][] = [
     ['eclat', [silex, silex]], ['eclat', [cuivre, pierre]], ['corde', [liane, liane]], ['couteau', [eclat, liane]],
     ['hache', [eclat, bois, liane]], ['hache', [corde, os, eclat]], ['masse', [pierre, bois, corde]],
@@ -37,6 +38,7 @@ it('mène des matières brutes à la lance et au radeau, étape par étape', () 
     ['pic', [fonte, fonte, bois, corde]], ['soufflet', [peau, toile, claie]],
     ['outre', [peau, resine, liane]], ['citerne', [toile, graisse, bois, bambou]], ['conduite', [bambou, bois, bambou]], ['roue', [claie, claie, bois, corde]], ['enclos', [claie, corde, claie, claie]],
     ['membrure', [bois, bois, liane, liane]], ['bordage', [cuivre, bois, bois]], ['pirogue', [make(bois, bois, liane, liane).item, toile, resine, toile]], ['voilier', [make(bois, bois, liane, liane).item, make(cuivre, bois, bois).item, make(cuivre, bois, bois).item, resine]],
+    ['double', [hull, claie, liane, hull]], ['goelette', [make(cuivre, bois, bois).item, make(bois, bois, liane, liane).item, make(fer, bois, bois).item, make(bois, bois, liane, liane).item]],
     ['faucille', [eclat, eclat, corde]], ['pate', [epis, eau, epis]], ['potage', [eau, epis, igname]], ['fromage', [milked(eau.keeps!), sel]], ['reverbere', [make(claie, toile, resine).item, bois]],
   ];
   for (const [id, parts] of cases) {

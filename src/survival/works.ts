@@ -8,19 +8,24 @@ import { draw } from './eras';
  * Les grands ouvrages : ce qu'aucune paire de bras ne ferait seule. Sans Three.js, sans nommer de matière.
  * Le village plante des piquets ; chacun apporte ce qui convient, puis on hisse ensemble. Toi aussi, si tu veux.
  * D'abord une halle, une tour à feu et un moulin, dans un ordre à lui ; ensuite, des mâts sculptés, toujours un de plus.
+ * À part, un port : dès qu'un premier ouvrage est debout et qu'un ponton a donné le goût de l'eau.
  */
-export type WorkKind = 'halle' | 'vigie' | 'moulin' | 'mat';
+export type WorkKind = 'halle' | 'vigie' | 'moulin' | 'port' | 'mat';
 /** Une assise : ce qu'il faut réunir, puis l'effort pour la dresser, en journées d'une personne. */
 export interface Course { needs: [Role, number][]; toil: number }
 const COURSES: Record<Exclude<WorkKind, 'mat'>, Course[]> = {
   halle: [{ needs: [['manche', 8], ['lien', 4]], toil: 1 }, { needs: [['manche', 6], ['lien', 6]], toil: 1 }, { needs: [['nappe', 10]], toil: 0.8 }, { needs: [['dur', 6], ['manche', 4]], toil: 0.6 }],
   vigie: [{ needs: [['dur', 10]], toil: 0.8 }, { needs: [['manche', 8], ['lien', 6]], toil: 1.2 }, { needs: [['manche', 6], ['lien', 4]], toil: 1 }, { needs: [['dur', 4], ['poix', 3]], toil: 0.5 }],
+  port: [{ needs: [['manche', 10], ['dur', 6]], toil: 1.2 }, { needs: [['manche', 10], ['lien', 6]], toil: 1.2 }, { needs: [['manche', 4], ['lien', 6]], toil: 0.8 }, { needs: [['manche', 4], ['nappe', 2], ['poix', 2]], toil: 0.6 }],
   moulin: [{ needs: [['dur', 8], ['terre', 6]], toil: 1 }, { needs: [['manche', 8], ['lien', 4]], toil: 1 }, { needs: [['nappe', 6]], toil: 0.6 }, { needs: [['manche', 4], ['nappe', 4], ['lien', 4]], toil: 1 }],
 };
+/** Le rang du port, loin des autres : ceux des mâts déjà dressés ne bougent pas. */
+export const PORT = 90000;
 const FIRST: WorkKind[] = ['halle', 'vigie', 'moulin'];
 
 /** Ce que sera le énième grand ouvrage de cette partie, à partir de zéro. */
 export function kindAt(seed: number, n: number): WorkKind {
+  if (n === PORT) return 'port';
   if (n >= FIRST.length) return 'mat';
   const left = [...FIRST];
   let kind = left[0];
@@ -28,7 +33,7 @@ export function kindAt(seed: number, n: number): WorkKind {
   return kind;
 }
 /** Le rang d'un mât parmi les mâts, à partir de zéro. */
-export const mastRank = (n: number): number => Math.max(0, n - FIRST.length);
+export const mastRank = (n: number): number => (n === PORT ? 0 : Math.max(0, n - FIRST.length));
 export function coursesOf(seed: number, n: number): Course[] {
   const kind = kindAt(seed, n);
   if (kind !== 'mat') return COURSES[kind];
@@ -118,18 +123,20 @@ export function together(seed: number, y: Yard, hands: number, span: number, par
 /** Ce qu'il manque, dit en rôles. */
 export const tally = (seed: number, y: Yard): string => missing(seed, y).map(([r, n]) => `${n} ${n > 1 ? ROLE_INFO[r].many : ROLE_INFO[r].name}`).join(', ');
 
-export const TITLES: Record<WorkKind, string> = { halle: 'la halle', vigie: 'la tour à feu', moulin: 'le moulin', mat: 'un mât sculpté' };
+export const TITLES: Record<WorkKind, string> = { halle: 'la halle', vigie: 'la tour à feu', moulin: 'le moulin', port: 'le port', mat: 'un mât sculpté' };
 /** Ce que l'on voit quand les piquets apparaissent. On ne dit pas ce que ce sera. */
 export const STAKES: Record<WorkKind, string> = {
   halle: 'Des piquets, ce matin, en un long rectangle. Quelqu’un le parcourt à grands pas et montre le ciel.',
   vigie: 'Quatre piquets serrés, et des pierres déjà en tas. Ils regardent tous en l’air, puis vers le large.',
   moulin: 'Un cercle tracé à la corde. Quelqu’un lève un doigt mouillé et sourit au vent.',
+  port: 'Des piquets jusque dans l’eau. Quelqu’un y marche, mouillé à la taille, et mesure le fond avec ses jambes.',
   mat: 'Un seul piquet, planté bien droit, et le village autour. On te fait une place.',
 };
 export const DONE: Record<WorkKind, string> = {
   halle: 'La halle est debout. On y a mangé tous ensemble, la première fois sans se serrer. Il peut pleuvoir.',
   vigie: 'Un feu brûle en haut de la tour. Du large, on doit le voir à une journée de mer.',
   moulin: 'Les ailes ont hésité, puis elles sont parties. Ce qui nourrissait trois bouches en nourrit quatre.',
+  port: 'Le port est fini. Une coque s’y balance déjà, et la place d’en face est libre. Elle ne le restera pas.',
   mat: 'Le mât est dressé. Chacun y a taillé un signe, et ton couteau a laissé le sien.',
 };
 

@@ -6,7 +6,7 @@ import { draw } from './eras';
 import { farOf } from './isles';
 import { relative, type Relative } from './kin';
 import { isDread, isGift, type Sign } from './meeting';
-import { colonyOf, townSeed, type Colony, type Step } from './neighbours';
+import { boatOf, colonyOf, townSeed, type Boat, type Colony, type Step } from './neighbours';
 import { usesOf } from '../craft/assemble';
 import { edible } from './voyage';
 
@@ -24,6 +24,8 @@ export interface Call {
   omen: number; from: number; until: number;
   /** Ce qu'ils apportent, et qui n'existe que chez eux. */
   gift: Matter;
+  /** Ce qui les porte : leur coque grandit avec leur village. */
+  boat: Boat;
 }
 
 /** Temps d'approche et durée d'une visite, en jours : une minute et demie, puis quatre minutes et demie. */
@@ -46,15 +48,15 @@ const afloat = (seed: number, towns: readonly Town[], day: number) => towns.flat
   return [{ t, c, first: day === start }];
 });
 
-/** La voile de ce jour-là, s'il y en a une. `beacon` : un feu les guide, on ose davantage. */
-export function callOf(seed: number, day: number, towns: readonly Town[], beacon = false): Call | null {
+/** La voile de ce jour-là, s'il y en a une. `beacon` : un feu les guide, on ose davantage. `quay` : une place les attend le long d'une jetée. */
+export function callOf(seed: number, day: number, towns: readonly Town[], beacon = false, quay = false): Call | null {
   const all = calm(seed, day) ? afloat(seed, towns, day) : [], roll = (k: number) => draw(seed, 61000 + day, k);
   if (!all.length) return null;
   // La première fois, ils viennent voir qui tu es ; ensuite, quand la mer et l'envie s'accordent.
   const fresh = all.find((a) => a.first);
-  if (!fresh && roll(0) > (beacon ? 0.72 : 0.55)) return null;
+  if (!fresh && roll(0) > (quay ? 0.86 : beacon ? 0.72 : 0.55)) return null;
   const { t, c } = fresh ?? all[Math.floor(roll(1) * all.length)], from = hour(seed, day);
-  return { n: t.n, day, lands: !!fresh || roll(3) > 0.3, first: !!fresh, omen: from - SAIL, from, until: from + STAY, gift: c.goods[Math.floor(roll(4) * c.goods.length)] };
+  return { n: t.n, day, lands: !!fresh || roll(3) > (quay ? 0.12 : 0.3), first: !!fresh, omen: from - SAIL, from, until: from + STAY, gift: c.goods[Math.floor(roll(4) * c.goods.length)], boat: boatOf(c, day) };
 }
 
 /** Leur couleur : on reconnaît une île à sa voile, d'aussi loin qu'on la voit. */
@@ -110,21 +112,27 @@ export const thanks = (call: Call, seed: number, towns: readonly Town[]): Matter
 /** Repas que l'on garde par personne, choses que l'on accepte, ce que l'on donne pour la route. */
 const SPARE = 3, ROOM = 30, FARE = 2;
 const count = (b: Bag, ok: (m: Matter) => boolean = () => true) => b.list().reduce((n, s) => n + (ok(s.matter) ? s.count : 0), 0);
-export interface Deal { left: Matter | null; took: Matter | null }
+/** Une coque plus grande porte davantage. */
+const HOLD: Record<Boat, number> = { pirogue: 1, double: 2, voilier: 3 };
+export interface Deal { left: Matter | null; many: number; took: Matter | null }
 /** La visite finie : une chose de là-bas reste au village, et l'on repart avec de quoi manger s'il y en a de trop. */
 export function trade(call: Call, store: Bag, bench: Bag | null, people: number): Deal {
   const to = edible(call.gift) || !bench ? store : bench, left = count(to) < ROOM ? call.gift : null;
   const took = count(store, edible) > SPARE * people + FARE ? store.list().filter((s) => edible(s.matter) && s.count > FARE).sort((a, b) => b.count - a.count || usesOf(b.matter).nourrir - usesOf(a.matter).nourrir)[0]?.matter ?? null : null;
   if (took) store.take([took, took]);
-  if (left) to.add(left);
-  return { left, took };
+  const many = left ? Math.min(HOLD[call.boat], ROOM - count(to)) : 0;
+  for (let i = 0; i < many; i++) to.add(left!);
+  return { left, many, took };
 }
 
 const place = (seed: number, n: number) => farOf(seed, n).name;
 const de = (name: string) => `de ${name}`.replace('de le ', 'du ').replace('de Le ', 'du ');
+const VIEW: Record<Boat, string> = { pirogue: 'Une voile', double: 'Une grande voile', voilier: 'Un voilier à la toile' };
+const GREETED: Record<Boat, string> = { pirogue: 'Tu la connais.', double: 'Tu connais cette couleur, pas ces deux coques.', voilier: 'Une vraie coque de bois. Ils ont fait du chemin.' };
+const ABOARD: Record<Boat, string> = { pirogue: 'en pirogue', double: 'sur deux coques', voilier: 'à la voile' };
 /** Ce que l'on se dit en voyant la voile, et ce qu'en garde le journal. */
-export const SIGHTED = (seed: number, c: Call): string => (c.lands ? `Une voile ${colourOf(seed, c.n).name}, au large. ${c.first ? 'Elle vient droit sur toi.' : 'Tu la connais.'}` : `Une voile ${colourOf(seed, c.n).name} passe au large. Quelqu’un, à bord, regarde ta fumée.`);
+export const SIGHTED = (seed: number, c: Call): string => (c.lands ? `${VIEW[c.boat]} ${colourOf(seed, c.n).name}, au large. ${c.first ? 'Cap droit sur toi.' : GREETED[c.boat]}` : `${VIEW[c.boat]} ${colourOf(seed, c.n).name} passe au large. Quelqu’un, à bord, regarde ta fumée.`);
 export const SHUT = 'La voile ralentit, hésite, puis reprend le large. Rien, ici, ne dit où l’on garde de quoi recevoir.';
 export const PASSED = (seed: number, c: Call): string => `Une voile ${colourOf(seed, c.n).name} est passée au large, du côté ${de(place(seed, c.n))}.`;
-export const VISITED = (seed: number, c: Call, d: Deal): string => `On est venu ${de(place(seed, c.n))}, en pirogue. ${d.left ? `Au village, une chose de là-bas : ${d.left.name.toLowerCase()}` : 'On a parlé avec les mains'}${d.took ? ', contre de quoi manger en route' : ''}.`;
+export const VISITED = (seed: number, c: Call, d: Deal): string => `On est venu ${de(place(seed, c.n))}, ${ABOARD[c.boat]}. ${d.left ? `Au village, ${d.many > 1 ? 'des choses' : 'une chose'} de là-bas : ${d.many > 1 ? `${d.many} × ` : ''}${d.left.name.toLowerCase()}` : 'On a parlé avec les mains'}${d.took ? ', contre de quoi manger en route' : ''}.`;
 export const EASED = (seed: number, n: number): string => `Tu as donné ce qui manquait à ceux ${de(place(seed, n))}. Là-bas, l’ouvrage ira plus vite.`;

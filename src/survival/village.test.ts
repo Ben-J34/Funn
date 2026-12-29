@@ -1,3 +1,4 @@
+import { PORT } from './works';
 import { expect, it } from 'vitest';
 import { assemble } from '../craft/assemble';
 import { Bag } from '../craft/bag';
@@ -322,4 +323,19 @@ it('déplace un grand ouvrage : démonté ensemble, il attend sa place, puis se 
   expect(alone.bundle).toMatchObject({ n: 1 });
   alone.advance({ ...s, ground: () => ({ x: 40, z: 0, yaw: 0 }) }, 20, true);
   expect(alone.works.find((w) => w.n === 1)).toMatchObject({ x: 40 });
+});
+
+it('un port vient après un premier ouvrage, là où il y a déjà un ponton, et ne trouble pas le rang des mâts', () => {
+  const run = (jetty: boolean) => {
+    const h = full(10, GUESTS), s = site({ store: bag([poisson, 30], [igname, 20], [baies, 20]), ...COMFY(), jetty, ground: () => ({ x: 3, z: 4, yaw: 0 }) });
+    h.seed = 7;
+    h.advance(s, 70, true);
+    return h.works.map((w) => w.n);
+  };
+  const port = run(true), dry = run(false);
+  expect(port.indexOf(PORT)).toBe(1);
+  expect(dry).not.toContain(PORT);
+  const masts = port.filter((n) => n !== PORT);
+  expect(masts).toEqual(masts.map((_, i) => i));
+  expect(masts.length).toBeGreaterThan(3);
 });

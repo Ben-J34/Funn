@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { Matter } from '../craft/matter';
 import type { BaseId } from '../craft/matter';
-import { FLOATS_NEEDED, isFloat, isHull, paceUnder, raftState, refloat, type RaftState } from '../craft/raft';
+import { FLOATS_NEEDED, isFloat, isHull, paceUnder, raftState, refloat, type Hull, type RaftState } from '../craft/raft';
 import { HULLS, arms, hull, lid, rig } from './hulls';
 import { isle } from './isle';
 import type { Items } from './items';
@@ -28,6 +28,8 @@ export class Raft {
   open = false;
   readonly velocity = new THREE.Vector2();
   private readonly helm = new THREE.Group();
+  /** Une lampe pendue au mât, s'il en porte une. */
+  lamp: THREE.Object3D | null = null;
   /** Les toiles, que le vent gonfle d'un côté ou de l'autre. */
   private cloths: { mesh: THREE.Mesh; aft: boolean }[] = [];
 
@@ -88,6 +90,7 @@ export class Raft {
     this.helm.position.set(0, 0.34, -0.8);
     this.group.userData.stand = [0, 0];
     this.cloths = [];
+    this.lamp = null;
     this.helm.clear();
     this.group.clear();
     this.group.add(this.helm);
@@ -105,10 +108,10 @@ export class Raft {
 
   add(m: Matter): void {
     const same = this.parts.filter((p) => (isFloat(m) ? isFloat(p) : p.plan === m.plan)).length;
-    const kind = isHull(m) ? (m.plan as 'pirogue' | 'voilier') : this.state.kind, lines = kind === 'radeau' ? null : HULLS[kind], o = lines && (isHull(m) || m.plan === 'voile') ? new THREE.Group() : this.items.mesh(m);
+    const kind = isHull(m) ? (m.plan as Hull) : this.state.kind, lines = kind === 'radeau' ? null : HULLS[kind], o = lines && (isHull(m) || m.plan === 'voile') ? new THREE.Group() : this.items.mesh(m);
     if (isHull(m)) {
-      o.add(hull(m.plan as 'pirogue', this.own, m.plan === 'voilier' ? this.pick(m, ['bois', 'bambou']) : this.pick(m, ['peau', 'toile', 'fougere', 'plume']), this.pick(m, ['bois', 'bambou'])));
-      this.group.add(lid(m.plan as 'pirogue'));
+      o.add(hull(kind as Hull, this.own, lines!.strakes ? this.pick(m, ['bois', 'bambou']) : this.pick(m, ['peau', 'toile', 'fougere', 'plume']), this.pick(m, ['bois', 'bambou'])));
+      this.group.add(lid(kind as Hull));
       this.helm.position.set(0, ...lines!.helm);
       this.group.userData.stand = lines!.stand;
     } else if (lines && isFloat(m)) {
@@ -118,13 +121,26 @@ export class Raft {
       const bars = arms(this.own, 'bois');
       this.group.add(bars);
     } else if (lines && m.plan === 'voile') {
-      const { group, cloth } = rig(kind as 'pirogue', same, this.own, this.pick(m, ['toile', 'peau', 'fougere']));
+      const { group, cloth } = rig(kind as Hull, same, this.own, this.pick(m, ['toile', 'peau', 'fougere']));
       o.add(group);
       this.cloths.push({ mesh: cloth, aft: true });
+    } else if (m.plan === 'parure') {
+      // Pendue à la proue, tournée vers la mer.
+      const [y, z] = lines?.prow ?? [0.3, 1.05];
+      o.rotation.set(Math.PI / 2 - 0.35, 0, 0);
+      o.position.set(0, y - 0.05, z);
+      o.scale.multiplyScalar(1.15);
+    } else if (m.plan === 'fanal') {
+      const [y, z] = lines?.lamp ?? [1.5, -0.98];
+      o.rotation.set(0, 0, Math.PI / 2);
+      o.position.set(0, y - 0.25, z + 0.24);
+      // Elle s'allume avec la nuit, comme les lampes de chemin.
+      o.traverse((c) => (c as THREE.Mesh).material === this.items.works.lampe && ((c as THREE.Mesh).material = this.items.works.veille));
+      this.lamp = o;
     } else if (lines && m.plan !== 'gouvernail') {
       // Les liens et le reste, lovés au fond, à la poupe.
       const n = this.parts.length;
-      o.position.set(((n % 3) - 1) * lines.half * 0.32, lines.floor + 0.02, -1.1 - (n % 2) * 0.35);
+      o.position.set(((n % 3) - 1) * lines.half * 0.32, (lines.stand[2] ?? lines.floor) + 0.02, -1.1 - (n % 2) * 0.35);
     } else if (isFloat(m)) {
       o.rotation.y = Math.PI / 2;
       o.position.set([0, -0.62, 0.62, -1.24, 1.24, 0][same % 6], -0.12, 0);
@@ -229,7 +245,7 @@ export class Raft {
   /** Demi-largeur et demi-longueur à la flottaison. */
   get waterline(): [number, number] {
     const { kind } = this.state;
-    return kind === 'radeau' ? [0.75, 1] : [HULLS[kind].half * 0.92, HULLS[kind].long * 0.93];
+    return kind === 'radeau' ? [0.75, 1] : [(HULLS[kind].twin + HULLS[kind].half) * 0.92, HULLS[kind].long * 0.93];
   }
 
   get depth(): number {
@@ -237,7 +253,12 @@ export class Raft {
     return seaAt(x, z) - heightAt(x, z);
   }
 
+  /** Planches et coque du passeur : la nôtre s'arrête à leur flanc. */
+  scrapes: (x: number, z: number, half: number) => boolean = () => false;
   private blocked(x: number, z: number): boolean {
+    const { x: px, z: pz } = this.group.position, [half] = this.waterline;
+    // Déjà à couple, on peut toujours s'en écarter.
+    if (this.scrapes(x, z, half) && !this.scrapes(px, pz, half)) return true;
     if (this.items.groundAt(x, z, 5) > seaAt(x, z) - MIN_DEPTH) return true;
     if (!WRECKED) return false;
     const dx = x - WRECK.x, dz = z - WRECK.z, c = Math.cos(WRECK.yaw), s = Math.sin(WRECK.yaw);

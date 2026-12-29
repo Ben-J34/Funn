@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { assemble } from '../craft/assemble';
 import { Bag } from '../craft/bag';
 import { BASES } from '../craft/matter';
-import { HELPS, colonyOf } from './neighbours';
+import { HELPS, boatOf, colonyOf } from './neighbours';
 import { callOf, colourOf, envoy, faceOf, isCaller, lackOf, thanks, trade, weighed, SAIL, VISITED, type Call, type Town } from './callers';
 import { isShe, readVillage } from './village';
 import { parse } from './save';
@@ -79,7 +79,7 @@ it('laisse une chose, et n’emporte à manger que s’il y en a de trop', () =>
     return b;
   };
   const poor = bag(4), rich = bag(20), bench = bag(0);
-  expect(trade(c, poor, bench, 3)).toEqual({ left: bois, took: null });
+  expect(trade(c, poor, bench, 3)).toEqual({ left: bois, many: 1, took: null });
   expect(poor.count(poisson.key)).toBe(4);
   const d = trade(c, rich, bench, 3);
   expect([d.took?.key, rich.count(poisson.key), bench.count(bois.key)]).toEqual([poisson.key, 18, 2]);
@@ -95,4 +95,22 @@ it('se souvient de l’aide donnée, et relit les parties d’avant', () => {
   expect(readVillage(v)?.aided).toBeUndefined();
   const s = parse(JSON.stringify({ isle: 'grande', warmth: 1, food: 1, days: 30, known: [], seed: 5, lands: { grande: { camp: [], left: [] }, 'ile-1': { met: true, since: 9, help: 2, camp: [], left: [] }, 'ile-2': { met: true, since: 9, help: -4, camp: [], left: [] } } }))!;
   expect([s.lands['ile-1']?.help, s.lands['ile-2']?.help]).toEqual([2, undefined]);
+});
+
+it('change de coque quand leur village grandit, plus tôt si tu les aides', () => {
+  const rank = { pirogue: 0, double: 1, voilier: 2 };
+  for (const seed of [5, 77, 4242]) {
+    const c = colonyOf(seed, 1, 10)!, all = Array.from({ length: 60 }, (_, d) => rank[boatOf(c, 10 + d)]);
+    expect(all[0]).toBe(0);
+    expect(all.at(-1)).toBe(2);
+    expect(all).toContain(1);
+    // Jamais en arrière.
+    all.forEach((r, i) => i && expect(r).toBeGreaterThanOrEqual(all[i - 1]));
+    const helped = colonyOf(seed, 1, 10, 4)!, first = (k: typeof c) => k.stages[18].day;
+    expect(first(helped)).toBeLessThan(first(c));
+  }
+  const c = calls(5)[0], bag = new Bag();
+  const deal = trade({ ...c, boat: 'voilier' }, bag, null, 0);
+  expect([deal.many, bag.count(c.gift.key)]).toEqual([3, 3]);
+  expect(VISITED(5, { ...c, boat: 'voilier' }, deal)).toContain('3 × ');
 });

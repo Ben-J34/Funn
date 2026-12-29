@@ -5,7 +5,7 @@ import { BELT_SIZE, BELT_WIDE, Belt } from './craft/belt';
 import { BASES, type BaseId, type Matter } from './craft/matter';
 import { BRANCHES, ROLE_INFO, discovery, fits, rolesOf, type DiscoveryId } from './craft/plans';
 import { bake, filled, heatOf, milked, skinned, smoke } from './craft/kiln';
-import { CRAFTS, FLOATS_NEEDED, craftOf, fitsRaft, isFloat, isHull, isRaftPart, raftSpot, type Craft } from './craft/raft';
+import { CRAFTS, FLOATS_NEEDED, craftOf, fitsRaft, isFloat, isHull, isRaftPart, isTrim, raftSpot, type Hull } from './craft/raft';
 import { FORM_NAMES, formsOf, heart } from './craft/frame';
 import { advice, kindOf, placeFor, slotOf, type ShelterState } from './craft/shelter';
 import { familyOf, isTool } from './craft/sort';
@@ -487,6 +487,7 @@ export class Game {
       this.toast('Des pas, derrière toi. Quelqu’un marche vers le grenier, sans se cacher.');
       this.saveState();
     };
+    this.raft.scrapes = (x, z, half) => this.camp.scrapes(x, z, half);
     if (world.settlers) {
       world.settlers.friends = world.folk;
       world.settlers.marks.flame = (size) => this.effects.flame(size, 0);
@@ -675,7 +676,7 @@ export class Game {
     const steering = this.player.aboard && this.started && !this.bench.open;
     const push = steering ? this.player.heading(this.push) : null, rowing = this.held?.plan === 'rame' && !!push && push.length() > 0.3;
     if (rowing && !this.hand.busy) this.hand.play('ramer', () => this.stroke());
-    this.raft.update(dt, push, now, rowing, this.player.aboard, !this.player.aboard && !this.player.perched);
+    this.raft.update(dt, push, now, rowing, this.player.aboard, !this.player.aboard && !this.player.perched && !this.quayside());
     if (steering) this.cross();
   }
 
@@ -1146,8 +1147,14 @@ export class Game {
     const r = this.raft, at = r.group.position, { foot, top } = LADDER;
     if (this.player.perched) return Math.hypot(top.x - this.eye.x, top.z - this.eye.z) < 1.9 ? `Regagner ${CRAFTS[r.state.kind].the}` : null;
     if (WRECKED && this.player.aboard && Math.hypot(foot.x - at.x, foot.z - at.z) < 6.5) return 'Monter à bord';
-    if (this.player.aboard) return r.depth < 1 ? 'Débarquer' : null;
+    if (this.player.aboard) return r.depth < 1 || this.quayside() ? 'Débarquer' : null;
     return r.state.ready && Math.hypot(at.x - this.eye.x, at.z - this.eye.z) < (r.state.kind === 'radeau' ? 3 : 3.8) ? 'Embarquer' : null;
+  }
+
+  /** Les planches où poser le pied depuis le bateau, s'il est à couple. */
+  private quayside(): [number, number] | null {
+    const { x, z } = this.raft.group.position;
+    return this.camp.alongside(x, z, this.raft.waterline[0] + 1.1);
   }
 
   /** Ce qui reste à fouiller devant soi, à bord de l'épave. */
@@ -1548,7 +1555,7 @@ export class Game {
 
   /** Lampes de chemin : elles s'allument à la brune ; seule la plus proche éclaire vraiment. */
   private readonly lantern = new THREE.Object3D();
-  private near: Structure | THREE.Vector3 | null = null;
+  private near: Structure | THREE.Vector3 | THREE.Object3D | null = null;
   private lampsOn(sun: number): void {
     nightLit.value = Math.max(0, Math.min(1, (0.14 - sun) / 0.12));
     let best: Structure | null = null, least = 22;
@@ -1557,13 +1564,18 @@ export class Game {
       if (s.matter.plan === 'reverbere' && d < least) [best, least] = [s, d];
     }
     // Le feu d'une tour porte plus loin qu'une lampe de chemin.
-    const blaze = nightLit.value > 0.2 ? this.world.settlers?.marks.fires.find((f) => Math.hypot(f.x - this.eye.x, f.z - this.eye.z) < Math.min(least, 18)) ?? null : null, now = blaze ?? best;
+    const dock = nightLit.value > 0.2 ? this.world.settlers?.marks.beacons.find((f) => Math.hypot(f.x - this.eye.x, f.z - this.eye.z) < Math.min(least, 14)) ?? null : null, blaze = nightLit.value > 0.2 ? this.world.settlers?.marks.fires.find((f) => Math.hypot(f.x - this.eye.x, f.z - this.eye.z) < Math.min(least, 18)) ?? null : null, mast = nightLit.value > 0.2 ? this.raft.lamp : null;
+    const now = mast && (this.player.aboard || Math.hypot(this.raft.group.position.x - this.eye.x, this.raft.group.position.z - this.eye.z) < least) ? mast : blaze ?? dock ?? best;
+    // Celle du bateau se balance avec lui.
+    if (now && now === mast) mast.getWorldPosition(this.lantern.position).y -= 0.4;
     if (now === this.near) return;
     this.near = now;
     if (!now) return this.effects.unglow(this.lantern);
-    if (blaze) this.lantern.position.copy(blaze);
-    else this.lantern.position.copy(lampAt(best!)).y -= 0.6;
-    this.effects.glow(this.lantern, 0xffa24e, blaze ? 26 : 9, Infinity, blaze ? 0.12 : 0.05);
+    const high = now === blaze;
+    if (high) this.lantern.position.copy(blaze!);
+    else if (now === dock) this.lantern.position.copy(dock!);
+    else if (now === best) this.lantern.position.copy(lampAt(best!)).y -= 0.6;
+    this.effects.glow(this.lantern, 0xffa24e, high ? 26 : 9, Infinity, high ? 0.12 : 0.05);
   }
 
   /** Sort la fournée, et ce que le feu a rendu avec elle. */
@@ -1972,7 +1984,11 @@ export class Game {
     }
     if (step.startsWith('Regagner')) return this.player.board(this.raft.group);
     if (step === 'Embarquer') this.player.board(this.raft.group);
-    else this.player.land(this.raft.group.position.x, this.raft.group.position.z);
+    else {
+      const planks = this.quayside();
+      if (planks) this.player.land(...planks, this.camp.deckAt(...planks) ?? undefined);
+      else this.player.land(this.raft.group.position.x, this.raft.group.position.z);
+    }
   }
 
   private hold(matter: Matter | null): void {
@@ -2141,7 +2157,7 @@ export class Game {
     if (own) return own;
     const yaw = Math.atan2(-this.forward.x, -this.forward.z), spot = settlers.place(...this.ahead(4.2), yaw);
     if (spot && !spot.far) return { label: `Planter ici : ${TITLES[spot.kind]}`, motion: 'poser', run: () => {
-      if (!spot.fits) return this.toast('Ils secouent la tête : trop de pente, ou trop de choses autour. Il lui faut un sol plat et dégagé.');
+      if (!spot.fits) return this.toast(spot.kind === 'port' ? 'Ils secouent la tête : il faut un bord d’eau franc, assez de fond et le large devant. Montre-leur la mer, depuis la plage.' : 'Ils secouent la tête : trop de pente, ou trop de choses autour. Il lui faut un sol plat et dégagé.');
       if (!rules.replant(spot.at)) return;
       this.sound.play('batir');
       settlers.refresh();
@@ -2446,7 +2462,7 @@ export class Game {
     const { the, a } = CRAFTS[raft.state.kind];
     if (isHull(m)) {
       const near = Math.hypot(raft.group.position.x - this.eye.x, raft.group.position.z - this.eye.z) < 5;
-      if (raft.exists && raftSpot(raft.parts, m) === null) return near ? { label: 'Mettre à l’eau', run: () => this.toast(`Tu as déjà mieux : ${the}.`) } : null;
+      if (raft.exists && raftSpot(raft.parts, m) === null) return near ? { label: 'Mettre à l’eau', run: () => this.toast(`C’est déjà ce qui flotte : ${the}.`) } : null;
       if (raft.exists && near) return { label: `Remplacer ${the}`, motion: 'poser', run: () => this.refloat(m) };
       if (raft.exists) return { label: `Où est ${the} ?`, run: () => this.toast(`Elle prendra la place de ce qui flotte déjà, pièce pour pièce : à ${Math.round(Math.hypot(raft.group.position.x - this.eye.x, raft.group.position.z - this.eye.z) / 0.7)} pas, ${this.bearing(raft.group.position.x, raft.group.position.z)}.`) };
       return heightAt(x, z) < 0.6 ? { label: 'Mettre à l’eau', motion: 'poser', run: () => this.refloat(m) } : { label: 'Mettre à l’eau', run: () => this.toast('Il faut la porter au bord de la plage.') };
@@ -2462,7 +2478,7 @@ export class Game {
     if (away < 4) {
       const spot = raftSpot(raft.parts, m);
       if (spot !== null) return { label: spot >= 0 && isFloat(m) && isFloat(raft.parts[spot]) ? 'Remplacer un flotteur' : `Fixer ${a}`, motion: 'poser', run: () => this.extendRaft(m) };
-      return made ? { label: `Fixer ${a}`, run: () => this.toast(isFloat(m) && raft.state.kind === 'voilier' ? 'Sa coque n’en a pas besoin.' : isFloat(m) && raft.state.kind === 'pirogue' ? 'Un seul bras posé sur l’eau suffit.' : isFloat(m) ? 'Cinq flotteurs, côte à côte : il n’y a plus de place. Un flotteur creux remplacerait un plein.' : 'Il en porte déjà assez.') } : null;
+      return made ? { label: `Fixer ${a}`, run: () => this.toast(isFloat(m) && !CRAFTS[raft.state.kind].floats ? 'Il tient tout seul sur l’eau.' : isFloat(m) && raft.state.kind === 'pirogue' ? 'Un seul bras posé sur l’eau suffit.' : isFloat(m) ? 'Cinq flotteurs, côte à côte : il n’y a plus de place. Un flotteur creux remplacerait un plein.' : 'Il en porte déjà assez.') } : null;
     }
     // Trop loin pour le voir : on dit de quel côté il attend.
     return made ? { label: `Où est ${the} ?`, run: () => {
@@ -3007,12 +3023,13 @@ export class Game {
     if (!this.raft.exists && !this.raft.launch(...this.ahead(2.6))) return this.toast('La mer brise trop fort ici.');
     if (!this.spend(m)) return;
     this.sound.play('eau');
-    const back = this.raft.refloat(m), { ready, sails, helm } = this.raft.state, kind = m.plan as Craft;
+    const back = this.raft.refloat(m), { ready, sails, helm } = this.raft.state, kind = m.plan as Hull, most = CRAFTS[kind].sails;
     for (const p of back) this.receive(p);
     if (back.length) this.announce([...new Set(back)].map((p) => `+ ${back.filter((q) => q === p).length} ${p.name}`).join('   '));
     this.effects.particles.burst('embrun', this.raft.group.position.clone().setY(0.3), 26);
-    this.toast(kind === 'voilier' ? `Elle s’assied dans l’eau sans un bruit. ${sails ? 'La toile claque déjà.' : 'Il lui faut une voile, deux si tu peux.'}${helm ? '' : ' Et un gouvernail.'}`
-      : ready ? 'La coque file dès qu’on la touche. Le flotteur court à côté.' : 'Elle flotte comme une feuille, et roule au premier souffle. Il lui faudrait un bras posé sur l’eau.');
+    const rigged = `${sails ? 'La toile claque déjà.' : most > 1 ? `Il lui faut une voile, ${most === 2 ? 'deux' : 'trois'} si tu peux.` : 'Il lui faut une voile.'}${helm ? '' : ' Et un gouvernail.'}`;
+    this.toast(kind === 'pirogue' ? (ready ? 'La coque file dès qu’on la touche. Le flotteur court à côté.' : 'Elle flotte comme une feuille, et roule au premier souffle. Il lui faudrait un bras posé sur l’eau.')
+      : `${{ double: 'Deux étraves se posent ensemble, et rien ne penche.', voilier: 'Il s’assied dans l’eau sans un bruit.', goelette: 'La mer s’écarte, puis se referme autour d’elle. Tu parais petit, là-haut.' }[kind]} ${rigged}`);
     if (ready && kind === 'pirogue') this.discover('bras');
     this.saveState();
   }
@@ -3025,6 +3042,10 @@ export class Game {
     const { ready: wasReady, load } = this.raft.state, old = this.raft.fit(m, raftSpot(this.raft.parts, m) ?? -1);
     if (old) this.receive(old);
     const { floats, ready, load: now, kind } = this.raft.state;
+    if (isTrim(m)) {
+      this.toast(m.plan === 'fanal' ? 'Pendue au mât, elle s’allumera avec la nuit.' : 'À la proue, elle regarde la mer avant toi.');
+      return this.saveState();
+    }
     if (kind !== 'radeau') {
       if (ready && !wasReady) {
         this.toast('Le flotteur mord l’eau, et la coque cesse de rouler.');

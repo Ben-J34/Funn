@@ -46,6 +46,7 @@ import { wind } from './world/wind';
 import { Animals } from './world/animals';
 import { Camp } from './world/camp';
 import { Settlers } from './world/hamlet';
+import { quayDeck } from './world/quay';
 import { jettyDeck } from './world/steading';
 import { Effects } from './world/effects';
 import { Items } from './world/items';
@@ -184,7 +185,7 @@ async function boot(): Promise<void> {
   items.planks = (x, z) => camp.deckAt(x, z);
   items.floors = (x, z, from) => camp.floorAt(x, z, from, 0.12, true);
   player.planks = (x, z, feet) => camp.deckAt(x, z) ?? camp.floorAt(x, z, feet);
-  camp.onJetty = (all) => player.setDecks([...all.map(jettyDeck), ...camp.decks]);
+  camp.onJetty = (all) => player.setDecks([...all.map(jettyDeck), ...camp.quays.map(quayDeck), ...camp.decks]);
   if (home) {
     const roof = assemble([BASES.fougere, BASES.bois, BASES.liane]).item, tent = assemble([roof, BASES.bois]).item;
     camp.asides.push({ x: HEARTH.x, z: HEARTH.z, solids: hearthSolids() });

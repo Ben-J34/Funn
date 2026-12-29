@@ -10,13 +10,13 @@ import { farOf } from './isles';
 export interface Trip { to: number; from: number; until: number }
 
 /** Jours entre deux départs possibles, durée d'un voyage, et ce que l'on emporte. */
-const EVERY = 3, AWAY = 1.6;
+const EVERY = 3, OFTEN = 2, AWAY = 1.6;
 export const RATION = 3;
 
-/** Le départ de ce moment-là, s'il y en a un : `known` donne le rang des îles découvertes. */
-export function sailing(seed: number, known: readonly number[], from: number, to: number): Trip | null {
+/** Le départ de ce moment-là, s'il y en a un : `known` donne le rang des îles découvertes. `quay` : d'un vrai port, on part plus souvent. */
+export function sailing(seed: number, known: readonly number[], from: number, to: number, quay = false): Trip | null {
   if (!known.length) return null;
-  const k = Math.floor(from / EVERY), at = k * EVERY + 0.12 + 0.1 * draw(seed, 48000, k);
+  const every = quay ? OFTEN : EVERY, k = Math.floor(from / every), at = k * every + 0.12 + 0.1 * draw(seed, 48000, k);
   if (!(at > from && at <= to)) return null;
   const sorted = [...known].sort((a, b) => a - b);
   return { to: sorted[Math.floor(draw(seed, 48001, k) * sorted.length)], from: at, until: at + AWAY + 0.2 * draw(seed, 48002, k) };

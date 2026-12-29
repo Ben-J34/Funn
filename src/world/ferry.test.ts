@@ -31,7 +31,7 @@ it('trouve, de presque partout, une plage d’où le large est libre', () => {
 });
 
 it('la pirogue flotte au large, se pose sur le sable, et vire avant de repartir', () => {
-  const look = () => ({ mat: new THREE.MeshBasicMaterial() }), ferry = new Ferry({ looks: { bois: look(), toile: look() } } as unknown as Items), [port] = all(0, 30), g = ferry.group;
+  const look = () => ({ mat: new THREE.MeshBasicMaterial() }), ferry = new Ferry({ looks: { bois: look(), toile: look(), liane: look(), resine: look() } } as unknown as Items), [port] = all(0, 30), g = ferry.group;
   expect([ferry.out, g.visible, ferry.deckAt(0, 0)]).toEqual([false, false, null]);
   ferry.sight(port, [1, 0.5, 0.3], OFFING);
   ferry.move(0.05, 80, false);
@@ -50,4 +50,23 @@ it('la pirogue flotte au large, se pose sur le sable, et vire avant de repartir'
   expect(ahead().dot(new THREE.Vector3(port.dx, 0, port.dz))).toBeGreaterThan(0.95);
   ferry.gone();
   expect([ferry.out, ferry.beached, g.visible]).toEqual([false, false, false]);
+});
+
+it('les grandes coques aussi se tirent sur la plage, celui qui mène sur le plancher', () => {
+  const look = () => ({ mat: new THREE.MeshBasicMaterial() }), ferry = new Ferry({ looks: { bois: look(), toile: look(), liane: look(), resine: look() } } as unknown as Items), [port] = all(0, 30), g = ferry.group;
+  for (const boat of ['double', 'voilier'] as const) {
+    ferry.sight(port, [1, 1, 1], OFFING, boat);
+    expect(g.children.filter((c) => c.visible)).toHaveLength(1);
+    ferry.move(0.05, 60, false);
+    expect(g.position.y - seaAt(g.position.x, g.position.z)).toBeCloseTo(0.16, 0);
+    ferry.move(0.05, 0, false);
+    const { x, z } = ferry.seat, deck = ferry.deckAt(x, z)!;
+    expect(deck).toBeGreaterThan(seaAt(x, z));
+    expect(ferry.shell.solids).toHaveLength(1);
+    // La toile regarde le ciel, la proue la terre.
+    const box = new THREE.Box3().setFromObject(g.children.find((c) => c.visible)!), wide = box.getSize(new THREE.Vector3());
+    expect(box.max.y - g.position.y).toBeGreaterThan(4.5);
+    expect(Math.max(wide.x, wide.z)).toBeGreaterThan(5);
+    ferry.gone();
+  }
 });
