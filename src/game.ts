@@ -13,6 +13,7 @@ import { might, stamina } from './craft/make';
 import { DULLEST, dulled, edged, honed, keenness, lasts, THINNEST, wearOf } from './craft/wear';
 import type { Ground, Sound } from './audio/sound';
 import { REFUSALS, atSea, eatenOnTheWay, epilogue, obstacle, passage, rations, sideOf, tooHeavy, weigh } from './survival/voyage';
+import type { Sight } from './core/rhythm';
 import { SAVE_KEY, STATE_KEY, crossTo, leaveWith, load, read, write, type Place, type Save } from './survival/save';
 import { Chart, outlook, rarities, signsOf } from './survival/atlas';
 import type { Climate } from './survival/climate';
@@ -178,6 +179,9 @@ const SWATH = 5, MOWN = 2.4, MANURE = 8;
 /** Avant de recommencer, puis entre deux pièces posées ou ramassées (secondes). */
 const HOLD = 0.45, PACE = 0.16;
 
+/** Écrire toute la partie coûte : de temps en temps, à chaque geste qui compte, et dès qu'on quitte la page. */
+const SAVE_EVERY = 20;
+
 function label(button: HTMLButtonElement, key: string, text: string, many = 0): void {
   const sign = many > 1 ? `${text}×${many}` : text;
   if (button.dataset.text === sign) return;
@@ -202,6 +206,7 @@ export class Game {
   readonly bench: Bench;
   private target: Pickup | null = null;
   private started = false;
+  private faded = 0;
   private toastTimer = 0;
   private readonly eye = new THREE.Vector3();
   private readonly forward = new THREE.Vector3();
@@ -296,7 +301,7 @@ export class Game {
   private readonly soon: { left: number; run: () => void }[] = [];
   private gesture: Gesture | null = null;
   private readonly work = new Map<number, { done: number; left: number }>();
-  private saveIn = 5;
+  private saveIn = SAVE_EVERY;
   /** Pièces cuites qui attendent dans le four voisin. */
   private ready = 0;
   /** Sol entamé à la houe, pas encore ouvert. */
@@ -405,6 +410,8 @@ export class Game {
       if (e.code === 'KeyF') this.pull = false;
       if (e.code === 'KeyE') this.grip = null;
     });
+    // Un téléphone peut fermer la page sans prévenir une fois qu'on l'a quittée.
+    document.addEventListener('visibilitychange', () => document.hidden && this.started && !this.gone && this.saveState());
     addEventListener('wheel', (e) => this.started && !this.bench.open && this.cycle(Math.sign(e.deltaY)), { passive: true });
     addEventListener('mousedown', (e) => {
       if (e.button !== 0 || !document.pointerLockElement) return;
@@ -565,6 +572,12 @@ export class Game {
     };
   }
 
+  /** Ce que l'on voit du monde en ce moment : de quoi régler le rythme des images. */
+  get sight(): Sight {
+    if (this.gone && performance.now() - this.faded > 8000) return 'cache'; // l'écran de traversée est devenu opaque
+    return !this.started || this.bench.covers ? 'cache' : this.bench.open ? 'menu' : 'plein';
+  }
+
   start(): void {
     this.started = true;
     const greeted = this.landOn();
@@ -690,6 +703,7 @@ export class Game {
   /** Quitter l'île : le radeau file, l'image s'éteint. S'il y a plusieurs caps, on choisit d'abord ; puis la traversée se raconte. */
   private leave(): void {
     this.gone = true;
+    this.faded = performance.now();
     this.player.setActive(false);
     this.discover('large');
     const { x, z } = this.raft.group.position, ways = routes(isle.id, sideOf(x, z), this.seen, this.seed, (id) => smoking(this.seed, id, this.lands[id]?.since, this.climate.days));
@@ -3029,7 +3043,7 @@ export class Game {
   }
 
   private saveState(): void {
-    this.saveIn = 5;
+    this.saveIn = SAVE_EVERY;
     write(STATE_KEY, JSON.stringify(this.snapshot()));
   }
 

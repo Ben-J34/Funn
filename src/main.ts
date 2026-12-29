@@ -2,6 +2,8 @@ import * as THREE from 'three/webgpu';
 import { assemble } from './craft/assemble';
 import { BASES } from './craft/matter';
 import { lean } from './core/lean';
+import { sparing } from './core/sparing';
+import { Rhythm, TEMPO_KEY, readTempo } from './core/rhythm';
 import { isTouch, pickQuality } from './core/quality';
 import { CAST, DETAIL, createView, smoothShadow } from './core/renderer';
 import { Game, builtPlaces, savedPlace } from './game';
@@ -17,7 +19,7 @@ import { Thumbs } from './ui/thumbs';
 import { Sound } from './audio/sound';
 import { Climate } from './survival/climate';
 import { ASTIR } from './survival/seasons';
-import { load } from './survival/save';
+import { load, read } from './survival/save';
 import { landfall } from './survival/voyage';
 import { HEARTH } from './world/grande';
 import { isle } from './world/isle';
@@ -92,7 +94,9 @@ async function boot(): Promise<void> {
   const { renderer } = view;
   const sound = new Sound();
   const climate = new Climate();
-  const hud = new Hud(view.backend, sound, view.adapt);
+  const rhythm = new Rhythm(readTempo(read(TEMPO_KEY), isTouch)), refit = () => view.finest(rhythm.finest);
+  refit();
+  const hud = new Hud(view.backend, sound, rhythm, view.adapt);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 1200);
@@ -249,7 +253,7 @@ async function boot(): Promise<void> {
   const thumbs = new Thumbs(renderer, items, view.backend === 'WebGL2');
   const hand = new Hand(tex, models, isTouch);
   hand.aspect = camera.aspect;
-  const game = new Game({ folk, settlers, awakening, arrivals, veins, swarms, thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch, (redraw) => settingsPage(q, sound, () => hud.record(), redraw));
+  const game = new Game({ folk, settlers, awakening, arrivals, veins, swarms, thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch, (redraw) => settingsPage(q, sound, rhythm, refit, () => hud.record(), redraw));
 
   bindFullscreen(isTouch, (text) => game.toast(text));
   onResize(() => {
@@ -287,9 +291,19 @@ async function boot(): Promise<void> {
   ocean.update(renderer, camera, camera.getWorldPosition(eye), 0);
   finishAll(scene, [...Object.values(items.looks), ...Object.values(items.works).map((mat) => ({ mat }))].map((l) => l.mat), tex);
   warmUp(scene, items, camp.ghost.material, effects.samples(), [...(people ?? []), ...(settlers?.guests ?? [])].map((p) => p.group).concat(arrivals.shy as THREE.Group[], settlers?.ferry.group ?? []), () => view.render(scene, camera));
+  sparing(scene);
   let frame = 0;
   const gaze = new THREE.Vector3();
+  const stood = new THREE.Vector3(), stir = (e: Event) => rhythm.stir(Math.max(e.timeStamp, performance.now()));
+  for (const e of ['pointerdown', 'pointermove', 'pointerup', 'keydown', 'wheel']) addEventListener(e, stir, { capture: true, passive: true });
   renderer.setAnimationLoop((t) => {
+    thumbs.tick();
+    // On ne dessine que ce qu'il faut : jamais plus vite que voulu, presque rien quand un menu cache tout. Les premières images, elles, se font d'une traite.
+    const sight = game.sight, hidden = sight === 'cache' && frame > 20;
+    if (player.position.distanceToSquared(stood) > 1e-6) rhythm.stir(t);
+    stood.copy(player.position);
+    if (!rhythm.due(t, frame > 20 ? sight : 'plein')) return;
+    frame++;
     clock.update(t);
     const dt = Math.min(clock.getDelta(), 0.1);
     wind.update(dt, climate.days, climate.sun[1], climate.clouds);
@@ -300,10 +314,10 @@ async function boot(): Promise<void> {
     sky.dome.position.copy(eye);
     followSun(sun, sunDir.value, eye, camera.getWorldDirection(gaze));
     casting.update(sun, sunDir.value, camera);
-    if (q.shadowEvery > 1 && frame++ % (q.shadowEvery + lean.shadow) === 0) sun.shadow.needsUpdate = true;
-    zones.update(eye, undefined, casting, camera);
+    if (q.shadowEvery > 1 && !hidden && frame % (q.shadowEvery + lean.shadow) === 0) sun.shadow.needsUpdate = true;
+    zones.update(eye, hidden ? 12 : undefined, casting, camera);
     game.update(dt, clock.getElapsed());
-    contact?.update(eye, standing());
+    if (!hidden) contact?.update(eye, standing());
     forest.update(eye, camera, dt, casting);
     turnYear(climate.days, climate.soaked);
     cycle.update(climate, dt);
@@ -316,13 +330,25 @@ async function boot(): Promise<void> {
       ocean.wake.value.set(half, long, Math.sin(y), Math.cos(y));
       ocean.pace.value = raft.velocity.length();
     }
-    ocean.update(renderer, camera, eye, clock.getElapsed());
-    view.render(scene, camera);
-    thumbs.tick();
+    if (!hidden) {
+      ocean.update(renderer, camera, eye, clock.getElapsed());
+      view.render(scene, camera);
+    }
     hud.tick();
   });
+  // Dit une fois par partie, et seulement à qui peut y faire quelque chose.
+  let weary = () => {};
+  (navigator as { getBattery?: () => Promise<EventTarget & { charging: boolean; level: number }> }).getBattery?.().then((b) => {
+    let told = false;
+    weary = () => {
+      if (told || b.charging || b.level > 0.2 || rhythm.tempo === 'econome' || game.sight !== 'plein') return;
+      told = true;
+      game.toast('Ta batterie faiblit. Dans les Réglages, « Images par seconde : 30 » la ménage.');
+    };
+    b.addEventListener('levelchange', () => weary());
+  }).catch(() => {});
 
-  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, wind, awakening, arrivals, veins, people, folk, settlers, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
+  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, wind, awakening, arrivals, veins, people, folk, settlers, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view, rhythm } });
 
   start.disabled = false;
   start.style.removeProperty('--p');
@@ -344,6 +370,7 @@ async function boot(): Promise<void> {
     sound.start();
     resumeFullscreen();
     game.start();
+    setTimeout(() => weary(), 25000);
     if (!isTouch) canvas.requestPointerLock()?.catch?.(() => {});
   };
 }

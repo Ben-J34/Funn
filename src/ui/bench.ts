@@ -246,6 +246,11 @@ export class Bench {
     return !this.root.hidden;
   }
 
+  /** Sur un téléphone debout, le menu prend tout l'écran : derrière, il n'y a rien à dessiner. */
+  get covers(): boolean {
+    return this.open && this.root.clientWidth >= innerWidth - 1;
+  }
+
   toggle(open: boolean, page: Page = 'sac', chest: Bag | null = null, where: Shelf = COFFRE): void {
     this.where = where;
     this.root.hidden = !open;

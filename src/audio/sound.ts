@@ -43,6 +43,8 @@ export class Sound {
   private nextGull = 5;
   private nextSong = 4;
   private last = 0;
+  /** Muet ou en arrière-plan, le son ne tourne plus du tout. */
+  private follow = (): void => {};
 
   constructor() {
     try {
@@ -53,7 +55,7 @@ export class Sound {
   }
 
   /** À appeler depuis un geste du joueur : les navigateurs interdisent le son avant. */
-  start(ctx: BaseAudioContext = new AudioContext({ latencyHint: 'interactive' })): void {
+  start(ctx: BaseAudioContext = new AudioContext({ latencyHint: 'balanced' })): void {
     if (this.ctx) return;
     this.ctx = ctx;
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 5, ctx.sampleRate);
@@ -92,10 +94,10 @@ export class Sound {
     };
     // Une fois en arrière-plan, le jeu se tait et ne vide pas la batterie.
     if (ctx instanceof AudioContext) {
-      const follow = () => void (document.hidden ? ctx.suspend() : ctx.resume()).catch(() => {});
+      const follow = (this.follow = () => void (document.hidden || this.muted ? ctx.suspend() : ctx.resume()).catch(() => {}));
       document.addEventListener('visibilitychange', follow);
       // iOS coupe parfois le son après un appel : le prochain toucher le relance.
-      addEventListener('pointerdown', () => ctx.state !== 'running' && follow());
+      addEventListener('pointerdown', () => ctx.state !== 'running' && !this.muted && follow());
       follow();
     }
   }
@@ -107,12 +109,18 @@ export class Sound {
     } catch {
       /* idem */
     }
-    if (this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : VOLUME, this.ctx.currentTime, 0.05);
+    if (!this.ctx) return;
+    this.master.gain.setTargetAtTime(muted ? 0 : VOLUME, this.ctx.currentTime, 0.05);
+    // Le temps de s'éteindre sans claquer.
+    if (muted) setTimeout(this.follow, 400);
+    else this.follow();
   }
 
   update(a: Ambience): void {
-    if (!this.ctx) return;
+    if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime, dt = Math.min(0.25, t - this.last);
+    // Vingt retouches par seconde : les nappes glissent d'elles-mêmes de l'une à l'autre.
+    if (dt >= 0 && dt < 0.045) return;
     this.last = t;
     const L = this.layers;
     const set = (l: Layer, gain: number, freq?: number, pan?: number) => {

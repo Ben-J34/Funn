@@ -18,6 +18,8 @@ import { MAX_TILES, selectTiles, under } from './tiles';
 
 /** Portée du niveau le plus fin, en nombre de tuiles ; en dessous de 2,5 le fondu ne se referme plus. */
 const RANGE = 3;
+/** Au-delà de tant de mètres, une vague ne bouge pas assez d'une image à l'autre pour la recalculer à chaque fois. */
+const FAR_SEA = 30;
 
 /** Le sol sous l'eau : altitude, et profondeur positive. */
 function seabed(tex: Textures, xz: Node): Node {
@@ -91,7 +93,6 @@ export class Ocean {
 
   update(renderer: THREE.WebGPURenderer, camera: THREE.PerspectiveCamera, eye: THREE.Vector3, elapsed: number): void {
     this.now = elapsed;
-    this.sim.update(renderer, elapsed);
     this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.matrix, camera.coordinateSystem);
     const { data, count } = selectTiles(eye.x, eye.y, eye.z, this.tileSize, this.tileSize * RANGE, this.frustum, (x, z, size) => this.buried(eye, x, z, size));
@@ -100,7 +101,15 @@ export class Ocean {
     this.tiles.addUpdateRange(0, count * 4);
     this.tiles.needsUpdate = true;
     this.geometry.instanceCount = count;
+    // La houle est calculée après coup : inutile si aucune mer ne se voit, et une fois sur deux suffit quand elle est loin.
+    if (!count) return;
+    let near = Infinity;
+    for (let i = 0; i < count * 4; i += 4) near = Math.min(near, Math.hypot(Math.max(data[i] - eye.x, 0, eye.x - data[i] - data[i + 2]), Math.max(data[i + 1] - eye.z, 0, eye.z - data[i + 1] - data[i + 2])));
+    if (near > FAR_SEA && Math.abs(elapsed - this.swelled) < 0.03) return;
+    this.swelled = elapsed;
+    this.sim.update(renderer, elapsed);
   }
+  private swelled = -1;
 
   /** Relevé du sol, quand il est prêt : la mer qui passe sous l'île ou derrière une colline n'est pas dessinée. */
   relief: ((x: number, z: number) => number) | null = null;

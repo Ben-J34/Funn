@@ -93,6 +93,10 @@ export interface Animal {
   falling: number;
   /** Secondes avant qu'un autre prenne sa place ; 0 s'il est là. */
   gone: number;
+  /** Temps qu'elle n'a pas encore vécu. */
+  owed: number;
+  /** Dernier demi-mètre de sol où elle pouvait aller. */
+  trod?: number;
   /** Bouchées prises dans ta main, et celle qui te suit. */
   bites?: number;
   tame?: boolean;
@@ -110,6 +114,8 @@ export interface Animal {
 export interface Pen { x: number; z: number; herd?: Herd; /** Une bande en chemin, sans barrière : son milieu avance avec toi. */ loose?: true }
 
 const RETURN = 150;
+/** Hors de vue, une bête sur tant avance à chaque image. */
+const UNSEEN = 6;
 /** Le temps de rouler sur le flanc. */
 export const FALL = 0.65;
 
@@ -181,7 +187,7 @@ export class Animals {
         object.castShadow = !KINDS[species].tiny;
         object.position.set(x, heightAt(x, z), z);
         this.group.add(object);
-        this.list.push({ rank: (i + 0.5) / n, species, kind: KINDS[species], object, home: new THREE.Vector2(x, z), yaw: this.rand() * 6.28, heading: 0, pace: 0, alert: 0, falling: 0, hp: KINDS[species].hp, mood: this.rand() * 4, nerve: 0.7 + this.whim() * 0.65, state: 'repos', stride: 0, gone: 0, dash: 1, fly: null, size: SIZES[species], doe });
+        this.list.push({ rank: (i + 0.5) / n, species, kind: KINDS[species], object, home: new THREE.Vector2(x, z), yaw: this.rand() * 6.28, heading: 0, pace: 0, alert: 0, falling: 0, hp: KINDS[species].hp, mood: this.rand() * 4, nerve: 0.7 + this.whim() * 0.65, state: 'repos', stride: 0, gone: 0, owed: 0, dash: 1, fly: null, size: SIZES[species], doe });
         i++;
       }
     };
@@ -355,7 +361,7 @@ export class Animals {
     object.castShadow = true;
     object.position.copy(from ?? to);
     this.group.add(object);
-    this.list.push({ rank: 0, species, kind: KINDS[species], object, home: new THREE.Vector2(to.x + this.whim(), to.z), yaw: this.whim() * 6.28, heading: 0, pace: 0, alert: 0, falling: 0, hp: 9, mood: this.whim() * 4, nerve: 0.7 + this.whim() * 0.5, state: 'repos', stride: 0, gone: 0, dash: 1, fly: null, pen, ...(from && { leap: { from: from.clone(), to, t: 0 } }) });
+    this.list.push({ rank: 0, species, kind: KINDS[species], object, home: new THREE.Vector2(to.x + this.whim(), to.z), yaw: this.whim() * 6.28, heading: 0, pace: 0, alert: 0, falling: 0, hp: 9, mood: this.whim() * 4, nerve: 0.7 + this.whim() * 0.5, state: 'repos', stride: 0, gone: 0, owed: 0, dash: 1, fly: null, pen, ...(from && { leap: { from: from.clone(), to, t: 0 } }) });
   }
 
   /** Celle qui suit marche dans tes pas ; près d'un enclos où il reste de la place, elle y entre. */
@@ -634,10 +640,15 @@ export class Animals {
     this.breach(dt, now, eye, gullsOut);
     this.about.length = 0;
     this.muster(dt);
-    for (const a of this.list) {
-      this.live(a, dt, now, eye, running);
+    this.turn = (this.turn + 1) % UNSEEN;
+    this.list.forEach((a, i) => {
+      // Hors de vue, elle vit au même train, mais par plus grands pas, chacune à son tour : son chemin coûte cher à chercher.
+      a.owed += dt;
+      if (!a.object.visible && !a.pen && !a.tame && !a.falling && !this.leapt && i % UNSEEN !== this.turn) return;
+      this.live(a, Math.min(a.owed, 0.2), now, eye, running);
+      a.owed = 0;
       if (a.object.visible && !a.kind.tiny) this.about.push(a.object.position);
-    }
+    });
     this.bed(dt, eye);
     for (const f of this.flocks) this.flutter(f, dt, now, eye, running);
     for (const g of this.gulls) {
@@ -690,6 +701,7 @@ export class Animals {
   }
 
   private night = false;
+  private turn = 0;
   /** Part de chaque espèce que l'on voit vraiment, selon la chasse et les jours. */
   plenty: (s: Species) => number = () => 1;
   private asleep(a: Animal): boolean {
@@ -867,8 +879,10 @@ export class Animals {
       for (const turn of [0, 0.5, -0.5, 1.1, -1.1, 1.8, -1.8, 2.6]) {
         const yaw = a.yaw + turn, x = p.x + Math.sin(yaw) * look, z = p.z + Math.cos(yaw) * look;
         // Dans l'enclos, on n'en sort pas ; d'où que l'on vienne, on y rentre.
-        const out = a.pen && !a.pen.loose ? Math.hypot(x - a.pen.x, z - a.pen.z) : 0;
-        if (out > PEN.r - 0.5 ? out > Math.hypot(p.x - a.pen!.x, p.z - a.pen!.z) : a.pen ? a.pen.loose && (heightAt(x, z) < seaAt(x, z) - 0.3 || this.rock(x, z)) : (!a.tame && !k.lives(x, z)) || (a.tame && heightAt(x, z) < seaAt(x, z) - 0.3) || this.rock(x, z)) continue;
+        const patch = Math.round(x * 2) * 4096 + Math.round(z * 2), out = a.pen && !a.pen.loose ? Math.hypot(x - a.pen.x, z - a.pen.z) : 0;
+        if (out > PEN.r - 0.5 ? out > Math.hypot(p.x - a.pen!.x, p.z - a.pen!.z) : a.pen ? a.pen.loose && (heightAt(x, z) < seaAt(x, z) - 0.3 || this.rock(x, z)) : patch !== a.trod && ((!a.tame && !k.lives(x, z)) || (a.tame && heightAt(x, z) < seaAt(x, z) - 0.3) || this.rock(x, z))) continue;
+        // Un demi-mètre de sol déjà jugé bon n'a pas à l'être à chaque pas : lire le relief coûte.
+        a.trod = patch;
         a.yaw = yaw;
         clear = true;
         break;
@@ -876,6 +890,10 @@ export class Animals {
       if (clear) {
         p.x += Math.sin(a.yaw) * step;
         p.z += Math.cos(a.yaw) * step;
+      } else if (a.state === 'marche' && led === null) {
+        // Rien d'ouvert devant : elle souffle un peu, puis repart d'un autre côté.
+        a.state = 'repos';
+        a.mood = 0.4 + this.whim();
       }
     }
     a.stride += speed * dt;

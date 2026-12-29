@@ -1,4 +1,5 @@
 import type { Sound } from '../audio/sound';
+import { TEMPO_KEY, TEMPO_NAMES, type Rhythm, type Tempo } from '../core/rhythm';
 import { QUALITY_NAMES, switchQuality, type Quality, type QualityName } from '../core/quality';
 import { AID_KEY, AIDS, readAid } from './aid';
 import { write } from '../survival/save';
@@ -28,7 +29,7 @@ export function choice<T>(name: string, options: readonly (readonly [T, string])
 }
 
 /** Tous les réglages du jeu, à un seul endroit. `redraw` redessine la page une fois le choix fait. */
-export function settingsPage(q: Quality, sound: Sound, record: () => string, redraw: () => void): HTMLElement[] {
+export function settingsPage(q: Quality, sound: Sound, rhythm: Rhythm, onTempo: () => void, record: () => string, redraw: () => void): HTMLElement[] {
   const after = (run: () => void) => () => {
     run();
     redraw();
@@ -36,6 +37,11 @@ export function settingsPage(q: Quality, sound: Sound, record: () => string, red
   const names = Object.keys(QUALITY_NAMES) as QualityName[], full = screenMode();
   const rows = [
     choice('Image', names.map((n) => [n, QUALITY_NAMES[n][0].toUpperCase() + QUALITY_NAMES[n].slice(1)] as const), q.name, switchQuality, 'En changer relance le jeu ; ta partie est gardée.'),
+    choice('Images par seconde', Object.entries(TEMPO_NAMES) as [Tempo, string][], rhythm.tempo, (t) => after(() => {
+      rhythm.tempo = t;
+      write(TEMPO_KEY, t);
+      onTempo();
+    })(), '30 ménage le plus la batterie. Libre suit ton écran, et la vide plus vite.'),
     choice('Son', [[false, 'Oui'], [true, 'Muet']] as const, sound.muted, (v) => after(() => sound.setMuted(v))()),
     choice('Indices par idée', AIDS.map((n) => [n, n === Infinity ? 'Tous' : String(n)] as const), readAid(), (n) => after(() => write(AID_KEY, n === Infinity ? 'tous' : String(n)))(), 'Combien de pièces d’une création le carnet peut éclairer, au plus.'),
   ];

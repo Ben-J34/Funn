@@ -62,3 +62,20 @@ it('dépouille le monde quand la finesse ne suffit plus, et le remplit d’abord
   run(p, 60, 400);
   expect([p.lean, p.ratio]).toEqual([0, 2]);
 });
+
+it('ne prend pas un débit voulu pour un ralentissement', () => {
+  const p = new Pace(2.6, 1.5, 2);
+  for (let i = 0; i < 100; i++) p.measure(30, 30);
+  expect(p.ratio).toBe(2);
+  for (let i = 0; i < 4; i++) p.measure(24, 30);
+  expect(p.ratio).toBeLessThan(2);
+});
+
+it('rend la finesse que le joueur ne veut plus payer, et n’y revient pas', () => {
+  const p = new Pace(2.6, 1.5, 2);
+  run(p, 60, 200);
+  expect(p.ratio).toBe(2);
+  expect(p.limit(1.75)).toBe(1.75);
+  expect(p.limit(1.75)).toBe(null);
+  expect(run(p, 60, 400)).toBe(1.75);
+});

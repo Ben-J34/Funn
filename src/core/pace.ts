@@ -25,13 +25,21 @@ export class Pace {
   private relief = 40;
 
   /** `screen` : densité de l'écran ; `ratio` : finesse au départ ; `most` : la plus haute permise. */
-  constructor(private readonly screen: number, public ratio: number, private readonly most: number, private readonly leanest = 0) {
+  constructor(private readonly screen: number, public ratio: number, private most: number, private readonly leanest = 0) {
     this.least = Math.min(ratio, Math.max(COARSEST, screen * SHARE));
     this.start = ratio;
   }
 
-  /** Débit d'une demi-seconde ; rend la nouvelle finesse, ou rien si elle ne change pas. */
-  measure(fps: number): number | null {
+  /** Finesse à ne plus dépasser ; rend la nouvelle si l'image était au-dessus. */
+  limit(most: number): number | null {
+    this.most = Math.max(this.least, most);
+    return this.ratio > this.most ? this.set(this.most) : null;
+  }
+
+  /** Débit d'une demi-seconde ; rend la nouvelle finesse, ou rien si elle ne change pas. `cap` : débit que l'on s'est fixé, s'il y en a un. */
+  measure(fps: number, cap = Infinity): number | null {
+    // Trente images voulues, trente obtenues : la machine tient, elle ne peine pas.
+    if (cap < 60) fps *= 60 / cap;
     // Un écran à 120 images par seconde mérite mieux que 60 : on vise les trois quarts de ce qu'il sait montrer.
     this.best = Math.min(144, Math.max(this.best * 0.999, fps));
     const next = this.most > this.screen ? this.luxury(fps) : this.thrift(fps);

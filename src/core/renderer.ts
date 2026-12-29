@@ -21,8 +21,10 @@ export interface View {
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void;
   /** Astre dont les rayons se voient dans l'air, là où les ombres le découpent. Qualité PC seulement. */
   shafts: Shafts | null;
-  /** À appeler à chaque mesure de FPS : baisse la résolution si la machine peine durablement. */
-  adapt(fps: number): void;
+  /** À appeler à chaque mesure de FPS : baisse la résolution si la machine peine durablement. `cap` : débit que l'on s'est fixé. */
+  adapt(fps: number, cap: number): void;
+  /** Finesse à ne pas dépasser sur un écran très fin, selon le rythme choisi (`rhythm.ts`). */
+  finest(ratio: number): void;
 }
 
 export interface Shafts {
@@ -164,7 +166,8 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
     alpha: false,
     antialias: q.msaa,
     forceWebGL,
-    powerPreference: 'high-performance',
+    // Un téléphone n'a qu'une puce : lui demander la plus rapide ne ferait que la garder éveillée.
+    ...(q.post && { powerPreference: 'high-performance' as const }),
   });
   // `?tons=agx` montre la même image avec l'autre courbe, pour comparer.
   renderer.toneMapping = new URLSearchParams(location.search).get('tons') === 'agx' ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
@@ -192,8 +195,12 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
     shafts: null,
     renderer,
     backend: isWebGPU ? 'WebGPU' : 'WebGL2',
-    adapt(fps) {
-      const ratio = pace.measure(fps);
+    finest(ratio) {
+      const now = glass ? pace.limit(Math.min(most, ratio)) : null;
+      if (now) refine(now);
+    },
+    adapt(fps, cap) {
+      const ratio = pace.measure(fps, cap);
       if (ratio) refine(ratio);
       if (pace.lean !== lean.level) setLean(pace.lean);
     },
