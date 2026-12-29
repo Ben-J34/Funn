@@ -1,16 +1,26 @@
 import * as THREE from 'three/webgpu';
-import { mix, modelWorldMatrix, normalMap, normalWorldGeometry, positionGeometry, positionLocal, attribute, float, smoothstep, texture, vec2, vec3, vec4 } from 'three/tsl';
+import { mix, modelWorldMatrix, normalMap, normalWorldGeometry, positionGeometry, positionLocal, attribute, float, smoothstep, texture, time, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { shadeMaterial } from './finds';
+import { nightLit, shadeMaterial } from './finds';
 import { foliageMaterial } from './foliage';
 import { drape, gain, windSway } from './materials';
 import type { Textures } from './textures';
 import type { N } from './tsl';
 
 /** Terre cuite, métal coulé, sol retourné : matières et formes de ce que le four et la houe font naître. */
-export type Work = 'cuite' | 'suie' | 'lingot' | 'acier' | 'alliage' | 'terre' | 'boue' | 'pousse' | 'lampe';
+export type Work = 'cuite' | 'suie' | 'lingot' | 'acier' | 'alliage' | 'terre' | 'boue' | 'pousse' | 'lampe' | 'veille' | 'mie' | 'onde';
 
 /** Toutes créées au démarrage : `warmUp()` les compile avec le reste. */
+/** Une eau vive et peu profonde : des reflets clairs qui filent le long du courant. */
+function waterMaterial(tex: Textures): THREE.MeshPhysicalNodeMaterial {
+  const m = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.08, clearcoat: 0.6, side: THREE.DoubleSide }), at: N = uv();
+  const run = (scale: number, speed: number): N => (texture(tex.noise, at.mul(vec2(1.6, 0.42)).mul(scale).add(vec2(0, time.mul(speed)))) as N);
+  const a: N = run(1, 0.16).toVar(), b: N = run(2.3, 0.27).toVar(), glint: N = smoothstep(0.52, 0.72, a.r.mul(0.55).add(b.g.mul(0.5)));
+  m.colorNode = mix(mix(vec3(0.035, 0.1, 0.11), vec3(0.09, 0.22, 0.23), a.g), vec3(0.62, 0.76, 0.78), glint.mul(0.75));
+  m.normalNode = normalMap(vec3(a.r.mul(0.5).add(b.r.mul(0.5)), a.b.mul(0.5).add(b.b.mul(0.5)), 1), vec2(0.35));
+  return m;
+}
+
 export function workLooks(tex: Textures): Record<Work, THREE.MeshStandardNodeMaterial> {
   const clay = (a: number[], b: number[], roughness: number, size: number, relief: number) => {
     const m = new THREE.MeshStandardNodeMaterial({ roughness, side: THREE.DoubleSide }), at: N = drape().div(size).toVar();
@@ -43,6 +53,10 @@ export function workLooks(tex: Textures): Record<Work, THREE.MeshStandardNodeMat
     boue: clay([0.05, 0.032, 0.02], [0.105, 0.07, 0.045], 0.55, 0.8, 2.4),
     pousse: leaf,
     lampe: shadeMaterial(tex),
+    onde: waterMaterial(tex),
+    veille: shadeMaterial(tex, nightLit),
+    // Pâte, pain, lait et fromage : la même, teintée pièce par pièce (`FARE`).
+    mie: clay([0.6, 0.56, 0.49], [0.8, 0.77, 0.7], 0.72, 0.5, 0.35),
   };
 }
 

@@ -90,7 +90,8 @@ export function lay(tap: { x: number; z: number; level: number }, dx: number, dz
   for (const k of [0.25, 0.5, 0.75, 1]) {
     const h = from + (end - from) * k - ground(...at(PIPE.long * k));
     if (h < 0.1) return 'monte';
-    if (h > PIPE.tall) return 'haut';
+    // Le premier quart pend encore à ce qui la nourrit : aucune fourche dessous.
+    if (k > 0.25 && h > PIPE.tall) return 'haut';
   }
   const [x, z] = at(PIPE.long / 2);
   return { x, z, yaw: Math.atan2(dx, dz), flow: [from, end] };

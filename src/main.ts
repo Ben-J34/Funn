@@ -34,7 +34,8 @@ import { SkyCycle, createSky, daylight, fogDensity, sunColor, sunDir } from './w
 import { Casting, followSun, frameSun } from './world/sunshade';
 import { finishAll } from './world/surface';
 import { setDrift } from './ui/drift';
-import { WORLD_SIZE, heightAt, shoreZ } from './world/terrain';
+import { WORLD_SIZE, heightAt, settleSpring, shoreZ } from './world/terrain';
+import { createSpring } from './world/spring';
 import { shareWind } from './world/gusts';
 import { rockMaterial, soaked, terrainMaterial, woodMaterial } from './world/materials';
 import { wind } from './world/wind';
@@ -176,6 +177,13 @@ async function boot(): Promise<void> {
     const roof = assemble([BASES.fougere, BASES.bois, BASES.liane]).item, tent = assemble([roof, BASES.bois]).item;
     camp.asides.push({ x: HEARTH.x, z: HEARTH.z, solids: hearthSolids() });
     camp.scenery({ matter: tent, x: HEARTH.x - 3.7, z: HEARTH.z - 2.4, yaw: 1, parts: [{ matter: assemble([roof, BASES.fougere]).item }, { matter: assemble([BASES.fougere, BASES.fougere]).item }] });
+  }
+  // L'eau douce de la première île ; un ouvrage déjà là la fait sourdre ailleurs.
+  const well = settleSpring(builtPlaces()), spring = well && createSpring(items, ...well, Math.atan2(heightAt(well[0] - 2, well[1]) - heightAt(well[0] + 2, well[1]), heightAt(well[0], well[1] - 2) - heightAt(well[0], well[1] + 2)));
+  if (spring && well) {
+    scene.add(spring.group);
+    camp.asides.push({ x: well[0], z: well[1], solids: spring.solids });
+    camp.bare('source', [{ x: well[0], z: well[1], radius: 1.25 }]);
   }
   animals.wall = (x, z) => camp.closed(x, z, 0.12, 0.3);
   const tackle = new Tackle(items);

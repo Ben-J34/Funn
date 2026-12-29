@@ -6,13 +6,17 @@ import { Bag, type Stack } from '../craft/bag';
 import type { BaseId, Matter } from '../craft/matter';
 import { kindOf, placeFor, shelterState, slotOf, type Part, type ShelterKind, type ShelterState, type Slot } from '../craft/shelter';
 import { OVENS } from '../craft/kiln';
-import { PLOT, damp, growth, readCrop, type Crop } from '../survival/garden';
+import { PLOT, damp, growth, irrigate, readCrop, type Crop } from '../survival/garden';
+import { breedOn, hungry, readHerd, type Herd } from '../survival/herd';
+import { holds, running, watered, type Duct } from '../survival/water';
+import { HOMES, PEN, homestead, homesteadSolids } from './homestead';
 import { daub, lattice, type Items } from './items';
 import { plotGroup } from './plot';
 import { kilnGeometry } from './pottery';
 import { JETTY, SHOWN, STEADS, plankAt, pole as perch, steading, steadingSolids } from './steading';
 import { board, moved, rod, shove, type Solid } from './solids';
 import { heightAt } from './terrain';
+import { seaAt } from './tide';
 import type { Bare } from './zones';
 
 export interface Structure {
@@ -26,7 +30,7 @@ export interface Structure {
   ajar?: boolean;
   /** Contenu d'un coffre, d'un grenier ou d'un établi. */
   stash?: Bag;
-  /** Jour où une nasse a été mise à l'eau ou relevée. */
+  /** Jour où une nasse a été mise à l'eau ou relevée, où l'on a versé un pot dans une citerne. */
   since?: number;
   /** Fournée en cours : chaque pièce, et le jour où elle a été enfournée. */
   batch?: { matter: Matter; since: number }[];
@@ -34,6 +38,10 @@ export interface Structure {
   blown?: Matter;
   /** Ce qui pousse sur une parcelle. */
   crop?: Crop;
+  /** Hauteur de l'eau aux deux bouts d'une conduite. */
+  flow?: [number, number];
+  /** Bêtes d'un enclos. */
+  herd?: Herd;
   /** Hauteur où un toit s'appuie au rocher. */
   high?: number;
 }
@@ -93,6 +101,8 @@ export class Camp {
       s.matter = PLOT;
       s.crop = readCrop(s.crop);
     }
+    if (s.herd) s.herd = readHerd(s.herd);
+    if (s.flow && !(Array.isArray(s.flow) && s.flow.length === 2 && s.flow.every((h) => Number.isFinite(h)))) delete s.flow;
     if (s.batch) s.batch = Array.isArray(s.batch) ? s.batch.filter((b) => b?.matter?.content && Number.isFinite(b.since)) : [];
     this.built.push(s);
     this.raise(s);
@@ -142,7 +152,8 @@ export class Camp {
   }
 
   private settle(): void {
-    this.clear([...this.bared.values()].flat().concat(this.built.map((s) => ({ x: s.x, z: s.z, radius: kindOf(s.matter) ? 1.75 : s.matter.plan === 'parcelle' ? 1.15 : s.matter.plan === 'four' || s.matter.plan === 'fumoir' ? 0.95 : (s.matter.plan && STEADS[s.matter.plan]) ?? 0.7 }))));
+    this.clear([...this.bared.values()].flat().concat(this.built.filter((s) => HOMES[s.matter.plan!]?.bare !== 0).map((s) => ({ x: s.x, z: s.z, radius: kindOf(s.matter) ? 1.75 : s.matter.plan === 'parcelle' ? 1.15 : s.matter.plan === 'four' || s.matter.plan === 'fumoir' ? 0.95 : (s.matter.plan && (STEADS[s.matter.plan] ?? HOMES[s.matter.plan]?.bare)) ?? 0.7 }))));
+    this.pens = this.built.filter((s) => s.matter.plan === 'enclos');
     this.jetties = this.built.filter((s) => s.matter.plan === 'ponton');
     this.onJetty(this.jetties);
   }
@@ -150,7 +161,7 @@ export class Camp {
   /** (Re)construit l'image d'un ouvrage. */
   private raise(s: Structure): void {
     this.fell(s);
-    const o = kindOf(s.matter) ? this.shelter(s) : s.matter.plan && STEADS[s.matter.plan] ? this.stead(s) : s.stash ? this.chest(s) : s.matter.plan === 'nasse' ? this.items.mesh(s.matter) : s.matter.plan === 'parcelle' ? this.plot(s) : s.matter.plan === 'four' ? this.kiln(s) : s.matter.plan === 'fumoir' ? this.smoker(s) : this.hearth(s.matter);
+    const o = kindOf(s.matter) ? this.shelter(s) : s.matter.plan && STEADS[s.matter.plan] ? this.stead(s) : s.matter.plan && HOMES[s.matter.plan] ? this.home(s) : s.stash ? this.chest(s) : s.matter.plan === 'nasse' ? this.items.mesh(s.matter) : s.matter.plan === 'parcelle' ? this.plot(s) : s.matter.plan === 'four' ? this.kiln(s) : s.matter.plan === 'fumoir' ? this.smoker(s) : this.hearth(s.matter);
     o.position.set(s.x, heightAt(s.x, s.z), s.z);
     o.rotation.y = s.yaw;
     o.traverse((c) => (c.castShadow = c.receiveShadow = true));
@@ -168,6 +179,7 @@ export class Camp {
     this.hinges.delete(s);
     this.hard.delete(s);
     this.shown.delete(s);
+    this.wheels.delete(s);
   }
 
   /** Foyer, four ou fumoir : ce qui protège une flamme. */
@@ -269,11 +281,51 @@ export class Camp {
     this.glance = 0;
   }
 
+  /** Enclos debout. */
+  pens: Structure[] = [];
+  /** Un petit est né. */
+  onBorn: (s: Structure) => void = () => {};
+  /** Ce qui tourne : les roues à eau. */
+  private readonly wheels = new Map<Structure, THREE.Object3D>();
+  /** Conduites où l'eau court, avec leur rang depuis la source. */
+  private flowing = new Map<Duct, number>();
+  /** L'eau passe-t-elle dans cette conduite, ou reste-t-il de quoi dans cette citerne ? */
+  wet(s: Structure): boolean {
+    return s.matter.plan === 'conduite' ? this.flowing.has(s) : holds(s, this.days);
+  }
+  /** Une parcelle reçoit-elle l'eau d'une conduite ? */
+  irrigated(s: Structure): boolean {
+    return watered(s.x, s.z, this.flowing.keys());
+  }
+  /** Enclos que l'on peut atteindre par-dessus sa clôture. */
+  penNear(eye: THREE.Vector3, reach = 1.5, forward?: THREE.Vector3): Structure | null {
+    return this.near('enclos', eye, PEN.r + reach, forward);
+  }
+  /** Ce que montre un ouvrage : plein ou vide. */
+  private full(s: Structure): boolean {
+    return s.matter.plan === 'enclos' ? !!s.herd && !hungry(s.herd, this.days) : this.wet(s);
+  }
+  private home(s: Structure): THREE.Group {
+    const full = this.full(s);
+    this.shown.set(s, String(full));
+    return homestead(this.kit, s.matter, s, full, (o) => this.wheels.set(s, o));
+  }
+  /** L'eau descend de proche en proche, les bêtes mangent : revu de temps en temps, et dès qu'on y touche. */
+  settleWater(): void {
+    this.flowing = running(this.built, this.days);
+    for (const s of this.built) if (s.crop) irrigate(s.crop, this.irrigated(s), this.days);
+    for (const s of this.pens) if (s.herd && breedOn(s.herd, this.days)) this.onBorn(s);
+    this.glance = 0;
+  }
+
+  private get kit() {
+    return { items: this.items, own: (g: THREE.BufferGeometry, k: BaseId) => this.own(g, k), pick: (m: Matter, ids: BaseId[]) => this.pick(m, ids), cover: (...a: Parameters<Camp['cover']>) => this.cover(...a) };
+  }
   /** Ouvrages du village ; ce qu'on y range se voit. */
   private stead(s: Structure): THREE.Group {
     const goods = this.goods(s);
     if (s.stash) this.shown.set(s, goods.map((m) => m.key).join());
-    return steading({ items: this.items, own: (g, k) => this.own(g, k), pick: (m, ids) => this.pick(m, ids), cover: (...a) => this.cover(...a) }, s.matter, s, goods);
+    return steading(this.kit, s.matter, s, goods);
   }
   private goods(s: Structure): Matter[] {
     return s.stash?.list().slice(0, SHOWN).map((x) => x.matter) ?? [];
@@ -394,11 +446,15 @@ export class Camp {
   /** `open` : coffre dont on regarde le contenu. */
   update(dt: number, open: Structure | null, days: number): void {
     this.days = days;
+    for (const w of this.wheels.values()) w.rotation.z -= dt * 0.5;
     if ((this.glance -= dt) <= 0) {
+      this.settleWater();
       this.glance = 1.5;
       // Un seul ouvrage redessiné à la fois.
       const due = this.built.find((s) => (s.matter.plan === 'grenier' || s.matter.plan === 'atelier') && this.shown.get(s) !== this.goods(s).map((m) => m.key).join()) ?? this.built.find((s) => s.matter.plan === 'parcelle' && this.shown.get(s) !== `${Math.floor(this.ripe(s, days) * STAGES)}${this.moist(s, days)}`);
       if (due) this.raise(due);
+      // L'eau se voit tout de suite, d'un bout à l'autre.
+      for (const s of this.built) if (HOMES[s.matter.plan!] && this.shown.get(s) !== String(this.full(s))) this.raise(s);
     }
     for (const [s, { leaf, wide, axis }] of this.hinges) {
       const to = (s.stash ? s === open : s.ajar) ? wide : 0, from = leaf.rotation[axis];
@@ -447,6 +503,7 @@ export class Camp {
     if (known) return known;
     const kind = kindOf(s.matter), parts = s.parts ?? [], out: Solid[] = [];
     if (s.matter.plan && STEADS[s.matter.plan]) out.push(...steadingSolids(s.matter.plan));
+    else if (s.matter.plan && HOMES[s.matter.plan]) out.push(...homesteadSolids(s.matter.plan, heightAt(s.x, s.z), seaAt(s.x, s.z)));
     else if (s.stash) out.push(board([0, 0, 0], [0, 0.44, 0], [1, 0, 0], 0.88, 0.58));
     else if (s.matter.plan === 'four') out.push(rod([0, 0, 0], [0, 0.35, 0], KILN));
     else if (s.matter.plan === 'fumoir') {
@@ -497,8 +554,8 @@ export class Camp {
     for (const s of this.asides) if (Math.abs(s.x - x) < 6 && Math.hypot(s.x - x, s.z - z) < 6) near.push(...s.solids);
     for (const list of [this.built, this.fixtures]) for (const s of list) {
       const dx = Math.abs(s.x - x), dz = Math.abs(s.z - z);
-      if (dx > 2.6 + reach || dz > 2.6 + reach) continue;
-      if (Math.hypot(dx, dz) < (kindOf(s.matter) ? 2.6 : s.matter.plan && STEADS[s.matter.plan] ? 1.5 : 0.8) + reach) near.push(...this.solids(s));
+      if (dx > 3 + reach || dz > 3 + reach) continue;
+      if (Math.hypot(dx, dz) < (kindOf(s.matter) ? 2.6 : s.matter.plan && STEADS[s.matter.plan] ? 1.5 : HOMES[s.matter.plan!]?.reach ?? 0.8) + reach) near.push(...this.solids(s));
     }
     return near;
   }
@@ -507,7 +564,7 @@ export class Camp {
   *feet(): Generator<Foot> {
     for (const s of this.built) {
       const kind = kindOf(s.matter), big = s.matter.plan ? STEADS[s.matter.plan] : undefined;
-      if (s.crop || s.matter.plan === 'ponton' || s.matter.plan === 'parcelle') continue;
+      if (s.crop || s.matter.plan === 'ponton' || s.matter.plan === 'parcelle' || s.matter.plan === 'conduite' || s.matter.plan === 'enclos' || s.matter.plan === 'roue') continue;
       const [w, d] = kind ? [SIZE[kind][0] + 0.5, SIZE[kind][1] + 0.6] : big ? [big, big] : s.stash ? [0.62, 0.46] : s.matter.plan === 'four' ? [KILN + 0.25, KILN + 0.25] : [0.5, 0.5];
       yield { x: s.x, z: s.z, w, d, yaw: s.yaw };
     }

@@ -53,6 +53,51 @@ const HORN = (() => {
   g.computeVertexNormals();
   return g;
 })();
+/** Une poignée d'épis, les têtes du même côté. */
+const EARS = mergeGeometries(Array.from({ length: 11 }, (_, i) => {
+  const a = i * 2.4, r = 0.012 * Math.sqrt(i), tip = v(0.1 + 0.05 * Math.sin(i * 3.7), 0.03 + Math.cos(a) * r * 3, Math.sin(a) * r * 4.4), foot = v(-0.2, 0.022 + Math.cos(a) * r * 0.6, Math.sin(a) * r * 0.6), dir = tip.clone().sub(foot).normalize();
+  const turn = new THREE.Quaternion().setFromUnitVectors(v(1, 0, 0), dir);
+  const grains = Array.from({ length: 9 }, (_, k) => new THREE.SphereGeometry(0.0085, 6, 4).scale(1.75, 0.8, 0.8).rotateZ(0.5 * (k % 2 ? 1 : -1)).translate(k * 0.0085, (k % 2 ? 1 : -1) * 0.006, 0.005 * Math.sin(k * 2.1)).applyQuaternion(turn).translate(tip.x, tip.y, tip.z));
+  return mergeGeometries([line([foot, foot.clone().lerp(tip, 0.55).add(v(0, 0.006, 0)), tip], 0.0028, 6), ...grains]);
+}));
+/** Un œuf, le gros bout en arrière. */
+const EGG = (() => {
+  const g = new THREE.SphereGeometry(0.036, 20, 14), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) * 1.32, k = 1 - x * 3.2;
+    p.setXYZ(i, x, p.getY(i) * k + 0.037, p.getZ(i) * k);
+  }
+  g.computeVertexNormals();
+  return g;
+})();
+/** Outre : une nappe cousue sur elle-même, son goulot lié, sa bretelle. Couchée sur x. */
+export const SKIN_BAG = (() => {
+  const g = new THREE.SphereGeometry(1, 26, 18).rotateZ(Math.PI / 2), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = p.getX(i), neck = t > 0.55 ? 1 - ((t - 0.55) / 0.45) ** 0.5 * 0.35 : 1, a = Math.atan2(p.getZ(i), p.getY(i));
+    const r = (0.085 + 0.02 * Math.sin(t * 2.2 + 2.4)) * neck * (1 + 0.035 * Math.sin(a * 7 + t * 6) * Math.abs(t));
+    p.setXYZ(i, t * 0.17, Math.max(0.004, p.getY(i) * r + 0.075), p.getZ(i) * r);
+  }
+  g.computeVertexNormals();
+  return mergeGeometries([g, new THREE.CylinderGeometry(0.024, 0.032, 0.07, 14).rotateZ(-Math.PI / 2).translate(0.185, 0.085, 0)]);
+})();
+export const SKIN_TIES = mergeGeometries([ring(0.031, 0.0065, 0.165).translate(0, 0.085, 0), ring(0.031, 0.0065, 0.178).translate(0, 0.085, 0), line([v(0.17, 0.11, 0.01), v(0.09, 0.24, 0.05), v(-0.06, 0.24, 0.05), v(-0.165, 0.09, 0.01)], 0.008, 24)]);
+/** Miche fendue, et boule de pâte ; meule entamée. */
+const lump = (x: number, y: number, z: number, slash: number) => {
+  const g = new THREE.SphereGeometry(1, 34, 20), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const a = p.getX(i), b = p.getY(i), d = p.getZ(i), cut = b > 0.3 ? Math.max(0, Math.cos(a * 9 + d * 2.5)) ** 10 * slash * (b - 0.3) : 0, k = 1 + 0.03 * Math.sin(a * 5 + d * 7) + 0.02 * Math.sin(d * 13 + b * 4);
+    p.setXYZ(i, a * x * k, Math.max(-0.62, b) * y * (1 - cut) * k + y * 0.62, d * z * k);
+  }
+  g.computeVertexNormals();
+  return g;
+};
+export const LOAF = lump(0.15, 0.075, 0.1, 0.34), DOUGH = lump(0.105, 0.062, 0.095, 0);
+export const CHEESE = mergeGeometries([new THREE.CylinderGeometry(0.095, 0.1, 0.062, 30, 1, false, 0.45, Math.PI * 2 - 0.9).toNonIndexed(), ...[0.45, -0.45].map((a) => new THREE.PlaneGeometry(0.097, 0.062).translate(0.0485, 0, 0).rotateY(a - Math.PI / 2).toNonIndexed())]).translate(0, 0.031, 0);
+/** Teintes de ce qui se mange blanc ou doré, sur une même matière. */
+const tone = (r: number, g: number, b: number) => ({ tint: v(r, g, b), glow: v(0, 0, 0) });
+export const FARE = { pate: tone(1, 0.96, 0.84), pain: tone(0.74, 0.42, 0.17), lait: tone(1.12, 1.12, 1.08), fromage: tone(1.05, 0.88, 0.52) };
+
 /** Trois plumes : une hampe, des barbes légèrement bombées. */
 const PLUMES = mergeGeometries([[0, 0.02, 0, 0.3], [0.02, 0.032, 0.03, 1.5], [-0.03, 0.026, -0.02, -1]].map(([x, y, z, turn]) => {
   const g = new THREE.PlaneGeometry(0.24, 0.05, 16, 4).rotateX(-Math.PI / 2), p = g.attributes.position;
@@ -106,6 +151,8 @@ export const SHADE = (() => {
 })();
 /** Feu de la lanterne : 0 éteinte, 1 allumée. */
 export const lampLit: N = uniform(0);
+/** Feu des lampes de chemin : il monte avec la nuit. */
+export const nightLit: N = uniform(0);
 
 /** Longue-vue : deux étuis emboîtés, cerclés de lien, un verre à chaque bout. Couchée sur x. */
 export const TUBE = mergeGeometries([
@@ -205,15 +252,19 @@ export function findLooks(tex: Textures) {
   horn.colorNode = mix(vec3(0.09, 0.07, 0.05), vec3(0.42, 0.33, 0.22), sin((positionGeometry as N).x.mul(150)).mul(0.25).add(at.r.mul(0.8)));
   const down = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, side: THREE.DoubleSide });
   down.colorNode = mix(vec3(0.24, 0.21, 0.17), vec3(0.1, 0.36, 0.28), smoothstep(0.02, 0.09, p.x)).mul(sin(p.x.sub(p.z.abs()).mul(420)).mul(0.12).add(0.9));
-  return { graisse: { geo: TALLOW, mat: tallow }, corne: { geo: HORN, mat: horn }, plume: { geo: PLUMES, mat: down }, palourde: { geo: CLAMS, mat: clam }, loupe: { geo: LENS, mat: lens }, etoile: { geo: STAR, mat: star } };
+  const straw = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, side: THREE.DoubleSide });
+  straw.colorNode = mix(vec3(0.3, 0.24, 0.1), vec3(0.66, 0.5, 0.21), smoothstep(-0.18, 0.16, p.x).mul(0.7).add(at.r.mul(0.35)));
+  const eggshell = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.55, clearcoat: 0.12 });
+  eggshell.colorNode = mix(vec3(0.74, 0.65, 0.5), vec3(0.36, 0.24, 0.15), smoothstep(0.6, 0.68, (texture(tex.noise, drape().mul(9)) as N).g));
+  return { epis: { geo: EARS, mat: straw }, oeuf: { geo: EGG, mat: eggshell }, graisse: { geo: TALLOW, mat: tallow }, corne: { geo: HORN, mat: horn }, plume: { geo: PLUMES, mat: down }, palourde: { geo: CLAMS, mat: clam }, loupe: { geo: LENS, mat: lens }, etoile: { geo: STAR, mat: star } };
 }
 
 /** La peau tendue de la lanterne : éteinte, un cuir mince ; allumée, elle garde la lumière. */
-export function shadeMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
+export function shadeMaterial(tex: Textures, lit: N = lampLit): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.8, side: THREE.DoubleSide }), at: N = drape().mul(3).toVar();
   const skin: N = mix(vec3(0.36, 0.25, 0.14), vec3(0.6, 0.46, 0.29), (texture(tex.noise, at.mul(0.4)) as N).r).mul(gain((texture(tex.photo.lin.c, at) as N).rgb));
   m.colorNode = skin;
   const heart: N = smoothstep(0.19, 0.02, (positionGeometry as N).x.sub((CAGE.from + CAGE.to) / 2 - 0.02).abs());
-  m.emissiveNode = skin.mul(vec3(1.9, 0.92, 0.36)).mul(heart.mul(2.1).add(0.5)).mul(sin(time.mul(9.1)).mul(sin(time.mul(5.3))).mul(0.08).add(1)).mul(lampLit);
+  m.emissiveNode = skin.mul(vec3(1.9, 0.92, 0.36)).mul(heart.mul(2.1).add(0.5)).mul(sin(time.mul(9.1)).mul(sin(time.mul(5.3))).mul(0.08).add(1)).mul(lit);
   return m;
 }

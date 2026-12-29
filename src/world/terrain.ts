@@ -77,9 +77,19 @@ export function meadow(x: number, z: number, h: number): number {
 /** L'île déborde partout de ce rayon : inutile de chercher la mer plus près. */
 const HEART = 39;
 
-/** Eau douce : la rivière, avant que le lagon ne la sale. */
+/** Rayon de la vasque où sourd l'eau de la première île, et les places qu'elle peut prendre au pied des pentes. */
+export const SPRING_R = 0.62;
+const SPRINGS: [number, number][] = [[2.75, 34], [12.5, 38.5], [-15.25, 33.25], [24.5, 37]];
+let spring: [number, number] | null = SPRINGS[0];
+/** Pose la source à la première place que n'occupe aucun ouvrage. */
+export function settleSpring(built: readonly { x: number; z: number }[]): [number, number] | null {
+  return (spring = far() ? null : SPRINGS.find(([x, z]) => built.every((s) => Math.hypot(s.x - x, s.z - z) > 3.4)) ?? null);
+}
+
+/** Eau douce : la source de la première île, la rivière de la seconde avant que le lagon ne la sale. */
 export function freshAt(x: number, z: number): boolean {
-  if (!far() || heightAt(x, z) > -0.04) return false;
+  if (!far()) return !!spring && Math.hypot(x - spring[0], z - spring[1]) < SPRING_R + 0.2;
+  if (heightAt(x, z) > -0.04) return false;
   const [away, along] = grande.river(x, z);
   return away < 6 && along < 0.9;
 }

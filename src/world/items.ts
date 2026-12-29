@@ -16,7 +16,7 @@ import { heightAt, shoreZ, slopeAt } from './terrain';
 import type { Trunk } from './forest';
 import { TREES } from './plants';
 import { HEARTH, LAGOON, MANGROVE, PLAIN, RUINS, VOLCANO, river } from './grande';
-import { BANDS, BOOTS, EYES, HANDLE, LACES, LANTERN, PANNIER, SHADE, TUBE, findLooks } from './finds';
+import { CHEESE, DOUGH, FARE, LOAF, SKIN_BAG, SKIN_TIES, BANDS, BOOTS, EYES, HANDLE, LACES, LANTERN, PANNIER, SHADE, TUBE, findLooks } from './finds';
 import { seaAt } from './tide';
 import { WRECK, WRECKED, deckAt } from './wreck';
 import { scanMaterial, type Model, type Models } from './models';
@@ -419,6 +419,7 @@ export class Items {
     for (const { mat } of Object.values(this.looks)) kindred(mat as THREE.MeshStandardNodeMaterial);
     kindred(this.works.pousse);
     kindred(this.works.alliage);
+    kindred(this.works.mie);
     this.herds = Object.values(this.looks).map(({ geo, mat }) => ({ herd: new Herd(geo, mat), geometry: geo, material: mat }));
     this.group.add(...this.herds.flatMap((h) => h.herd.meshes));
     this.rocks = new MeshBVH(rockCollider.geometry.clone());
@@ -458,7 +459,7 @@ export class Items {
       return group;
     }
     if (matter.plan && this.shape(matter, add)) return group;
-    for (const id of ['silex', 'os', 'argile', 'resine', 'fougere', 'peau', 'chair', 'poisson', 'lanterne', 'fer', 'baies', 'igname', 'obsidienne', 'nacre', 'sel', 'palourde', 'loupe', 'etoile', 'lourde', 'rouge', 'etain', 'ferbrut', 'astre', 'graisse', 'corne', 'plume'] as BaseId[]) {
+    for (const id of ['silex', 'os', 'argile', 'resine', 'fougere', 'peau', 'chair', 'poisson', 'lanterne', 'fer', 'baies', 'igname', 'obsidienne', 'nacre', 'sel', 'palourde', 'loupe', 'etoile', 'lourde', 'rouge', 'etain', 'ferbrut', 'astre', 'graisse', 'corne', 'plume', 'epis', 'oeuf'] as BaseId[]) {
       for (let i = 0; i < count(id); i++) {
         const m = add(id);
         m.position.set((rand() - 0.5) * 0.4, 0.02 + rand() * 0.06, (rand() - 0.5) * 0.2);
@@ -701,13 +702,70 @@ export class Items {
       case 'potcru':
       case 'pot':
       case 'eau':
+      case 'lait':
       case 'potage': {
         const id = Object.keys(m.content)[0] as BaseId, raw = m.plan === 'potcru', pot = add(id);
         [pot.geometry, pot.material] = [POT, raw ? this.looks.argile.mat : this.works.cuite];
-        if (m.plan === 'eau' || m.plan === 'potage') {
+        if (m.plan === 'eau' || m.plan === 'potage' || m.plan === 'lait') {
           const fill = add(id);
-          [fill.geometry, fill.material] = [FILL, m.plan === 'eau' ? this.looks.obsidienne.mat : this.looks.resine.mat];
+          [fill.geometry, fill.material] = [FILL, m.plan === 'eau' ? this.looks.obsidienne.mat : m.plan === 'lait' ? this.works.mie : this.looks.resine.mat];
+          if (m.plan === 'lait') fill.userData.kin = FARE.lait;
         }
+        return true;
+      }
+      case 'pate':
+      case 'pain':
+      case 'fromage': {
+        const o = add(Object.keys(m.content)[0] as BaseId);
+        [o.geometry, o.material] = [m.plan === 'pain' ? LOAF : m.plan === 'pate' ? DOUGH : CHEESE, this.works.mie];
+        o.userData.kin = FARE[m.plan];
+        return true;
+      }
+      case 'outre':
+        add(pick('peau', 'toile', 'fougere', 'plume')).geometry = SKIN_BAG;
+        add(pick('liane', 'peau')).geometry = SKIN_TIES;
+        return true;
+      case 'faucille': {
+        shaft(0.3, -0.2);
+        // Deux lames l'une au bout de l'autre, en croissant.
+        const inner = head(0.05, 1.05, 0.34, 0.62), outer = head(0.2, 1.15, 0.3, 0.55);
+        inner.rotation.y = 0.55;
+        inner.position.set(0.06, 0.02, -0.05);
+        outer.rotation.y = -0.35;
+        outer.position.set(0.22, 0.02, -0.06);
+        for (const x of [-0.09, -0.04]) wrap(x, 0.12);
+        return true;
+      }
+      case 'conduite':
+        for (const z of [-0.05, 0.05]) shaft(1.5, 0, z).scale.set(1.5, 1.7, 1.7);
+        shaft(1.2, 0, 0).position.y = 0.09;
+        return true;
+      case 'citerne': {
+        for (const z of [-0.16, 0.16]) shaft(1.3, 0, z);
+        const roll = add(pick('toile', 'peau', 'fougere', 'plume'));
+        roll.scale.set(1.3, 2, 0.6);
+        roll.position.y = 0.05;
+        const seal = add(pick('resine', 'graisse'));
+        seal.scale.setScalar(0.8);
+        seal.position.set(0.2, 0.14, 0);
+        return true;
+      }
+      case 'roue':
+      case 'enclos':
+        for (let i = 0; i < (m.plan === 'roue' ? 2 : 3); i++) {
+          const c = add(pick('bois', 'bambou', 'os'));
+          c.geometry = SMALL_LATTICE;
+          c.position.y = i * 0.07;
+          c.rotation.y = i * 0.14 - 0.1;
+        }
+        if (m.plan === 'roue') shaft(1.15).position.y = 0.17;
+        for (const x of [-0.3, 0.3]) wrap(x, 0.3).position.y = 0.16;
+        return true;
+      case 'reverbere': {
+        shaft(1.5, -0.1);
+        const frame = add(pick('bois', 'bambou', 'os')), shade = add(pick('toile', 'peau', 'fougere', 'plume'));
+        [frame.geometry, shade.geometry, shade.material] = [LANTERN, SHADE, this.works.veille];
+        for (const o of [frame, shade]) o.position.set(0.1, 0.09, 0);
         return true;
       }
       case 'moulecru':

@@ -83,6 +83,8 @@ body:has(#intro:not(.gone)) :is(#stats, #toast, #shade, #bench) { z-index: 11; }
 #menu button { position: relative; display: flex; align-items: center; gap: 6px; height: 54px; padding: 0 12px; white-space: nowrap; background: rgb(24 30 34 / 0.62); }
 #menu kbd { margin: 0; }
 @media (max-width: 1360px) { #menu span { display: none; } }
+/* Fenêtre étroite : la rangée passe au-dessus de la ceinture. */
+@media (max-width: 1080px) { #menu { bottom: calc(76px + var(--safe-b)); } }
 .slot.meal { border-radius: 27px; }
 .slot.first { margin-left: 8px; }
 #menu b:not(:empty), #bench nav b { position: absolute; right: -5px; top: -6px; min-width: 19px; padding: 3px 5px; border-radius: 10px; background: var(--ember); color: #21160c; font: 600 12px/1.1 system-ui, sans-serif; text-align: center; }

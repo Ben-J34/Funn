@@ -14,7 +14,7 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const ridge = (z: number) => 0.042 * Math.cos((z / DEEP) * ROWS * Math.PI * 2);
 
 /** Ce qui grimpe, ce qui fait racine, ce qui buissonne : cela se lit dans la matière, comme le reste. */
-const HABITS: Record<'liane' | 'racine' | 'buisson', () => THREE.BufferGeometry> = {
+const HABITS: Record<'liane' | 'racine' | 'buisson' | 'gerbe', () => THREE.BufferGeometry> = {
   liane: () => {
     const s = new Sculpt(v(0, 0.2, 0)), rand = rng(12), turn = (t: number, r = 0.045) => v(Math.cos(t * 17) * r, t * 1.05, Math.sin(t * 17) * r);
     s.tube([v(0, -0.1, 0), v(0.01, 0.5, 0.01), v(0, 1.05, 0)], () => 0.013, 6, 0.6);
@@ -41,6 +41,15 @@ const HABITS: Record<'liane' | 'racine' | 'buisson', () => THREE.BufferGeometry>
       const a = i * 2.4, lean = 0.25 + 0.55 * (i / 9), dir = v(Math.cos(a) * lean, 1, Math.sin(a) * lean).normalize(), tip = dir.clone().multiplyScalar(0.2 + rand() * 0.1);
       s.tube([v(0, -0.05, 0), tip.clone().multiplyScalar(0.6), tip], (t) => 0.009 - 0.004 * t, 4, 0.3, (t) => t * 0.2);
       s.frond({ at: tip.clone().multiplyScalar(0.45), dir, long: 0.34 + rand() * 0.1, wide: 0.3, cell: 'bouquet', steps: 2, droop: 0.5, shade: [0.45, 1], flex: [0.1, 0.7] });
+    }
+    return s.build();
+  },
+  gerbe: () => {
+    const s = new Sculpt(v(0, 0.1, 0)), rand = rng(47);
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2.4, lean = 0.08 + 0.2 * (i / 9), out = v(Math.cos(a), 0, Math.sin(a)), tall = 0.62 + rand() * 0.22, at = (t: number) => out.clone().multiplyScalar(0.02 + lean * t * t * 0.7).setY(t * tall);
+      s.tube([at(-0.08), at(0.35), at(0.7), at(1)], (t) => 0.0055 - 0.002 * t, 4, 2, (t) => t);
+      s.frond({ at: at(0.18 + 0.2 * rand()), dir: out.clone().setY(1.2), long: 0.34 + rand() * 0.14, wide: 0.035, cell: 'feuille', steps: 4, droop: 1.3, shade: [0.55, 1], flex: [0.2, 0.9] });
     }
     return s.build();
   },
@@ -85,9 +94,12 @@ export function plotGroup(items: Items, at: { x: number; z: number; yaw: number 
     add(row(look.geo, 0.2 + 0.75 * g, 0), look.mat);
     return group;
   }
-  const habit = souplesse >= 0.7 ? 'liane' : durete >= 0.2 ? 'racine' : 'buisson';
+  const habit = souplesse >= 0.7 ? 'liane' : crop.props.inflammabilite > 0.2 && souplesse < 0.4 ? 'gerbe' : durete >= 0.2 ? 'racine' : 'buisson';
   if (!grown.has(habit)) grown.set(habit, HABITS[habit]());
   add(row(grown.get(habit)!, size * (habit === 'buisson' ? 1.15 : 1), 0), items.works.pousse);
-  if (g >= 1) add(row(look.geo, habit === 'buisson' ? 0.9 : habit === 'racine' ? 0.72 : 0.42, habit === 'buisson' ? 0.24 : -0.01, habit === 'buisson' ? 0 : 0.12), look.mat);
+  // Les épis se dressent dès qu'ils se forment ; le reste se montre mûr.
+  if (habit === 'gerbe') {
+    if (g > 0.6) add(row(look.geo.clone().rotateZ(Math.PI / 2), 0.4 + 0.9 * (g - 0.6), 0.62), look.mat);
+  } else if (g >= 1) add(row(look.geo, habit === 'buisson' ? 0.9 : habit === 'racine' ? 0.72 : 0.42, habit === 'buisson' ? 0.24 : -0.01, habit === 'buisson' ? 0 : 0.12), look.mat);
   return group;
 }
