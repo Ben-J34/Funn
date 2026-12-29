@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { assemble } from '../craft/assemble';
 import { BASES, type Matter } from '../craft/matter';
 import { PLOT } from '../survival/garden';
@@ -7,6 +7,8 @@ import { GUESTS, type Guest, type Village } from '../survival/village';
 import { Camp, type Structure } from './camp';
 import { Settlers, type Word } from './hamlet';
 import { setIsle } from './isle';
+import { rng } from '../core/noise';
+import { dice } from './whims';
 import type { Items } from './items';
 import type { Person } from './people';
 import { JETTY, jettyLevel } from './steading';
@@ -14,6 +16,7 @@ import { Route, type Walker } from './steer';
 import { heightAt, shoreZ } from './terrain';
 
 beforeAll(() => setIsle('grande'));
+beforeEach(() => void (dice.roll = rng(7)));
 afterAll(() => setIsle('epave'));
 
 const { bois, liane, pierre, fougere, poisson, igname, bambou, argile, nacre } = BASES;
@@ -113,7 +116,8 @@ it('n’attire personne sans vivres ni grenier', async () => {
   }
 });
 
-it('tient chacun à son métier le jour, et tous au feu la nuit', async () => {
+it.each([7, 40, 47, 48, 57])('tient chacun à son métier le jour, et tous au feu la nuit (graine %i)', async (seed) => {
+  dice.roll = rng(seed);
   const s = scene({ food: 20, village: settled(...GUESTS) });
   s.eye.set(X - 1, 0, SEA - 30);
   s.forward.z = -1;

@@ -118,6 +118,10 @@ export interface Animal {
   /** Secondes restantes de l'humeur en cours. */
   mood: number;
   state: 'repos' | 'marche' | 'fuite';
+  /** Caractère : au-dessus de 1, farouche et vive ; en dessous, placide. */
+  nerve: number;
+  /** Entrain de sa promenade du moment. */
+  dash: number;
   stride: number;
   /** Cap et allure affichés : la bête tourne et accélère, elle ne saute pas de l'un à l'autre. */
   heading: number;
@@ -259,6 +263,8 @@ export class Animals {
   private readonly gulls: { object: THREE.Mesh; phase: number; radius: number; height: number; x: number; z: number; /** Cercle du moment : centre, rayon, hauteur ; et place dessus. */ ring: number[]; turn: number }[] = [];
   private readonly flocks: Flock[] = [];
   private readonly rand = rng(909);
+  /** Humeur des bêtes : jamais deux fois la même, contrairement à leur place. */
+  private readonly whim = Math.random;
   /** Une volée part : l'oreille l'apprend avant l'œil. */
   onFlush: (at: THREE.Vector3) => void = () => {};
 
@@ -289,7 +295,7 @@ export class Animals {
         object.castShadow = species !== 'lezard';
         object.position.set(x, heightAt(x, z), z);
         this.group.add(object);
-        this.list.push({ rank: (i + 0.5) / n, species, kind: KINDS[species], object, home: new THREE.Vector2(x, z), yaw: this.rand() * 6.28, heading: 0, pace: 0, alert: 0, falling: 0, hp: KINDS[species].hp, mood: this.rand() * 4, state: 'repos', stride: 0, gone: 0 });
+        this.list.push({ rank: (i + 0.5) / n, species, kind: KINDS[species], object, home: new THREE.Vector2(x, z), yaw: this.rand() * 6.28, heading: 0, pace: 0, alert: 0, falling: 0, hp: KINDS[species].hp, mood: this.rand() * 4, nerve: 0.7 + this.whim() * 0.65, state: 'repos', stride: 0, gone: 0, dash: 1 });
         i++;
       }
     };
@@ -476,21 +482,23 @@ export class Animals {
     }
     if (d > 70) return;
     a.mood -= dt;
-    const wary = k.wary * (running ? 2 : 1);
+    const wary = k.wary * a.nerve * (running ? 2 : 1);
     // Il a entendu quelque chose : il se fige avant de détaler.
     const wake = a.state !== 'fuite' && d < wary * 1.7;
     a.alert += ((wake ? 1 : 0) - a.alert) * (1 - Math.exp(-dt * 7));
     if (d < wary) {
-      if (a.state !== 'fuite') a.yaw = Math.atan2(dx, dz) + (this.rand() - 0.5) * 0.9;
+      if (a.state !== 'fuite') a.yaw = Math.atan2(dx, dz) + (this.whim() - 0.5) * 1.7;
       a.state = 'fuite';
       a.mood = Math.max(a.mood, 1.2);
     } else if (a.mood <= 0) {
       a.state = a.state === 'repos' ? 'marche' : 'repos';
-      a.mood = a.state === 'repos' ? 2 + this.rand() * 6 : 1 + this.rand() * 2.5;
+      a.mood = a.state === 'repos' ? 1.2 + this.whim() ** 2 * 11 / a.nerve : 0.6 + this.whim() * 3.4;
+      // Une envolée sans raison, de temps en temps.
+      a.dash = this.whim() < 0.18 * a.nerve ? 2.2 : 0.7 + this.whim() * 0.6;
       const back = Math.atan2(a.home.x - p.x, a.home.y - p.z);
-      a.yaw = Math.hypot(a.home.x - p.x, a.home.y - p.z) > 9 ? back : this.rand() * 6.28;
+      a.yaw = Math.hypot(a.home.x - p.x, a.home.y - p.z) > 9 ? back + (this.whim() - 0.5) : this.whim() * 6.28;
     }
-    const wanted = a.state === 'repos' || (wake && a.state === 'marche') ? 0 : a.state === 'marche' ? k.walk : k.flee;
+    const wanted = a.state === 'repos' || (wake && a.state === 'marche') ? 0 : a.state === 'marche' ? k.walk * a.dash : k.flee * (0.85 + a.nerve * 0.2);
     a.pace += (wanted - a.pace) * (1 - Math.exp(-dt * (a.state === 'fuite' ? 9 : 5)));
     const speed = a.pace < 0.04 ? 0 : a.pace;
     if (speed) {

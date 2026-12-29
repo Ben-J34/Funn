@@ -1,11 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, cos, float, frontFacing, mix, normalMap, sin, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
 import { DETAIL } from '../core/renderer';
-import type { Sign, Who } from '../survival/meeting';
+import type { Who } from '../survival/meeting';
 import type { Guest } from '../survival/village';
 import { HairMaterial, SkinMaterial, strandShift } from './flesh';
 import { gain } from './materials';
-import { HOLDING, SIGNS, armsAt } from './signs';
+import { HOLDING, SIGNS, armsAt, type Gesture } from './signs';
 import { paintedCloth, paintedEye, paintedHair, paintedSkin, redraw, type Paints } from './portrait';
 import { Route, wrap, type Blocked, type Walker } from './steer';
 import { Stride } from './stride';
@@ -278,7 +278,7 @@ export class Person<S extends Soul = Soul> {
   }
 
   /** Geste en cours. */
-  private sign: { kind: Sign; t: number } | null = null;
+  private sign: { kind: Gesture; t: number } | null = null;
   private bow = 0;
   private crouch = 0;
   private nod = 0;
@@ -287,7 +287,7 @@ export class Person<S extends Soul = Soul> {
   private carried: THREE.Object3D | null = null;
 
   /** Commence un geste. Renvoie sa durée. */
-  play(kind: Sign): number {
+  play(kind: Gesture): number {
     this.sign = { kind, t: 0 };
     return SIGNS[kind].seconds;
   }

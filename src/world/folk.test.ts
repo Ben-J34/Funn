@@ -1,11 +1,13 @@
 import * as THREE from 'three/webgpu';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { BASES, type Matter } from '../craft/matter';
 import { assemble } from '../craft/assemble';
 import { FOLK, type Bond, type Who } from '../survival/meeting';
 import { Folk, type News } from './folk';
 import { HEARTH } from './grande';
 import { isle, setIsle } from './isle';
+import { rng } from '../core/noise';
+import { dice } from './whims';
 import type { Items, Pickup } from './items';
 import type { Person } from './people';
 import { Route, type Walker } from './steer';
@@ -13,6 +15,7 @@ import { heightAt } from './terrain';
 import { SLAB } from './traces';
 
 beforeAll(() => setIsle('grande'));
+beforeEach(() => void (dice.roll = rng(7)));
 afterAll(() => setIsle('epave'));
 
 /** Une île sans arbre ni image : les vraies règles, les vrais pas, des silhouettes vides. */
@@ -96,13 +99,13 @@ it('accueille à trois autour du feu, salue, échange, et s’éloigne d’un co
   s.live(25);
   for (const p of s.people) {
     expect(p.group.visible, p.who).toBe(true);
-    expect(Math.hypot(p.at.x - HEARTH.x, p.at.z - HEARTH.z), p.who).toBeLessThan(5.5);
+    expect(Math.hypot(p.at.x - HEARTH.x, p.at.z - HEARTH.z), p.who).toBeLessThan(11);
   }
   const p = s.people.find((q) => q.who === 'ancienne')!, d = Math.hypot(p.at.x - HEARTH.x, p.at.z - HEARTH.z);
   s.stand(p.at.x + ((p.at.x - HEARTH.x) / d) * 1.8, p.at.z + ((p.at.z - HEARTH.z) / d) * 1.8);
   s.live(2);
   expect(s.news).toContain('rencontre');
-  expect(p.signs).toContain('salut');
+  expect(p.signs.some((g) => ['salut', 'coeur', 'oui', 'rire', 'visiere'].includes(g))).toBe(true);
   const look = new THREE.Vector3(p.at.x - s.eye.x, 0, p.at.z - s.eye.z);
   expect(s.folk.facing(s.eye, look)).toBe('ancienne');
   expect(s.folk.facing(s.eye, look.negate())).toBeNull();
@@ -140,3 +143,27 @@ it('trouve son chemin jusqu’à la pierre d’où qu’il parte, même si l’o
     expect(s.news, `depuis ${a.toFixed(1)}`).toContain('muet');
   }
 });
+
+it('ne fait jamais deux fois la même journée, et reste chez lui', () => {
+  const days = [1, 2, 3, 4].map((seed) => {
+    dice.roll = rng(seed);
+    const s = scene({ trust: 1, credit: {}, turn: {} }), all: string[] = [], spots = new Set<string>();
+    s.stand(HEARTH.x, HEARTH.z + 50);
+    s.live(1);
+    s.stand(HEARTH.x + 10, HEARTH.z + 12);
+    for (let i = 0; i < 300; i++) {
+      s.live(1);
+      for (const p of s.people) {
+        spots.add(`${p.who}${Math.round(p.at.x / 2)},${Math.round(p.at.z / 2)}`);
+        expect(Math.hypot(p.at.x - HEARTH.x, p.at.z - HEARTH.z), p.who).toBeLessThan(30);
+        expect(heightAt(p.at.x, p.at.z)).toBeGreaterThan(0.2);
+      }
+    }
+    for (const p of s.people) all.push(...p.signs);
+    // On se croise, on cause, on s'étire : une heure auprès d'eux n'est pas vide.
+    expect(new Set(all).size, `graine ${seed}`).toBeGreaterThan(6);
+    expect(spots.size).toBeGreaterThan(15);
+    return all.join();
+  });
+  expect(new Set(days).size).toBe(4);
+}, 20000);

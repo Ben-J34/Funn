@@ -122,8 +122,17 @@ export class Route {
     }
     const step = w.speed * dt, x = w.x + Math.sin(w.yaw) * step, z = w.z + Math.cos(w.yaw) * step;
     if (step > 0 && blocked(x, z) && !blocked(w.x, w.z)) {
-      w.speed = 0;
-      return 0;
+      // Un coin accroché du bout du pied : on glisse le long au lieu de piétiner.
+      const alongX = Math.abs(x - w.x), alongZ = Math.abs(z - w.z);
+      const slide = (alongX > alongZ ? [[x, w.z], [w.x, z]] : [[w.x, z], [x, w.z]]).find(([a, b]) => Math.hypot(a - w.x, b - w.z) > step * 0.3 && !blocked(a, b));
+      if (!this.goal || !slide) {
+        w.speed = 0;
+        return 0;
+      }
+      const slid = Math.hypot(slide[0] - w.x, slide[1] - w.z);
+      [w.x, w.z] = slide;
+      w.speed = Math.max(0.25, w.speed * 0.9);
+      return slid;
     }
     w.x = x;
     w.z = z;

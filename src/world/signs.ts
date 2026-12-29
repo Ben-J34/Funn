@@ -4,6 +4,9 @@ import type { Sign } from '../survival/meeting';
  * Les gestes des habitants, en angles d'os. Décrits pour le bras droit ; le gauche s'en déduit en miroir.
  * Bras : [lever (négatif), tourner vers l'intérieur, écarter (négatif)] ; coude : plier (négatif) ; poignet : [plier, tourner la paume, pencher].
  */
+/** Ce que l'on fait sans rien vouloir dire, ou en causant. */
+export type Idle = 'etire' | 'visiere' | 'tete' | 'hanches' | 'bras' | 'essuie' | 'chauffe';
+export type Gesture = Sign | Idle | 'bavarde' | 'designe' | 'rire';
 export interface Arm { up: [number, number, number]; bend: number; wrist: [number, number, number] }
 interface Pose {
   seconds: number;
@@ -29,7 +32,7 @@ const front = (turn = 0, high = 0): Arm => arm([-0.42 - high, 0.35, -0.12], -1.3
 /** Le bras qui tient ce qu'on propose. */
 export const HOLDING = arm([-0.18, 0.15, -0.1], -1.2, [0, 1.2, 0]);
 
-export const SIGNS: Record<Sign, Pose> = {
+export const SIGNS: Record<Gesture, Pose> = {
   salut: { seconds: 2.4, open: 1, right: arm([-0.75, 0, -0.3], -1.85, [0, -1.4, 0]), nod: (t) => max(0, sin((t - 1) * 3)) * 0.14 },
   oui: { seconds: 1.4, right: arm([0, 0, 0], -0.1), nod: (t) => abs(sin(t * 4.5)) * 0.2 },
   non: { seconds: 1.8, open: 1, right: arm([-0.5, 0, -0.1], -1.5, [-0.7, -1.2, 0]), play: (t, r) => (r.up[1] += sin(t * 6) * 0.12), shake: (t) => sin(t * 5.5) * 0.22 },
@@ -56,11 +59,21 @@ export const SIGNS: Record<Sign, Pose> = {
   pince: { seconds: 3, right: arm([-0.5, 0.75, -0.2], -1.95), play: (t, r) => (r.bend = t < 1.2 ? -1.35 : -1.95), nod: (t) => (t < 1.2 ? 0.16 : -0.04) },
   mange: { seconds: 2.8, right: arm([-0.75, 0.62, -0.2], -2.15), play: (t, r) => (r.bend += (1 - abs(sin(t * 2.4))) * 0.5) },
   dresse: { seconds: 3, right: arm([-1.0, 0.1, 0], -1.0), left: arm([-0.55, 0.1, 0], -1.0), play: (t, r) => (r.up[0] = -0.75 - max(0, sin(t * 1.15)) * 1.1), nod: (t) => -max(0, sin(t * 1.15)) * 0.22 },
+  etire: { seconds: 3.2, open: 0.9, right: arm([-2.75, 0.1, -0.12], -0.5), left: arm([-2.75, 0.1, -0.12], -0.5), play: (t, r, l) => (r.bend = l.bend = -0.9 + sin(t) * 0.6), nod: () => -0.22, bow: -0.14 },
+  visiere: { seconds: 4.2, open: 0.8, right: arm([-1.45, 0.75, -0.5], -2.05, [0, 0.9, 0]), shake: (t) => sin(t * 0.9) * 0.3, bow: 0.04 },
+  tete: { seconds: 2.6, right: arm([-1.75, 0.35, -0.5], -2.2), play: (t, r) => (r.bend += sin(t * 9) * 0.09), nod: () => 0.14, shake: () => 0.1 },
+  hanches: { seconds: 6, right: arm([0.72, 0.22, -0.8], -1.42), left: arm([0.72, 0.22, -0.8], -1.42), bow: -0.05 },
+  bras: { seconds: 8, right: arm([-0.42, 0.95, -0.12], -1.62), left: arm([-0.34, 0.95, -0.12], -1.5) },
+  essuie: { seconds: 2.4, right: arm([-1.35, 0.6, -0.45], -2.15, [0, 0.4, 0]), play: (t, r) => (r.up[1] = 0.9 - sin(t * 1.3) * 0.7), nod: () => 0.1 },
+  chauffe: { seconds: 5, open: 0.9, right: arm([-0.62, 0.12, -0.02], -0.85, [-0.5, -1.2, 0]), left: arm([-0.62, 0.12, -0.02], -0.85, [-0.5, -1.2, 0]), play: (t, r, l) => ((r.up[1] += sin(t * 3) * 0.06), (l.up[1] += sin(t * 3) * 0.06)), nod: () => 0.12, bow: 0.1 },
+  bavarde: { seconds: 2.8, open: 0.7, right: arm([-0.42, 0.1, -0.16], -1.4, [0, 1.1, 0]), play: (t, r) => ((r.bend += sin(t * 4.3) * 0.18), (r.up[1] += sin(t * 2.7) * 0.16)), nod: (t) => sin(t * 3.1) * 0.05 },
+  designe: { seconds: 2.6, open: 0.5, right: arm([-1.32, 0, -0.08], -0.12), nod: (t) => max(0, sin(t * 3)) * 0.08 },
+  rire: { seconds: 2.2, right: arm([-0.35, 0.8, -0.12], -1.55), nod: (t) => -0.1 + abs(sin(t * 7)) * 0.08, bow: 0.08 },
   colle: { seconds: 2.8, right: arm([-0.6, 0.3, -0.12], -1.75, [0, 0.4, 0]), play: (t, r) => (r.wrist[1] += sin(t * 5) * 0.4), nod: () => 0.1 },
 };
 
 /** Pose des bras à l'instant `t` ; le bras gauche garde `carry` si le geste ne le demande pas. */
-export function armsAt(sign: Sign, t: number, carry: Arm): { right: number[]; left: number[] } {
+export function armsAt(sign: Gesture, t: number, carry: Arm): { right: number[]; left: number[] } {
   const p = SIGNS[sign], copy = (a: Arm): Arm => ({ up: [...a.up], bend: a.bend, wrist: [...a.wrist] }), r = copy(p.right), l = copy(p.left ?? carry);
   p.play?.(t, r, l);
   const flat = (a: Arm, k: 1 | -1) => [a.up[0], a.up[1] * k, a.up[2] * k, a.bend, a.wrist[0], -a.wrist[1] * k, a.wrist[2] * k];

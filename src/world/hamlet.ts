@@ -9,6 +9,7 @@ import { Company, type Mind, type Solid, type Visitor } from './company';
 import type { Items } from './items';
 import type { Person } from './people';
 import { JETTY } from './steading';
+import { between, dice, hello, spell, whim } from './whims';
 
 /**
  * Ceux qui se sont installés chez toi, mis en scène : arriver à pied, tenir son poste, revenir au feu le soir.
@@ -89,6 +90,7 @@ export class Settlers extends Company<Guest> {
       this.invite(v, days);
     }
     if (!this.heart) return;
+    this.turnDay(v.night);
     const away = Math.hypot(v.eye.x - this.heart.x, v.eye.z - this.heart.z) > FAR;
     for (const m of this.minds) if (away || !this.rules.has(m.person.who)) this.hide(m);
     else this.dwell(m, v);
@@ -192,8 +194,8 @@ export class Settlers extends Company<Guest> {
       if (!hidden && !from) return;
       this.enter(m, from ?? [post.x, post.z]);
       m.spot = 0;
-      m.next = this.time + 25 + GUESTS.indexOf(who) * 9;
-      p.pace = 1;
+      m.next = this.time + spell(18, 60);
+      this.gait(m);
       this.send(m, post);
       if (hidden) p.stand(post.x, post.z, post.yaw);
     }
@@ -202,34 +204,90 @@ export class Settlers extends Company<Guest> {
     if (gap < 20 && this.rules.folk.length === GUESTS.length) this.onWord('village');
     // Avant de s'arrêter pour toi : tu attends peut-être près du foyer froid.
     if (v.night && who === GUESTS.find((g) => this.rules.has(g)) && !p.route.walking && Math.hypot(at.x - post.x, at.z - post.z) < 0.8) this.kindle();
-    if (gap < 3.4 && this.time > this.sulk) {
-      // On s'arrête pour toi, mais le poisson n'attend pas : la ligne reste à l'eau.
-      p.route.stop();
-      m.next = Math.max(m.next, this.time + 4);
-      p.face = Math.atan2(v.eye.x - at.x, v.eye.z - at.z);
-      if (!m.hailed) {
-        m.hailed = true;
-        p.play('salut');
-      }
-      return;
-    }
     if (gap > 14) m.hailed = false;
-    if (this.time > m.next) {
-      m.spot = (m.spot + 1) % list.length;
-      const next = list[m.spot], last = m.spot === list.length - 1 && list.length > 1;
-      // On passe au grenier, on ne s'y attarde pas.
-      m.next = this.time + (last ? 9 : 34) + ((this.time * 7.3 + GUESTS.indexOf(who) * 13) % 24);
-      p.pace = 1;
-      this.send(m, next);
-      return;
+    if (this.time > this.sulk) {
+      if (this.along(m, v)) return;
+      if (!m.hailed && gap < m.near) {
+        const passing = p.route.walking && dice.roll() < 0.35, sign = passing ? 'oui' : hello(this.rules.folk.length > 1, v.running);
+        m.hailed = true;
+        m.patience = passing ? 0 : this.time + spell(6, 18);
+        m.near = between(2.8, 4.2);
+        this.after(m, between(0.1, 1), () => p.play(sign));
+      }
+      if (gap < m.near + 0.4 && (this.time < m.patience || this.sought(m, v, gap))) {
+        // On s'arrête pour toi, mais le poisson n'attend pas : la ligne reste à l'eau.
+        if (m.mate) this.part(m);
+        p.route.stop();
+        m.next = Math.max(m.next, this.time + between(2, 5));
+        p.face = Math.atan2(v.eye.x - at.x, v.eye.z - at.z);
+        return;
+      }
     }
+    if (this.chatting(m)) return;
+    if (this.time > m.next) return this.wander(m, v, list);
     if (p.route.walking) return;
     p.face = post.yaw;
     if (Math.hypot(at.x - post.x, at.z - post.z) > 0.8) return;
     this.rod(m, !!post.rod);
-    if (!post.acts.length || p.busy || this.time < (this.acts.get(who) ?? 0)) return;
-    const long = p.play(post.acts[Math.floor(this.time * 0.37) % post.acts.length]);
-    this.acts.set(who, this.time + long + 0.6 + ((this.time * 3.7) % 3));
+    if (!post.acts.length) return post.rod ? undefined : this.fidget(m, v.night);
+    if (p.busy || this.time < (this.acts.get(who) ?? 0)) return;
+    // Entre deux gestes du métier, on souffle un peu.
+    if (dice.roll() < 0.16) {
+      m.idle = 0;
+      return void this.acts.set(who, this.time + between(3, 9));
+    }
+    const long = p.play(post.acts[Math.floor(dice.roll() * post.acts.length)]);
+    this.acts.set(who, this.time + long + spell(0.4, 4.5));
+  }
+
+  /** La suite de sa journée : un autre ouvrage, le grenier, un tour, une conversation, ou toi. */
+  private wander(m: Mind<Guest>, v: Visitor, list: Post[]): void {
+    const p = m.person, { at } = p, gap = Math.hypot(at.x - v.eye.x, at.z - v.eye.z), stand = (): void => void this.posted.set(p.who, { x: at.x, z: at.z, yaw: at.yaw, acts: [] });
+    m.whim = whim(m.temper, { night: v.night, company: gap > m.near && gap < 13, friend: this.time > this.sulk }, m.whim);
+    // Le soir, on rentre d'abord.
+    if (v.night && Math.hypot(at.x - list[0].x, at.z - list[0].z) > 0.8) m.whim = 'poste';
+    m.next = this.time + spell(18, 62);
+    this.gait(m);
+    if (m.whim === 'suivre' || m.whim === 'montrer') {
+      this.rod(m, false);
+      m.idle = 0;
+      m.until = this.time + (m.whim === 'suivre' ? spell(15, 40) : 16);
+      return stand();
+    }
+    if (m.whim === 'causer' && this.converse(m, !v.night)) {
+      if (!v.night) {
+        this.rod(m, false);
+        stand();
+      }
+      return;
+    }
+    if (m.whim === 'flaner' && this.stroll(m, this.heart!.x, this.heart!.z, 11)) {
+      this.rod(m, false);
+      return void this.posted.set(p.who, { ...m.stay!, acts: [] });
+    }
+    const last = list.length - 1;
+    m.spot = list.length > 1 ? (m.spot + 1 + Math.floor(dice.roll() * last)) % list.length : 0;
+    // On passe au grenier, on ne s'y attarde pas.
+    if (m.spot === last && last) m.next = this.time + spell(6, 16);
+    this.send(m, list[m.spot]);
+  }
+
+  /** Il marche avec toi un moment, ou vient te montrer ce qui manque au village. */
+  private along(m: Mind<Guest>, v: Visitor): boolean {
+    if (m.whim !== 'suivre' && m.whim !== 'montrer') return false;
+    if (this.time > m.until || v.night || Math.hypot(v.eye.x - this.heart!.x, v.eye.z - this.heart!.z) > 24) {
+      m.whim = null;
+      m.next = this.time;
+      return false;
+    }
+    const p = m.person, there = this.escort(m, m.whim === 'suivre' ? 2.1 : 2.6);
+    if (!there || m.whim === 'suivre') return true;
+    m.whim = 'poste';
+    m.hailed = true;
+    m.patience = this.time + 7;
+    m.next = this.time + 9;
+    p.play(this.rules.mime(p.who, this.site!).sign);
+    return true;
   }
 
   /** Le soir, le premier arrivé au foyer le rallume. */
@@ -247,7 +305,7 @@ export class Settlers extends Company<Guest> {
     if (this.time < this.sulk) return this.shyly(who);
     const { sign, text } = this.rules.mime(who, this.site!);
     this.attend(m);
-    this.after(m, m.person.play('salut'), () => m.person.play(sign));
+    this.after(m, m.person.play(hello(true, false)), () => m.person.play(sign));
     return text;
   }
 
@@ -274,8 +332,10 @@ export class Settlers extends Company<Guest> {
   }
 
   private attend(m: Mind<Guest>): void {
+    this.part(m);
+    m.whim = 'poste';
     m.person.route.stop();
-    m.next = this.time + 12;
+    m.next = m.patience = this.time + between(10, 15);
     m.later.length = 0;
   }
 
@@ -286,6 +346,8 @@ export class Settlers extends Company<Guest> {
     this.sulk = this.time + HURT;
     for (const m of this.minds) {
       if (!m.person.group.visible) continue;
+      this.part(m);
+      m.whim = null;
       m.later.length = 0;
       m.person.play('recul');
     }
