@@ -9,7 +9,10 @@ import { isStock, room, STOCK, type Herd, type Stock } from '../survival/herd';
 import { PEN } from './homestead';
 import { HERON_LEGS, bat, beastPose, boar, butterfly, crab, crabPose, dolphin, firefly, frog, goat, gull, gullPose, heron, lizard, lizardPose, rabbit, rabbitPose, rail, swimPose, teal, turtle, turtlePose } from './beasts';
 import { IGUANA, PHEASANT_LEGS, WHALE, deer, fox, hermit, iguana, macaw, pheasant, seal, whale } from './fauna';
+import { dens } from './crop';
 import type { Items } from './items';
+import type { N } from './tsl';
+import { normalView, positionViewDirection, uniform, vec3 } from 'three/tsl';
 import type { Forest, Trunk } from './forest';
 import { LAGOON, PLAIN } from './grande';
 import { isle } from './isle';
@@ -40,6 +43,8 @@ const LIVES: Record<Species, (x: number, z: number) => boolean> = {
   phoque: (x, z) => { const h = heightAt(x, z); return h > -0.95 && h < 1.1 && beachMask(x, z) > 0.35; },
   bernard: (x, z) => { const h = heightAt(x, z); return h > 0.3 && h < 1.6 && beachMask(x, z) > 0.5; },
 };
+/** Clarté au bord des bêtes, à l'affût seulement : elles se détachent des feuilles. */
+export const sense: N = uniform(0);
 /** Celles que le renard poursuit, sans jamais les prendre. */
 const HARES: readonly Species[] = ['lapin', 'faisan', 'rale'];
 /** Hauteur du corps au-dessus du sol, pour celles dont l'origine est au milieu. */
@@ -148,11 +153,14 @@ export class Animals {
     coat.positionNode = beastPose;
     plate.positionNode = turtlePose;
     wet.positionNode = swimPose;
+    // Un liseré de lumière, prévu dès le départ : l'affût ne fait que l'allumer.
+    const rim: N = (normalView as N).dot(positionViewDirection).clamp(0, 1).oneMinus().pow(1.6).mul(0.85).add(0.12);
+    for (const m of [skin, shell, feather, scales, coat, plate, wet]) m.emissiveNode = vec3(1, 0.82, 0.55).mul(rim).mul(sense) as N;
     const bird = gull(), finch = gull(0x46603a, 0x35503a, 0x1b2a2c);
     const shapes = { lapin: rabbit(), crabe: crab(), rale: rail(), lezard: lizard(), sanglier: boar(), chevre: goat(), sarcelle: teal(), tortue: turtle(), heron: heron(), grenouille: frog(), cerf: deer(), faisan: pheasant(), iguane: iguana(), renard: fox(), phoque: seal(), bernard: hermit() }, hind = deer(false);
     const skins = { lapin: skin, crabe: shell, rale: skin, lezard: scales, sanglier: coat, chevre: coat, sarcelle: feather, tortue: plate, heron: feather, grenouille: skin, cerf: coat, faisan: feather, iguane: scales, renard: coat, phoque: wet, bernard: shell };
     this.body = (species) => posed(shapes[species], skins[species]);
-    const SIZES: Partial<Record<Species, number>> = { iguane: IGUANA, bernard: 0.62 };
+    const SIZES: Partial<Record<Species, number>> = { iguane: IGUANA, bernard: 0.62, lapin: 1.2 };
     const spawn = (species: Species, n: number, spot: () => [number, number]) => {
       for (let i = 0, tries = 0; i < n && tries < 600; tries++) {
         const [x, z] = spot();
@@ -594,6 +602,7 @@ export class Animals {
       this.live(a, dt, now, eye, running);
       if (a.object.visible && !a.kind.tiny) this.about.push(a.object.position);
     }
+    this.bed(dt, eye);
     for (const f of this.flocks) this.flutter(f, dt, now, eye, running);
     for (const g of this.gulls) {
       g.object.visible = gullsOut;
@@ -609,6 +618,39 @@ export class Animals {
       const beat = Math.max(0, Math.sin(now * 0.5 + g.phase * 2)) ** 3, t8 = now * 8 + g.phase;
       g.object.userData.pose.set(Math.sin(t8) * 0.5 * beat + 0.1 + 0.03 * Math.sin(now * 1.3 + g.phase), Math.sin(t8 - 1.1) * 0.7 * beat - 0.22, 0, 0);
     }
+  }
+
+  /** Les trois bêtes les plus proches couchent l'herbe où elles sont ; à l'affût, on les voit mieux encore. */
+  private readonly beds: (Animal | null)[] = dens.map(() => null);
+  private bed(dt: number, eye: THREE.Vector3): void {
+    const far = (a: Animal) => Math.hypot(a.object.position.x - eye.x, a.object.position.z - eye.z), near: Animal[] = [];
+    for (const a of this.list) {
+      if (!a.object.visible || a.fly || a.kind.tiny || a.kind.radius > 0.45 || far(a) > 24) continue;
+      near.push(a);
+    }
+    near.sort((a, b) => far(a) - far(b)).length = Math.min(near.length, dens.length);
+    dens.forEach((den, i) => {
+      const v = den.value as THREE.Vector4, held = this.beds[i], stay = held && near.includes(held);
+      // Une place se libère en douceur : l'herbe se relève avant de se coucher ailleurs.
+      v.w += ((stay ? 1 : 0) - v.w) * (1 - Math.exp(-dt * (stay ? 5 : 9)));
+      if (stay) {
+        v.set(held.object.position.x, held.object.position.z, 0.9 + 1.5 * Math.min(1, sense.value * 3), v.w);
+      } else if (v.w < 0.04) {
+        v.w = 0;
+        this.beds[i] = near.find((a) => !this.beds.includes(a)) ?? null;
+      }
+    });
+  }
+
+  /** La bête que l'on peut chasser la plus proche, dans tout le tour ou dans l'axe du regard (`aim`). */
+  quarry(eye: THREE.Vector3, reach: number, aim?: THREE.Vector3): Animal | null {
+    let best: Animal | null = null, near = reach;
+    for (const a of this.list) {
+      if (a.kind.spared || a.kind.tiny || a.pen || a.tame || a.gone > 0 || a.falling > 0 || !a.object.visible) continue;
+      const to = LOOK.copy(a.object.position).sub(eye), d = to.length();
+      if (d < near && (!aim || to.dot(aim) / d > 0.985)) [near, best] = [d, a];
+    }
+    return best;
   }
 
   private night = false;

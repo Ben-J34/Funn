@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, cameraPosition, float, floor, fract, mix, smoothstep, uniform } from 'three/tsl';
+import { attribute, cameraPosition, float, floor, fract, mix, smoothstep, uniform, vec2 } from 'three/tsl';
 import type { N } from './tsl';
 
 /** Ce que l'on sème dans une zone (`zones.ts`). */
@@ -21,6 +21,18 @@ export const KIND = 4.096;
 
 /** Le joueur couche l'herbe sur son passage. */
 export const walker: N = uniform(new THREE.Vector3(0, -99, 0));
+
+/** Les bêtes proches foulent l'herbe : lieu (x, z), longueur couchée du côté de l'œil, force. */
+export const dens: N[] = [0, 1, 2].map(() => uniform(new THREE.Vector4(0, 0, 0.3, 0)));
+/** Part couchée d'une touffe (0 à 1) : autour de chaque bête, et entre elle et nous, sans quoi l'herbe la cache. */
+export function trodden(foot: N, wide = 0.74): N {
+  let k: N = float(0);
+  for (const den of dens) {
+    const from: N = foot.xz.sub(den.xy), eye: N = (walker as N).xz.sub(den.xy), dir: N = eye.div(eye.length().max(0.1)), t: N = from.dot(dir).clamp(0, den.z);
+    k = k.max(smoothstep(wide, wide * 0.3, from.sub(vec2(dir).mul(t)).length()).mul(den.w));
+  }
+  return k;
+}
 
 /** Rang d'une touffe dans sa zone (0 à 1) et taille : les dernières s'effacent les premières avec la distance. */
 export function unpackSpot(range: number): { at: N; size: N; kind: N; turn: N; thin: N; away: N } {

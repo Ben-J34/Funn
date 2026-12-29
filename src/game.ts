@@ -39,7 +39,7 @@ import { BeltBar } from './ui/beltBar';
 import { Bench, SHELVES, type Page } from './ui/bench';
 import { keepFullscreen } from './ui/screen';
 import type { Thumbs } from './ui/thumbs';
-import { FALL, type Animal, type Animals } from './world/animals';
+import { FALL, sense, type Animal, type Animals } from './world/animals';
 import { SHOAL, WRECKAGE, type Arrivals } from './world/arrivals';
 import type { Camp, Structure } from './world/camp';
 import type { Vein, Veins } from './world/veins';
@@ -62,6 +62,7 @@ import { fishOf, type Tackle } from './world/tackle';
 import { bodyOf, fall, swim, type Body } from './world/motion';
 import { bounce, touch, type Vec } from './world/solids';
 import { wind } from './world/wind';
+import { CREEP, canStalk, quiet, scentOf, surprise, windWord } from './survival/stalk';
 import { wrap } from './world/steer';
 import { calm, freshAt, heightAt, jungle, meadow, shoreZ, slopeAt } from './world/terrain';
 import { LADDER, SPOTS, WRECK, WRECKED, deckAt, type SpotId } from './world/wreck';
@@ -242,6 +243,10 @@ export class Game {
   private oil = LAMP_SECONDS;
   /** Longue-vue à l'œil, et de combien l'image s'est resserrée. */
   private spying = false;
+  /** À l'affût, et la part déjà prise : on se baisse, on ne tombe pas. */
+  private stalking = false;
+  private low = 0;
+  private readonly stalkButton = document.getElementById('stalk') as HTMLButtonElement;
   private zoom = 0;
   /** Marque entamée à la pelle, et coups donnés. */
   private pit = { key: '', n: 0 };
@@ -362,6 +367,7 @@ export class Game {
     this.pickButton.addEventListener('click', () => this.pick());
     for (const [id, page] of [['open-make', 'atelier'], ['open-bench', 'sac'], ['open-settings', 'reglages']] as const) document.getElementById(id)!.addEventListener('click', () => this.toggleBench(true, page));
     document.getElementById('open-book')!.addEventListener('click', () => this.toggleBench(true, 'carnet'));
+    this.stalkButton.addEventListener('click', () => this.stalk());
     // Toucher le monde referme le panneau.
     document.getElementById('shade')!.addEventListener('click', () => this.toggleBench(false));
     addEventListener('keydown', (e) => {
@@ -386,6 +392,11 @@ export class Game {
       } else if (/^Digit[1-9]$/.test(e.code) && !this.bench.open) {
         // Par position : les chiffres d'un clavier AZERTY marchent sans Maj.
         if (Number(e.code[5]) <= this.belt.all.length) this.draw(Number(e.code[5]) - 1);
+      } else if (e.code === 'KeyV' && !this.bench.open) {
+        this.stalk();
+      } else if (/^Shift/.test(e.code) && this.stalking) {
+        // Se mettre à courir, c'est renoncer.
+        this.stalk();
       } else if (e.code === 'KeyC' || e.code === 'KeyB') {
         // D'une autre page, on y passe ; de la même, on referme.
         const page = e.code === 'KeyC' ? 'carnet' : 'atelier';
@@ -427,6 +438,7 @@ export class Game {
     };
     if (world.folk) world.folk.onNews = (n) => (n === 'prendre' ? this.sound.play('prendre') : this.discover(n));
     this.animals.folk = () => [...(this.world.folk?.people ?? []), ...(this.world.settlers?.guests ?? [])].filter((q) => q.group.visible).map((q) => q.at);
+    this.animals.scent = (dx, dz) => scentOf(dx, dz, wind, jungle(this.eye.x, this.eye.z, heightAt(this.eye.x, this.eye.z)));
     this.animals.onSplash = (at) => {
       this.effects.particles.burst('embrun', at, 14);
       if (this.started && at.distanceTo(this.eye) < 40) this.sound.play('souffle');
@@ -622,6 +634,7 @@ export class Game {
     this.animals.lure = this.world.arrivals.shoal;
     this.animals.bait = !!this.held && tempts(this.held) && !this.player.running;
     this.camp.update(dt, this.chest, this.climate.days);
+    this.creep(dt);
     this.focus(dt);
     this.watch(dt);
     this.walk(dt, now);
@@ -663,7 +676,7 @@ export class Game {
       roll = (-(tilt.z * (z * c + x * s) + tilt.x * (x * c - z * s)) / flat) * 0.7;
     }
     const calm = STEADY ? 0 : 1;
-    this.player.nod(gait.bob * calm, gait.sway * 0.009 * calm, roll * calm + this.effects.shake);
+    this.player.nod(gait.bob * calm - 0.4 * this.low * this.low * (3 - 2 * this.low), gait.sway * 0.009 * calm, roll * calm + this.effects.shake);
     if (!this.started || !standing) return;
 
     const h = heightAt(p.x, p.z);
@@ -834,13 +847,54 @@ export class Game {
   private lamp: THREE.Object3D | null = null;
 
   /** L'image se resserre dans la longue-vue, et le regard ralentit d'autant. */
+  private narrow = 0;
+  /** Une arme montée en main : ce qui mord, et que l'on a fabriqué. */
+  private get armed(): boolean {
+    const m = this.held;
+    return !!m?.plan && familyOf(m) !== 'camp' && Math.max(usesOf(m).trancher, usesOf(m).frapper * 0.6) > ABLE;
+  }
+  private get lurking(): boolean {
+    return canStalk({ armed: this.armed, busy: !this.started || this.gone || this.bench.open || this.spying || !!this.line || this.player.aboard || this.player.perched, depth: this.player.depth });
+  }
+
+  /** Se met à l'affût, ou se relève. On dit alors ce qui remue le plus près, et ce que fait le vent. */
+  private stalk(): void {
+    if (this.stalking) return void (this.stalking = false);
+    if (!this.lurking) {
+      if (!this.armed) this.toast('Il te faudrait une arme en main.');
+      return;
+    }
+    this.stalking = true;
+    this.sound.flush(0.15);
+    const a = this.animals.quarry(this.eye, 40);
+    if (!a) return this.toast('Rien ne remue par ici.');
+    const { x, z } = a.object.position, name = this.beasts.pages.has(a.species) ? a.kind.name : 'quelque chose remue';
+    this.toast(`${name[0].toUpperCase()}${name.slice(1)}, ${this.bearing(x, z)}.${windWord(this.animals.scent(x - this.eye.x, z - this.eye.z))}`);
+  }
+
+  private creep(dt: number): void {
+    if (this.stalking && !this.lurking) this.stalking = false;
+    this.stalkButton.hidden = !this.stalking && !this.lurking;
+    if (this.stalkButton.ariaPressed !== String(this.stalking)) this.stalkButton.ariaPressed = String(this.stalking);
+    const to = this.stalking ? 1 : 0;
+    this.low = to > this.low ? Math.min(1, this.low + dt * 2.6) : Math.max(0, this.low - dt * 3.2);
+    this.player.creep = this.stalking ? CREEP : 1;
+    const v = this.player.body.playerVelocity;
+    this.animals.hush = quiet(this.stalking, Math.hypot(v.x, v.z)) / (1 + 0.35 * this.skill('furtif'));
+    sense.value = this.low * 0.5;
+    document.getElementById('hush')!.style.opacity = this.low.toFixed(2);
+    const a = this.stalking ? this.animals.quarry(this.eye, 26, this.forward) : null;
+    document.getElementById('reticle')!.classList.toggle('wary', !!a && (a.alert > 0.35 || a.state === 'fuite'));
+  }
+
   private focus(dt: number): void {
     if (this.spying && (this.held?.plan !== 'longuevue' || this.bench.open || this.player.running || this.gone)) this.spying = false;
     const to = this.spying ? 1 : 0;
-    if (this.zoom === to) return;
+    if (this.zoom === to && this.narrow === this.low) return;
+    this.narrow = this.low;
     this.zoom = to > this.zoom ? Math.min(1, this.zoom + dt * 3) : Math.max(0, this.zoom - dt * 4);
     const { camera } = this.world, k = this.zoom * this.zoom * (3 - 2 * this.zoom);
-    camera.fov = WIDE * (NARROW / WIDE) ** k;
+    camera.fov = WIDE * (NARROW / WIDE) ** k * (1 - 0.13 * this.low * (1 - k));
     camera.updateProjectionMatrix();
     this.player.body.setMouseSensitivity(4 * (camera.fov / WIDE));
     this.hand.group.visible = this.zoom < 0.35;
@@ -1502,7 +1556,6 @@ export class Game {
     this.camp.haste = 1 / (1 + 0.6 * this.skill('four'));
     this.vitals.hunger = 1 / (1 + 0.3 * this.skill('faim'));
     this.raft.drive = 1 + 0.12 * this.skill('mer');
-    this.animals.hush = 1 / (1 + 0.35 * this.skill('furtif'));
     this.player.stride = 1 + 0.08 * this.skill('marche');
   }
   private learn(k: Knack): void {
@@ -2239,7 +2292,9 @@ export class Game {
       this.sound.play('carapace');
       return this.toast('La carapace a sonné. Elle n’a pas même tourné la tête.');
     }
-    if (this.animals.hurt(a, damage)) this.later(FALL, () => this.carve(a));
+    const unseen = surprise(this.stalking, a.alert, a.state === 'fuite' || a.state === 'charge');
+    if (unseen > 1) this.toast('Rien vu venir.');
+    if (this.animals.hurt(a, damage * unseen)) this.later(FALL, () => this.carve(a));
   }
 
   /** Ce que laisse une bête abattue. */

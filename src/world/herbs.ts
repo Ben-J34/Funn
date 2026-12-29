@@ -5,7 +5,7 @@ import { leafShade } from '../core/renderer';
 import { fbm, rng } from '../core/noise';
 import { manner } from './drawn';
 import { gustAt } from './gusts';
-import { KIND, unpackSpot, walker, type Crop } from './crop';
+import { KIND, trodden, unpackSpot, walker, type Crop } from './crop';
 import { carved, filtered, prairie, throughLight, toView, windSway } from './materials';
 import { bladeTone, grassTone, through } from './painted';
 import { WORLD_SIZE, beachMask, jungle, meadow } from './terrain';
@@ -88,6 +88,7 @@ export function herbCrop(q: Quality, ground: Ground, tex: Textures): Crop {
     const off: N = foot.add(local).sub(walker), d: N = off.xz.length().max(0.05).toVar();
     const press: N = smoothstep(0.75, 0.12, d).mul(smoothstep(1.2, 0.4, foot.y.sub(walker.y).abs())).mul(lever).toVar();
     local.addAssign(vec3(off.x.div(d).mul(press).mul(0.32), press.mul(local.y).mul(-0.7), off.z.div(d).mul(press).mul(0.32)));
+    local.y.mulAssign(trodden(foot).mul(-0.84).add(1));
     return foot.add(local);
   })() as N;
 
@@ -155,6 +156,7 @@ export function bladeCrop(q: Quality, ground: Ground, tex: Textures): Crop {
     const off: N = base.add(local).sub(walker), d: N = off.xz.length().max(0.05).toVar();
     const press: N = smoothstep(0.75, 0.12, d).mul(smoothstep(1.2, 0.4, foot.y.sub(walker.y).abs())).mul(lever).toVar();
     local.addAssign(vec3(off.x.div(d).mul(press).mul(0.32), press.mul(local.y).mul(-0.7), off.z.div(d).mul(press).mul(0.32)));
+    local.y.mulAssign(trodden(foot).mul(-0.84).add(1));
     return base.add(local);
   })() as N;
 

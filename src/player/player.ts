@@ -24,6 +24,8 @@ export class Player {
   vigour = 1;
   /** Allonge du pas. */
   stride = 1;
+  /** À l'affût : part de la marche que l'on garde, et l'on ne court plus. */
+  creep = 1;
   /** Debout sur l'épave : la mer est dessous, plus autour. */
   private perch: ((x: number, z: number) => number | null) | null = null;
 
@@ -180,8 +182,9 @@ export class Player {
     }
     const depth = this.depth;
     const drag = 1 - 0.6 * Math.min(1, depth / MAX_DEPTH);
-    this.body.setPlayerSpeed((WALK * drag * this.stride) / SCALE);
-    this.body.setPlayerRunSpeed(((WALK + (RUN - WALK) * this.vigour) * drag * this.stride) / SCALE);
+    const pace = drag * this.stride * this.creep;
+    this.body.setPlayerSpeed((WALK * pace) / SCALE);
+    this.body.setPlayerRunSpeed(((WALK + (this.creep < 1 ? 0 : RUN - WALK) * this.vigour) * pace) / SCALE);
     void this.body.update(dt);
 
     const after = this.position;

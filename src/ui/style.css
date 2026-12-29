@@ -82,6 +82,10 @@ body:has(#intro:not(.gone)) :is(#stats, #toast, #shade, #bench) { z-index: 11; }
 #menu { position: fixed; right: calc(14px + var(--safe-r)); bottom: calc(12px + var(--safe-b)); display: flex; gap: 6px; }
 #menu button { position: relative; display: flex; align-items: center; gap: 6px; height: 54px; padding: 0 12px; white-space: nowrap; background: rgb(24 30 34 / 0.62); }
 #menu kbd { margin: 0; }
+#stalk[aria-pressed='true'] { background: rgb(96 66 40 / 0.9) !important; border-color: var(--ember); }
+/* À l'affût : les bords s'assombrissent à peine ; le point s'allume si la bête visée se méfie. */
+#hush { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 52%, #060a0899 118%); }
+#reticle.wary { background: var(--ember); box-shadow: 0 0 0 3px rgb(240 163 94 / 0.35); }
 @media (max-width: 1360px) { #menu span { display: none; } }
 /* Fenêtre étroite : la rangée passe au-dessus de la ceinture. */
 @media (max-width: 1080px) { #menu { bottom: calc(76px + var(--safe-b)); } }

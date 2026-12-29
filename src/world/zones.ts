@@ -5,7 +5,7 @@ import { lean } from '../core/lean';
 import type { Quality } from '../core/quality';
 import { fbm, rng, smoothstep as ease } from '../core/noise';
 import { DETAIL, leafShade } from '../core/renderer';
-import { KIND, unpackSpot, walker, type Crop } from './crop';
+import { KIND, trodden, unpackSpot, walker, type Crop } from './crop';
 import { ink, manner } from './drawn';
 import { Herd } from './herd';
 import { Sculpt, foliageMaterial } from './foliage';
@@ -319,6 +319,7 @@ function undergrowth(q: Quality, ground: Ground, tex: Textures, plant: Under): C
     const off: N = at.add(local).sub(walker), d: N = off.xz.length().max(0.05).toVar();
     const press: N = smoothstep(0.7, 0.1, d).mul(smoothstep(1.4, 0.5, off.y.abs())).mul(local.y.max(0).min(0.6)).toVar();
     local.addAssign(vec3(off.x.div(d).mul(press).mul(0.5), press.mul(-0.5), off.z.div(d).mul(press).mul(0.5)));
+    local.y.mulAssign(trodden(at, 0.95).mul(-0.62).add(1));
     return at.add(local);
   })() as N;
   return {
