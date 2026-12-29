@@ -1,5 +1,5 @@
 /** Aller d'un point à un autre en contournant ce qui gêne. Sans Three.js, donc testable. */
-export interface Walker { x: number; z: number; yaw: number; speed: number }
+export interface Walker { x: number; z: number; yaw: number; speed: number; /** Vitesse à laquelle il tourne. */ spin?: number }
 export type Blocked = (x: number, z: number) => boolean;
 
 /** Caps essayés de part et d'autre du but, du plus direct au plus détourné. */
@@ -10,6 +10,8 @@ const LOOK = [0.45, 0.9, 1.5];
 export const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Maille du plan, en mètres, et nombre de cases que l'on accepte d'examiner. */
+/** À cette distance d'un détour, on vise déjà la suite : le coin s'arrondit. */
+const CUT = 0.5;
 const CELL = 0.45, PATIENCE = 2600;
 
 type Way = [number, number][];
@@ -98,6 +100,9 @@ export class Route {
   private via: [number, number][] = [];
   private goal: { x: number; z: number } | null = null;
   private heading = 0;
+  /** Le cap voulu, et celui que l'on suit : l'un saute d'un choix à l'autre, l'autre non. */
+  private aim = 0;
+  private fresh = true;
   private side = 0;
   private think = 0;
   private best = Infinity;
@@ -121,6 +126,7 @@ export class Route {
     this.via = [...via];
     this.best = Infinity;
     this.bored = this.think = this.side = 0;
+    this.fresh = true;
   }
 
   stop(): void {
@@ -132,7 +138,7 @@ export class Route {
    * Sans progrès pendant six secondes, renonce : mieux vaut s'arrêter que marcher contre un arbre.
    */
   update(w: Walker, dt: number, pace: number, blocked: Blocked, face: number | null = null): number {
-    while (this.goal && this.via.length && Math.hypot(this.via[0][0] - w.x, this.via[0][1] - w.z) < 0.35) {
+    while (this.goal && this.via.length && Math.hypot(this.via[0][0] - w.x, this.via[0][1] - w.z) < CUT) {
       this.via.shift();
       this.best = Infinity;
       this.bored = 0;
@@ -144,22 +150,29 @@ export class Route {
       if (far < 0.12 || this.bored > 6) this.goal = null;
     }
     if (!this.goal) {
-      w.speed = Math.max(0, w.speed - dt * 2.5);
+      w.speed = Math.max(0, w.speed - dt * 1.6);
+      let want = 0;
       if (face !== null) {
         const off = wrap(face - w.yaw);
         // On ne pivote pas pour si peu : la tête suffit.
         if (Math.abs(off) > 0.5) this.side = 1;
         else if (Math.abs(off) < 0.06) this.side = 0;
-        if (this.side) w.yaw += Math.max(-1, Math.min(1, off * 3)) * 1.7 * dt;
+        if (this.side) want = Math.max(-1.7, Math.min(1.7, off * 3));
       }
+      this.swing(w, want, dt);
     } else {
       if ((this.think -= dt) <= 0) {
         this.think = 0.16;
         this.heading = this.choose(w, Math.atan2(dx, dz), far, blocked);
       }
-      const off = wrap(this.heading - w.yaw), want = pace * Math.max(0, Math.cos(off)) * Math.min(1, 0.25 + far / 0.8);
-      w.yaw += Math.max(-1, Math.min(1, off * 4)) * 2.4 * dt;
-      w.speed += Math.max(-3 * dt, Math.min(1.8 * dt, want - w.speed));
+      this.aim = this.fresh ? this.heading : this.aim + wrap(this.heading - this.aim) * (1 - Math.exp(-7 * dt));
+      this.fresh = false;
+      // On ne ralentit que pour le bout du chemin, jamais pour un simple détour ; un virage serré se prend plus doucement.
+      let left = far;
+      this.via.forEach(([x, z], i) => (left += Math.hypot((this.via[i + 1]?.[0] ?? this.goal!.x) - x, (this.via[i + 1]?.[1] ?? this.goal!.z) - z)));
+      const off = wrap(this.aim - w.yaw), want = Math.min(pace, 0.2 + Math.sqrt(1.5 * left)) * Math.max(0, Math.cos(off * 0.9)) ** 1.4;
+      this.swing(w, Math.max(-2.3, Math.min(2.3, off * 3.6)), dt);
+      w.speed += Math.max(-1.9 * dt, Math.min(1.25 * dt, want - w.speed));
     }
     const step = w.speed * dt, x = w.x + Math.sin(w.yaw) * step, z = w.z + Math.cos(w.yaw) * step;
     if (step > 0 && blocked(x, z) && !blocked(w.x, w.z)) {
@@ -178,6 +191,13 @@ export class Route {
     w.x = x;
     w.z = z;
     return step;
+  }
+
+  /** Tourner a son élan, lui aussi : on n'atteint pas d'un coup sa pleine vitesse. */
+  private swing(w: Walker, want: number, dt: number): void {
+    const spin = w.spin ?? 0;
+    w.spin = spin + Math.max(-11 * dt, Math.min(11 * dt, want - spin));
+    w.yaw += w.spin * dt;
   }
 
   /** Le cap libre le plus proche du but, en restant du côté déjà choisi pour ne pas hésiter. */

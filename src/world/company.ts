@@ -389,14 +389,16 @@ export abstract class Company<S extends Anyone> {
   /** Marche à tes côtés, ou vient jusqu'à toi. Vrai une fois arrivé. */
   protected escort(m: Mind<S>, side: number): boolean {
     const p = m.person, dx = p.at.x - this.eye.x, dz = p.at.z - this.eye.z, d = Math.hypot(dx, dz) || 1;
-    if (d < side + 0.9) {
+    // Arrivé près de toi, il ne repart pas au moindre de tes pas ; en route, il ne s'arrête pas trop tôt.
+    if (d < side + (p.route.walking ? 0.35 : 1.4)) {
       p.route.stop();
       p.face = Math.atan2(-dx, -dz);
       return true;
     }
+    // Il règle son pas sur la distance au lieu de courir puis de s'arrêter net.
+    p.pace = Math.min(1.9, m.temper.brisk * (0.75 + 0.28 * Math.max(0, d - side)));
     if (this.time < m.idle) return false;
-    m.idle = this.time + 1.1;
-    p.pace = Math.min(1.9, m.temper.brisk * (d > 6 ? 1.6 : 1.15));
+    m.idle = this.time + 0.45;
     for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) {
       const a = Math.atan2(dx, dz) + turn, x = this.eye.x + Math.sin(a) * side, z = this.eye.z + Math.cos(a) * side;
       if (this.closed(x, z, 0.1)) continue;
