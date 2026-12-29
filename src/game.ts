@@ -190,6 +190,8 @@ export class Game {
 
   private readonly useButton = document.getElementById('use') as HTMLButtonElement;
   private readonly vitals = new Vitals();
+  /** On lui a déjà dit pourquoi il court moins vite. */
+  private heavy = false;
   private readonly push = new THREE.Vector2();
   private readonly player: Player;
   private readonly items: Items;
@@ -736,7 +738,12 @@ export class Game {
       this.spend(this.held!);
       this.toast('La torche s’éteint, consumée.');
     }
-    this.player.canRun = v.canRun;
+    this.player.vigour = v.vigour;
+    // Courir moins vite sans savoir pourquoi passerait pour une panne.
+    if (this.player.running && v.vigour < 0.8 && !this.heavy) {
+      this.heavy = true;
+      this.toast(v.warmth < 0.2 ? 'Le froid te raidit : tu cours moins vite. Un feu te rendrait tes jambes.' : 'Le ventre vide, tu cours moins vite.');
+    } else if (v.vigour === 1) this.heavy = false;
     for (const [id, value] of [['warmth', v.warmth], ['food', v.food]] as const) {
       const el = document.getElementById(id)!;
       el.classList.toggle('low', value < 0.25);

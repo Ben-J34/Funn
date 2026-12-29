@@ -160,12 +160,28 @@ export class Settlers extends Company<Anyone> {
   protected pole(): Matter {
     return ROD_ITEM();
   }
+  /** Une lisière trouvée d'avance, et si l'on en cherche une. */
+  private door: [number, number] | null = null;
+  private scouting = false;
+  private view: Visitor | null = null;
   private edge(v: Visitor, rank = 0): [number, number] | null {
-    const { x, z } = this.heart!;
-    for (let i = 0; i < 40; i++) {
-      const a = i * 2.4 + this.time + rank * 2.1, r = 18 + (i % 5) * 4, q: [number, number] = [x + Math.sin(a) * r, z + Math.cos(a) * r];
-      if (!this.closed(...q) && !this.seen(v, ...q) && Math.hypot(q[0] - v.eye.x, q[1] - v.eye.z) > 14 && this.reaches(q)) return q;
-    }
+    const { door } = this, fit = (q: [number, number]) => !this.seen(this.view ?? v, ...q) && Math.hypot(q[0] - this.eye.x, q[1] - this.eye.z) > 14;
+    this.view = v;
+    this.door = null;
+    if (door && fit(door)) return door;
+    if (this.scouting || !this.heart) return null;
+    this.scouting = true;
+    // Vérifier qu'on en vient à pied demande un vrai chemin : on y met plusieurs images.
+    const scout = function* (this: Settlers): Generator<void, void> {
+      for (let i = 0; i < 40 && this.heart; i++) {
+        const { x, z } = this.heart, a = i * 2.4 + this.time + rank * 2.1, r = 18 + (i % 5) * 4, q: [number, number] = [x + Math.sin(a) * r, z + Math.cos(a) * r], p = this.porch(1);
+        if (this.closed(...q) || !fit(q) || !(yield* this.path(...q, p.x, p.z, 900))) continue;
+        this.door = q;
+        break;
+      }
+      this.scouting = false;
+    };
+    this.ponder(scout.call(this));
     return null;
   }
 
@@ -236,11 +252,6 @@ export class Settlers extends Company<Anyone> {
     add('repas', { faim: 1, fatigue: 0.15 }, 1, [store, { long: 4, acts: ['ramasser'], take: BASES.poisson }], [fire, { long: 22, squat: 1, acts: ['mange'], take: null }]);
     add('repos', { fatigue: 0.9 }, 1, [fire, { long: 28, squat: dice.roll() < 0.6 ? 1 : 0 }]);
     return all;
-  }
-
-  private reaches([x, z]: [number, number]): boolean {
-    const p = this.porch(1);
-    return this.path(x, z, p.x, p.z) !== null;
   }
 
   private dwell(m: Mind<Anyone>, v: Visitor): void {

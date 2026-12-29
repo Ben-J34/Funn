@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { assemble } from './craft/assemble';
 import { BASES } from './craft/matter';
+import { lean } from './core/lean';
 import { isTouch, pickQuality } from './core/quality';
 import { CAST, DETAIL, createView, smoothShadow } from './core/renderer';
 import { Game, builtPlaces, savedPlace } from './game';
@@ -268,8 +269,8 @@ async function boot(): Promise<void> {
     sky.dome.position.copy(eye);
     followSun(sun, sunDir.value, eye, camera.getWorldDirection(gaze));
     casting.update(sun, sunDir.value, camera);
-    if (q.shadowEvery > 1 && frame++ % q.shadowEvery === 0) sun.shadow.needsUpdate = true;
-    zones.update(eye, 1, casting, camera);
+    if (q.shadowEvery > 1 && frame++ % (q.shadowEvery + lean.shadow) === 0) sun.shadow.needsUpdate = true;
+    zones.update(eye, undefined, casting, camera);
     game.update(dt, clock.getElapsed());
     contact?.update(eye, standing());
     forest.update(eye, camera, dt, casting);

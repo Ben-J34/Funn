@@ -49,3 +49,16 @@ it('ne fait pas clignoter la netteté quand un palier est trop haut', () => {
   expect(changes).toBeLessThan(14);
   expect(p.ratio).toBeLessThanOrEqual(1.75);
 });
+
+it('dépouille le monde quand la finesse ne suffit plus, et le remplit d’abord ensuite', () => {
+  const p = new Pace(2.6, 1.5, 2, 2);
+  run(p, 45, 8);
+  expect([p.lean, p.ratio < 1.5]).toEqual([0, true]);
+  run(p, 30, 60);
+  expect(p.lean).toBe(2);
+  const low = p.ratio;
+  run(p, 60, 130);
+  expect([p.lean, p.ratio]).toEqual([1, low]);
+  run(p, 60, 400);
+  expect([p.lean, p.ratio]).toEqual([0, 2]);
+});

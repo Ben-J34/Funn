@@ -100,7 +100,7 @@ it('laisse venir quelqu’un à pied, hors de vue, quand tout est réuni', async
   const s = scene({ food: 12 });
   s.live(1.2);
   await Promise.resolve();
-  s.live(2.2);
+  s.live(4.2);
   expect(s.words).toContain('vient');
   const [first] = s.town.rules.folk, p = s.of(first.who);
   expect(first.who).toBe('passeur');

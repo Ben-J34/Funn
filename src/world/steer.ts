@@ -12,51 +12,85 @@ export const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 /** Maille du plan, en mètres, et nombre de cases que l'on accepte d'examiner. */
 const CELL = 0.45, PATIENCE = 2600;
 
-/** Peut-on aller tout droit d'un point à l'autre ? */
-function straight(ax: number, az: number, bx: number, bz: number, blocked: Blocked): boolean {
+type Way = [number, number][];
+/** Peut-on aller tout droit d'un point à l'autre ? Rend la main de temps en temps. */
+function* straight(ax: number, az: number, bx: number, bz: number, blocked: Blocked): Generator<void, boolean> {
   const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.15);
-  for (let i = 1; i < n; i++) if (blocked(ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n)) return false;
+  for (let i = 1; i < n; i++) {
+    if (blocked(ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n)) return false;
+    if (i % 16 === 0) yield;
+  }
   return true;
 }
 
-/** Les détours à suivre pour contourner ce qui ne bouge pas ; vide si l'on va tout droit, `null` si rien ne mène au but. */
-export function findWay(ax: number, az: number, bx: number, bz: number, blocked: Blocked): [number, number][] | null {
-  if (straight(ax, az, bx, bz, blocked)) return [];
+/**
+ * Les détours à suivre pour contourner ce qui ne bouge pas ; vide si l'on va tout droit, `null` si rien ne mène au but.
+ * La recherche s'interrompt à chaque case : un long détour se cherche sur plusieurs images, sans jamais figer le jeu.
+ */
+export function* seekWay(ax: number, az: number, bx: number, bz: number, blocked: Blocked, patience = PATIENCE): Generator<void, Way | null> {
+  if (yield* straight(ax, az, bx, bz, blocked)) return [];
   interface Cell { i: number; j: number; cost: number; total: number; from: Cell | null }
-  const at = (c: Cell): [number, number] => [ax + c.i * CELL, az + c.j * CELL], left = (i: number, j: number) => Math.hypot(ax + i * CELL - bx, az + j * CELL - bz) / CELL;
-  const first: Cell = { i: 0, j: 0, cost: 0, total: left(0, 0), from: null }, open = [first], best = new Map<string, number>([['0,0', 0]]), shut = new Map<string, boolean>();
-  for (let n = 0; open.length && n < PATIENCE; n++) {
+  const key = (i: number, j: number) => (i + 2048) * 4096 + j + 2048, at = (c: Cell): [number, number] => [ax + c.i * CELL, az + c.j * CELL];
+  const left = (i: number, j: number) => Math.hypot(ax + i * CELL - bx, az + j * CELL - bz) / CELL;
+  // Un tas : la case la plus prometteuse est toujours la première.
+  const open: Cell[] = [], best = new Map<number, number>([[key(0, 0), 0]]), shut = new Map<number, boolean>();
+  const push = (c: Cell) => {
+    let k = open.push(c) - 1;
+    for (let up = (k - 1) >> 1; k > 0 && open[up].total > c.total; k = up, up = (k - 1) >> 1) open[k] = open[up];
+    open[k] = c;
+  };
+  const pull = (): Cell => {
+    const top = open[0], c = open.pop()!, n = open.length;
+    if (!n) return top;
     let k = 0;
-    for (let i = 1; i < open.length; i++) if (open[i].total < open[k].total) k = i;
-    const c = open[k];
-    open[k] = open[open.length - 1];
-    open.pop();
-    if (c.cost > best.get(`${c.i},${c.j}`)!) continue;
-    if (left(c.i, c.j) < 2 && straight(...at(c), bx, bz, blocked)) {
-      const way: [number, number][] = [];
+    for (;;) {
+      let next = 2 * k + 1;
+      if (next + 1 < n && open[next + 1].total < open[next].total) next++;
+      if (next >= n || open[next].total >= c.total) break;
+      open[k] = open[next];
+      k = next;
+    }
+    open[k] = c;
+    return top;
+  };
+  push({ i: 0, j: 0, cost: 0, total: left(0, 0), from: null });
+  for (let n = 0; open.length && n < patience; n++) {
+    const c = pull();
+    if (c.cost > best.get(key(c.i, c.j))!) continue;
+    if (left(c.i, c.j) < 2 && (yield* straight(...at(c), bx, bz, blocked))) {
+      const way: Way = [];
       for (let q: Cell | null = c; q?.from; q = q.from) way.unshift(at(q));
       // On tend le fil : ne restent que les vrais tournants.
-      const turns: [number, number][] = [];
+      const turns: Way = [];
       let [x, z] = [ax, az];
       for (let i = 0; i < way.length; i++) {
         const next = way[i + 1] ?? [bx, bz];
-        if (straight(x, z, next[0], next[1], blocked)) continue;
+        if (yield* straight(x, z, next[0], next[1], blocked)) continue;
         turns.push(way[i]);
         [x, z] = way[i];
       }
       return turns;
     }
     for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
-      const i = c.i + di, j = c.j + dj, key = `${i},${j}`, cost = c.cost + Math.hypot(di, dj);
-      if ((!di && !dj) || cost >= (best.get(key) ?? Infinity)) continue;
-      let wall = shut.get(key);
-      if (wall === undefined) shut.set(key, (wall = blocked(ax + i * CELL, az + j * CELL)));
+      const i = c.i + di, j = c.j + dj, id = key(i, j), cost = c.cost + Math.hypot(di, dj);
+      if ((!di && !dj) || cost >= (best.get(id) ?? Infinity)) continue;
+      let wall = shut.get(id);
+      if (wall === undefined) shut.set(id, (wall = blocked(ax + i * CELL, az + j * CELL)));
       if (wall) continue;
-      best.set(key, cost);
-      open.push({ i, j, cost, total: cost + left(i, j), from: c });
+      best.set(id, cost);
+      push({ i, j, cost, total: cost + left(i, j), from: c });
     }
+    yield;
   }
   return null;
+}
+/** Le même, d'une traite. */
+export function findWay(ax: number, az: number, bx: number, bz: number, blocked: Blocked): Way | null {
+  const seek = seekWay(ax, az, bx, bz, blocked);
+  for (;;) {
+    const { done, value } = seek.next();
+    if (done) return value;
+  }
 }
 
 export class Route {
@@ -69,13 +103,20 @@ export class Route {
   private best = Infinity;
   private bored = 0;
 
+  /** Le chemin que l'on cherche encore : on est déjà en route, dans sa tête. */
+  quest: object | null = null;
+
   /** Vrai tant qu'il reste du chemin. */
   get walking(): boolean {
-    return this.goal !== null;
+    return this.goal !== null || this.quest !== null;
+  }
+  heads(x: number, z: number): boolean {
+    return this.goal !== null && Math.hypot(this.goal.x - x, this.goal.z - z) < 0.05;
   }
 
   to(x: number, z: number, via: [number, number][] = []): void {
-    if (this.goal && Math.hypot(this.goal.x - x, this.goal.z - z) < 0.05) return;
+    this.quest = null;
+    if (this.heads(x, z)) return;
     this.goal = { x, z };
     this.via = [...via];
     this.best = Infinity;
@@ -83,7 +124,7 @@ export class Route {
   }
 
   stop(): void {
-    this.goal = null;
+    this.goal = this.quest = null;
   }
 
   /**

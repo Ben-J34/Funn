@@ -338,15 +338,22 @@ export class Folk extends Company<Anyone> {
   /** Là où l'on pêche : le bord d'eau profonde le plus proche ; et les lisières où l'on trouve du bois. */
   private bank: Step | null | undefined;
   private water(): Step | null {
-    if (this.bank !== undefined) return this.bank;
+    if (this.bank === undefined) {
+      this.bank = null;
+      this.ponder(this.fathom());
+    }
+    return this.bank;
+  }
+  private *fathom(): Generator<void, void> {
     let best: Step | null = null, top = ROUND;
     for (let a = 0; a < 6.28; a += 0.12) for (let r = 6; r < top; r += 0.7) {
+      yield;
       const x = HEARTH.x + Math.sin(a) * r, z = HEARTH.z + Math.cos(a) * r;
-      if (heightAt(x + Math.sin(a) * 2.6, z + Math.cos(a) * 2.6) > -0.35 || this.closed(x, z, 0.1) || !this.path(HEARTH.x, HEARTH.z + 3, x, z)) continue;
+      if (this.closed(x, z, 0.1) || heightAt(x + Math.sin(a) * 2.6, z + Math.cos(a) * 2.6) > -0.35 || !(yield* this.path(HEARTH.x, HEARTH.z + 3, x, z))) continue;
       [best, top] = [{ x, z, yaw: a, long: 55, rod: true, take: BASES.poisson }, r];
       break;
     }
-    return (this.bank = best);
+    this.bank = best;
   }
 
   /** Tout ce qui peut l'occuper maintenant. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { Plots, SHAPES, plantJungle, rankOf } from './forest';
+import { SHAPES, plantJungle, rankOf } from './forest';
+import { Plots } from './plots';
 import { TREES } from './plants';
 import { heightAt, jungle, shoreZ, slopeAt } from './terrain';
 

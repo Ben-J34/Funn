@@ -112,6 +112,8 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
     margin: -56px; border-radius: 50%; border: 2px solid #ffffff55; background: #0002; pointer-events: none;
   }
   #stick.held { border-color: #ffffff99; }
+  /* Le cercle s'allume : on court. */
+  #stick.run { border-color: var(--ember); box-shadow: 0 0 0 5px rgb(240 163 94 / 0.22); }
   #knob { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px; border-radius: 50%; background: #ffffff66; }
   /* Sous le pouce droit : larges, assez loin l'un de l'autre, toujours à la même place. */
   :is(#pick, #use) { left: auto; right: calc(16px + var(--safe-r)); top: auto; transform: none; min-width: 128px; max-width: 52vw; min-height: 58px; padding: 6px 20px; border-radius: 29px; border-color: var(--ember); font-size: 16px; line-height: 1.15; white-space: normal; }

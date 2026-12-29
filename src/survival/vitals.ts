@@ -43,8 +43,9 @@ export class Vitals {
     this.warmth = Math.max(Math.min(this.warmth, 0.22), this.warmth - by);
   }
 
-  get canRun(): boolean {
-    return this.warmth > 0.2 && this.food > 0.08;
+  /** Ce qui reste d'élan, de 0 à 1 : transi ou affamé, on court encore, mais moins vite. */
+  get vigour(): number {
+    return Math.min(1, 0.55 + 0.45 * Math.min(this.warmth / 0.2, this.food / 0.08));
   }
 }
 

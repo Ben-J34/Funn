@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { Plots } from './plots';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cameraPosition, dFdx, dFdy, mix, modelViewMatrix, normalGeometry, normalWorldGeometry, positionGeometry, positionView, positionWorld, smoothstep, texture, vec2, vec3, vec4 } from 'three/tsl';
 import { rng } from '../core/noise';
@@ -136,7 +137,8 @@ export async function createDeadwood(tex: Textures, models: Models, spots: reado
       }
     }
   }
-  return { pieces, solid, feet, near: (x, z, reach) => feet.some((f) => Math.hypot(f.x - x, f.z - z) < f.radius + reach) };
+  const plots = new Plots(feet);
+  return { pieces, solid, feet, near: (x, z, reach) => plots.near(x, z, reach) };
 }
 
 /** Rochers et bois mort ne font qu'un pour ce qui s'y cogne, s'y pose ou les contourne. */

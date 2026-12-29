@@ -20,7 +20,8 @@ export class Player {
   private lift = 0;
   /** Pont sous les pieds (radeau) : tant qu'il est là, la marche est suspendue. */
   private deck: THREE.Object3D | null = null;
-  canRun = true;
+  /** Part de la course que le corps permet, de 0 à 1. */
+  vigour = 1;
   /** Allonge du pas. */
   stride = 1;
   /** Debout sur l'épave : la mer est dessous, plus autour. */
@@ -148,7 +149,7 @@ export class Player {
 
   get running(): boolean {
     const v = this.body.playerVelocity;
-    return Math.hypot(v.x, v.z) > (WALK + RUN) / 2;
+    return Math.hypot(v.x, v.z) > WALK * 1.35;
   }
 
   get aboard(): boolean {
@@ -178,7 +179,7 @@ export class Player {
     const depth = this.depth;
     const drag = 1 - 0.6 * Math.min(1, depth / MAX_DEPTH);
     this.body.setPlayerSpeed((WALK * drag * this.stride) / SCALE);
-    this.body.setPlayerRunSpeed(((this.canRun ? RUN : WALK) * drag * this.stride) / SCALE);
+    this.body.setPlayerRunSpeed(((WALK + (RUN - WALK) * this.vigour) * drag * this.stride) / SCALE);
     void this.body.update(dt);
 
     const after = this.position;

@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Fn, attribute, cos, cross, float, fract, mix, normalLocal, positionGeometry, sin, smoothstep, vec3 } from 'three/tsl';
+import { lean } from '../core/lean';
 import type { Quality } from '../core/quality';
 import { fbm, rng, smoothstep as ease } from '../core/noise';
 import { DETAIL, leafShade } from '../core/renderer';
@@ -33,6 +34,8 @@ const STRIDES = [1, 2, 4];
 
 const CELL = 10;
 const CELLS = isle.id === 'epave' ? 14 : 28;
+/** Images pour refaire le tour des zones après un pas, et essais de semis par image. */
+const ROUND = 6, SOWN = 260;
 /** Demi-largeur de pas dans les bandes de finesse, pour ne pas hésiter entre deux. */
 const HYSTERESIS = 2;
 
@@ -92,7 +95,7 @@ function tileIndex(n: number, stride: number): THREE.BufferAttribute {
 /** Objet du décor qui change de finesse avec la distance. */
 interface Staged { mesh: THREE.Mesh; levels: THREE.BufferGeometry[]; x: number; z: number; radius: number; range: number; level: number; /** Altitude du point le plus haut. */ top: number; /** Au-delà, il n'est plus dessiné. */ reach?: number; /** Ce qui le dessine avec ses semblables, à chaque finesse. */ herds?: Herd[]; /** À montrer, d'où l'on est. */ shown?: boolean; bundle?: Bundle; /** Assez proche pour porter une ombre ; absent : il en porte toujours. */ casts?: boolean }
 /** Rochers d'un même secteur : de loin, un seul maillage les remplace tous. */
-interface Bundle { mesh: THREE.Mesh; x: number; z: number; radius: number; top: number; far: boolean }
+interface Bundle { mesh: THREE.Mesh; x: number; z: number; radius: number; top: number; far: boolean; all: Staged[] }
 const SECTOR = 48;
 
 function tiles(full: THREE.Mesh, segments: number, material: THREE.Material, range: number): Staged[] {
@@ -136,7 +139,7 @@ function tiles(full: THREE.Mesh, segments: number, material: THREE.Material, ran
 }
 
 /** Un carré semé. `spots` : place, puis taille et rang de chaque touffe ; `reach` : distance au joueur ; `count` : ce qu'il en reste à cette distance. */
-interface Patch { crop: Crop; field: Field; x: number; z: number; total: number; count: number; ball: THREE.Sphere; /** Altitude du sommet des plantes. */ top: number; seed: number; sown: boolean; reach: number; /** À montrer, d'où l'on est. */ shown: boolean; /** Assez proche pour que son ombre se voie. */ near: boolean; spots: Float32Array | null; /** Touffes d'avant les constructions. */ full?: Float32Array }
+interface Patch { crop: Crop; field: Field; x: number; z: number; total: number; count: number; ball: THREE.Sphere; /** Altitude du sommet des plantes. */ top: number; seed: number; sown: boolean; reach: number; /** À montrer, d'où l'on est. */ shown: boolean; /** Assez proche pour que son ombre se voie. */ near: boolean; spots: Float32Array | null; /** Touffes d'avant les constructions. */ full?: Float32Array; /** Semis en cours. */ work?: { rand: () => number; i: number; spots: number[]; low: number; high: number } }
 
 /** Marge autour du champ : on tourne un peu la tête sans rien avoir à renvoyer à la carte graphique. */
 const AHEAD = 3;
@@ -427,7 +430,7 @@ export class Zones {
       const { center, radius } = geometry.boundingSphere!, mesh = new THREE.Mesh(geometry, list[0].mesh.material);
       mesh.receiveShadow = true;
       mesh.visible = false;
-      const bundle = { mesh, x: center.x, z: center.z, radius, top: Math.max(...list.map((s) => s.top)), far: false };
+      const bundle = { mesh, x: center.x, z: center.z, radius, top: Math.max(...list.map((s) => s.top)), far: false, all: list };
       for (const s of list) s.bundle = bundle;
       this.bundles.push(bundle);
       this.group.add(mesh);
@@ -439,27 +442,26 @@ export class Zones {
     return Math.hypot(x - eye.x, z - eye.z) > near + radius && hiddenByRelief((a, b) => this.ground.at(a, b), eye, x, z, top, radius);
   }
 
-  /** Suit le joueur. `budget` : zones semées au plus pendant cette image. Sans caméra : tout ce qui est autour, pour préparer les matières. */
-  update(eye: THREE.Vector3, budget = 1, casting?: Casting, camera?: THREE.Camera): void {
+  /** Où en est le tour des zones : un sixième à chaque image. */
+  private round = 0;
+  private queue: Patch[] = [];
+
+  /** Suit le joueur. `budget` : essais de semis au plus pendant cette image. Sans caméra : tout ce qui est autour, d'un coup, et `budget` zones semées. */
+  update(eye: THREE.Vector3, budget = SOWN, casting?: Casting, camera?: THREE.Camera): void {
     // Rien de neuf tant qu'on n'a pas bougé d'un pas, sauf s'il reste des zones à semer.
-    const moved = Math.hypot(eye.x - this.last.x, eye.z - this.last.z) + Math.abs(eye.y - this.last.y) > 1;
-    if (moved) {
+    if (!this.round && Math.hypot(eye.x - this.last.x, eye.z - this.last.z) + Math.abs(eye.y - this.last.y) > 1) {
       this.last.copy(eye);
-      for (const b of this.bundles) {
-        b.far = Math.hypot(b.x - eye.x, b.z - eye.z) - b.radius > this.away;
-        b.mesh.visible = b.far && !this.hidden(eye, b.x, b.z, b.top, b.radius, 40);
-      }
-      for (const s of this.staged) {
-        if (s.bundle?.far) {
-          s.mesh.visible = s.shown = false;
-          continue;
-        }
-        this.stage(s, eye);
-        s.shown = !(s.reach && Math.hypot(s.x - eye.x, s.z - eye.z) > s.reach) && !this.hidden(eye, s.x, s.z, s.top, s.radius, 40);
-        if (!s.herds) s.mesh.visible = s.shown;
-        // L'ombre d'un bloc lointain se perd dans celle de la colline ; les tuiles, elles, la portent toujours.
-        if (s.levels[0].index !== null && s.radius < 8) s.casts = Math.hypot(s.x - eye.x, s.z - eye.z) < 26 + s.radius * 5;
-      }
+      this.round = ROUND;
+      this.queue.length = 0;
+    }
+    const turned = this.round > 0;
+    if (turned) {
+      // Tout revoir d'un coup ferait trébucher l'image à chaque pas : chacune en prend une part.
+      const step = camera ? ROUND : 1, at = camera ? this.round - 1 : 0;
+      for (let i = at; i < this.bundles.length; i += step) this.weigh(this.bundles[i], eye);
+      for (let i = at; i < this.staged.length; i += step) if (!this.staged[i].bundle) this.place(this.staged[i], eye);
+      for (let i = at; i < this.patches.length; i += step) this.survey(this.patches[i], eye);
+      this.round = camera ? at : 0;
     }
     if (camera) this.frustum.setFromProjectionMatrix(this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
     const seen = camera ? ({ center, radius }: THREE.Sphere) => {
@@ -481,29 +483,51 @@ export class Zones {
       }
     }
     for (const h of this.herds.values()) h.settle(!!camera);
-    let waiting: Patch[] | null = null;
-    if (moved) for (const p of this.patches) {
-      const d = (p.reach = Math.hypot(Math.max(0, Math.abs(p.x - eye.x) - CELL / 2), Math.max(0, Math.abs(p.z - eye.z) - CELL / 2)));
-      if (!p.sown) {
-        if (d < p.crop.range + CELL) (waiting ??= []).push(p);
-        continue;
-      }
-      if (!p.total) continue;
-      p.shown = d < p.crop.range && !this.hidden(eye, p.x, p.z, p.top, CELL * 0.71, 18);
-      p.near = p.crop.shadow && d < 14;
-      // Même courbe que le shader : les touffes effacées ne coûtent plus rien.
-      const share = 1 - ease(0.16, 1, d / p.crop.range);
-      p.count = Math.ceil(p.total * Math.min(1, share + 0.03));
-    }
     for (const f of this.fields) {
-      if (moved) f.patches.sort((a, b) => a.reach - b.reach);
+      if (turned && !this.round) f.patches.sort((a, b) => a.reach - b.reach);
       f.gather(seen, casting);
     }
-    if (!waiting) return;
-    const near = (p: Patch) => (p.x - eye.x) ** 2 + (p.z - eye.z) ** 2;
-    waiting.sort((a, b) => near(a) - near(b));
-    for (const p of waiting.slice(0, budget)) this.sow(p);
-    this.last.x = 1e9; // les nouvelles venues se règlent à l'image suivante
+    if (this.round || !this.queue.length) return;
+    if (turned) this.queue.sort((a, b) => b.reach - a.reach);
+    if (!camera) for (; budget > 0 && this.queue.length; budget--) this.sow(this.queue.pop()!, Infinity);
+    else while (budget > 0 && this.queue.length) {
+      const p = this.queue[this.queue.length - 1];
+      budget -= this.sow(p, budget);
+      if (p.sown) this.queue.pop();
+    }
+    for (const f of this.fields) if (f.dirty) f.patches.sort((a, b) => a.reach - b.reach);
+  }
+
+  private weigh(b: Bundle, eye: THREE.Vector3): void {
+    b.far = Math.hypot(b.x - eye.x, b.z - eye.z) - b.radius > this.away;
+    b.mesh.visible = b.far && !this.hidden(eye, b.x, b.z, b.top, b.radius, 40);
+    for (const s of b.all) this.place(s, eye);
+  }
+
+  private place(s: Staged, eye: THREE.Vector3): void {
+    if (s.bundle?.far) {
+      s.mesh.visible = s.shown = false;
+      return;
+    }
+    this.stage(s, eye);
+    s.shown = !(s.reach && Math.hypot(s.x - eye.x, s.z - eye.z) > s.reach) && !this.hidden(eye, s.x, s.z, s.top, s.radius, 40);
+    if (!s.herds) s.mesh.visible = s.shown;
+    // L'ombre d'un bloc lointain se perd dans celle de la colline ; les tuiles, elles, la portent toujours.
+    if (s.levels[0].index !== null && s.radius < 8) s.casts = Math.hypot(s.x - eye.x, s.z - eye.z) < 26 + s.radius * 5;
+  }
+
+  private survey(p: Patch, eye: THREE.Vector3): void {
+    const d = (p.reach = Math.hypot(Math.max(0, Math.abs(p.x - eye.x) - CELL / 2), Math.max(0, Math.abs(p.z - eye.z) - CELL / 2)));
+    if (!p.sown) {
+      if (d < p.crop.range + CELL) this.queue.push(p);
+      return;
+    }
+    if (!p.total) return;
+    p.shown = d < p.crop.range && !this.hidden(eye, p.x, p.z, p.top, CELL * 0.71, 18);
+    p.near = p.crop.shadow && d < 14;
+    // Même courbe que le shader : les touffes effacées ne coûtent plus rien.
+    const share = 1 - ease(0.16, 1, d / p.crop.range);
+    p.count = Math.ceil(p.total * Math.min(1, share + 0.03) * lean.sparse);
   }
 
   /** Dégage l'herbe et les galets sous les constructions ; ce qui n'est plus dans la liste repousse. */
@@ -516,10 +540,13 @@ export class Zones {
   }
 
   private weed(p: Patch): void {
-    if (!p.spots || (!this.bare.length && !p.full)) return;
+    if (!p.spots) return;
+    // Ceux du carré seulement : tout le bois mort de l'île y passerait, touffe après touffe.
+    const bare = this.bare.filter((b) => Math.abs(b.x - p.x) < CELL / 2 + b.radius && Math.abs(b.z - p.z) < CELL / 2 + b.radius);
+    if (!bare.length && !p.full) return;
     const to = p.spots, from = (p.full ??= to.slice());
     for (let i = 0; i < from.length; i += 4) {
-      const hidden = this.bare.some((b) => Math.hypot(b.x - from[i], b.z - from[i + 2]) < b.radius);
+      const hidden = bare.some((b) => Math.hypot(b.x - from[i], b.z - from[i + 2]) < b.radius);
       // La taille est la partie entière : on ne garde que le rang.
       to[i + 3] = hidden ? from[i + 3] % 1 : from[i + 3];
     }
@@ -535,26 +562,32 @@ export class Zones {
     s.mesh.geometry = s.levels[level];
   }
 
-  private sow(p: Patch): void {
-    p.sown = true;
-    const rand = rng(p.seed), spots: number[] = [];
-    let low = Infinity, high = -Infinity;
-    for (let i = 0; i < p.crop.tries; i++) {
+  /** Sème une zone, `most` essais au plus ; rend ceux qu'il a fallu. Elle se montre une fois finie. */
+  private sow(p: Patch, most: number): number {
+    const w = (p.work ??= { rand: rng(p.seed), i: 0, spots: [], low: Infinity, high: -Infinity }), { rand, spots } = w, from = w.i, to = Math.min(p.crop.tries, from + most);
+    for (; w.i < to; w.i++) {
       const x = p.x + (rand() - 0.5) * CELL, z = p.z + (rand() - 0.5) * CELL, size = p.crop.sow(x, z, rand);
       if (!size) continue;
       const y = this.ground.at(x, z) - p.crop.sink * (size % KIND);
-      low = Math.min(low, y);
-      high = Math.max(high, y);
+      w.low = Math.min(w.low, y);
+      w.high = Math.max(w.high, y);
       spots.push(x, y, z, Math.round(size * 1000));
     }
+    if (w.i < p.crop.tries) return w.i - from;
+    p.sown = true;
+    p.work = undefined;
     const n = spots.length / 4;
-    if (!n) return;
-    for (let i = 0; i < n; i++) spots[i * 4 + 3] += (i / n) * 0.98;
-    p.spots = new Float32Array(spots);
-    p.total = n;
-    p.top = high + 1.2;
-    p.ball.set(new THREE.Vector3(p.x, (low + high) / 2, p.z), Math.hypot(CELL * 0.71, (high - low) / 2) + 1.2);
-    p.field.patches.push(p);
-    this.weed(p);
+    if (n) {
+      for (let i = 0; i < n; i++) spots[i * 4 + 3] += (i / n) * 0.98;
+      p.spots = new Float32Array(spots);
+      p.total = n;
+      p.top = w.high + 1.2;
+      p.ball.set(new THREE.Vector3(p.x, (w.low + w.high) / 2, p.z), Math.hypot(CELL * 0.71, (w.high - w.low) / 2) + 1.2);
+      p.field.patches.push(p);
+      p.field.dirty = true;
+      this.weed(p);
+      this.survey(p, this.last);
+    }
+    return w.i - from + 1;
   }
 }

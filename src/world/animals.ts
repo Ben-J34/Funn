@@ -1,5 +1,6 @@
 import type { BeastId } from '../survival/bestiary';
 import * as THREE from 'three/webgpu';
+import { lean } from '../core/lean';
 import { rng } from '../core/noise';
 import { sunAt } from '../survival/climate';
 import { GAME, NATURE, charges, type Nature, type Species } from '../survival/hunt';
@@ -324,7 +325,7 @@ export class Animals {
       const dir = Math.atan2(f.to.x - f.from.x, f.to.z - f.from.z), beat = Math.sin(now * 23 + i * 1.7);
       b.rotation.set(fly ? -0.25 * Math.cos(t * Math.PI) : -0.35, fly ? dir : a + Math.sin(now * 0.3 + i) * 0.8, 0, 'YXZ');
       b.userData.pose.set(fly * (beat * 0.75 + 0.1), fly * Math.sin(now * 23 + i * 1.7 - 1) * 0.6, 1 - fly, 0);
-      b.visible = Math.hypot(b.position.x - eye.x, b.position.z - eye.z) < this.range * 1.2;
+      b.visible = Math.hypot(b.position.x - eye.x, b.position.z - eye.z) < this.range * lean.life * 1.2;
     });
   }
 
@@ -473,7 +474,7 @@ export class Animals {
       a.object.visible = true;
     }
     const dx = p.x - eye.x, dz = p.z - eye.z, d = Math.hypot(dx, dz);
-    a.object.visible = d < this.range * (k.tiny ? 0.4 : k.large ? 1.7 : 1);
+    a.object.visible = d < this.range * lean.life * (k.tiny ? 0.4 : k.large ? 1.7 : 1);
     // Elle s'en va hors de vue, et revient avec la belle saison.
     if ((d > 60 || this.leapt) && this.asleep(a)) {
       a.gone = 8;

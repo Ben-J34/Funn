@@ -493,8 +493,14 @@ export class Camp {
 
   /** Corps durs à portée d'un point. */
   around(x: number, z: number, reach = 0): Solid[] {
-    const near = this.asides.flatMap((s) => (Math.hypot(s.x - x, s.z - z) < 6 ? s.solids : []));
-    return [...near, ...[...this.built, ...this.fixtures].flatMap((s) => (Math.hypot(s.x - x, s.z - z) < (kindOf(s.matter) ? 2.6 : s.matter.plan && STEADS[s.matter.plan] ? 1.5 : 0.8) + reach ? this.solids(s) : []))];
+    const near: Solid[] = [];
+    for (const s of this.asides) if (Math.abs(s.x - x) < 6 && Math.hypot(s.x - x, s.z - z) < 6) near.push(...s.solids);
+    for (const list of [this.built, this.fixtures]) for (const s of list) {
+      const dx = Math.abs(s.x - x), dz = Math.abs(s.z - z);
+      if (dx > 2.6 + reach || dz > 2.6 + reach) continue;
+      if (Math.hypot(dx, dz) < (kindOf(s.matter) ? 2.6 : s.matter.plan && STEADS[s.matter.plan] ? 1.5 : 0.8) + reach) near.push(...this.solids(s));
+    }
+    return near;
   }
 
   /** Ce que chaque ouvrage couvre au sol, pour l'ombre qui l'y attache. */

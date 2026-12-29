@@ -7,7 +7,8 @@ import type { Guest } from '../survival/village';
 import { choose, ease, fond, grow, wants, type Chore, type Step, type Wants } from './agenda';
 import type { Person } from './people';
 import type { Gesture } from './signs';
-import { findWay } from './steer';
+import { seekWay } from './steer';
+import { HEARTH } from './grande';
 import { heightAt, slopeAt } from './terrain';
 import { FURNITURE } from './traces';
 import { between, dice, pick, reply, spell, talk, temper, type Temper } from './whims';
@@ -41,6 +42,8 @@ const REACH = 2.6;
 const LEAVE = 5.5;
 /** Accroupi tout à fait : de combien le bassin descend, en mètres. */
 export const SQUAT = 0.52;
+/** Places examinées par image, au plus, pour chercher les chemins. */
+const QUOTA = 200;
 
 /** Ce que partagent les gens du foyer et ceux du village : marcher sans rien traverser, se faire face, agir plus tard. */
 export abstract class Company<S extends Anyone> {
@@ -100,7 +103,7 @@ export abstract class Company<S extends Anyone> {
     for (let i = 0; i < tries; i++) {
       const a = dice.roll() * 6.283, r = between(low, high), to = { x: x + Math.sin(a) * r, z: z + Math.cos(a) * r };
       // Ni au ras d'un obstacle, ni au pied d'un ponton : d'autres doivent passer.
-      if (!this.closed(to.x, to.z, 0.35) && !this.narrow(to.x, to.z) && fit(to.x, to.z)) return to;
+      if (!this.closed(to.x, to.z, 0.35) && [0, 1.57, 3.14, 4.71].every((k) => !this.rough(to.x + Math.sin(k) * 0.4, to.z + Math.cos(k) * 0.4)) && !this.narrow(to.x, to.z) && fit(to.x, to.z)) return to;
     }
     return null;
   }
@@ -137,7 +140,8 @@ export abstract class Company<S extends Anyone> {
         const a = Math.atan2(at.x - x, at.z - z) + k;
         return [x + Math.sin(a) * 1.15, z + Math.cos(a) * 1.15] as const;
       }).find(([a, b]) => !this.closed(a, b, 0.1) && (this.planks(x, z) || !this.narrow(a, b)));
-      if (!spot || !this.go(m.person, ...spot)) return false;
+      if (!spot) return false;
+      this.go(m.person, ...spot);
     }
     [m.mate, o.mate, m.lead, o.lead] = [o, m, true, false];
     for (const q of [m, o]) this.pause(q);
@@ -348,7 +352,10 @@ export abstract class Company<S extends Anyone> {
     if (p.route.walking || this.time < m.next) return false;
     const to = this.gate(v);
     m.next = this.time + 6;
-    if (!to) return false;
+    if (!to) {
+      m.next = this.time + 0.4;
+      return false;
+    }
     this.gait(m, 1.1);
     this.go(p, ...to);
     return false;
@@ -392,7 +399,9 @@ export abstract class Company<S extends Anyone> {
     p.pace = Math.min(1.9, m.temper.brisk * (d > 6 ? 1.6 : 1.15));
     for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) {
       const a = Math.atan2(dx, dz) + turn, x = this.eye.x + Math.sin(a) * side, z = this.eye.z + Math.cos(a) * side;
-      if (!this.closed(x, z, 0.1) && this.go(p, x, z)) break;
+      if (this.closed(x, z, 0.1)) continue;
+      this.go(p, x, z);
+      break;
     }
     return false;
   }
@@ -403,6 +412,7 @@ export abstract class Company<S extends Anyone> {
     const i = Math.round(x * 4), j = Math.round(z * 4), key = i * 10007 + j;
     let r = this.known.get(key);
     if (r === undefined) {
+      this.toil += 8;
       [x, z] = [i / 4, j / 4];
       const h = heightAt(x, z);
       this.known.set(key, (r = h < 0.35 || slopeAt(x, z) > 0.8 || this.items.groundAt(x, z) > h + 0.3));
@@ -415,8 +425,10 @@ export abstract class Company<S extends Anyone> {
 
   /** Sol où l'on ne marche pas : eau, pente, arbre, rocher, ouvrage, meuble. */
   protected closed(x: number, z: number, pad = 0): boolean {
+    this.toil++;
     if (this.planks(x, z)) return false;
     if (this.rough(x, z) || this.solid(x, z, 0.3 + pad)) return true;
+    if (Math.abs(x - HEARTH.x) > 14 || Math.abs(z - HEARTH.z) > 14) return false;
     return FURNITURE.some(({ ax, az, bx, bz, thick }) => {
       const dx = bx - ax, dz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
       return Math.hypot(ax + dx * t - x, az + dz * t - z) < thick + pad;
@@ -424,16 +436,39 @@ export abstract class Company<S extends Anyone> {
   }
 
   /** Avec un peu de marge d'abord : un chemin qui frôle une bûche s'y accroche. */
-  protected path(ax: number, az: number, bx: number, bz: number): [number, number][] | null {
-    const plan = (pad: number) => findWay(ax, az, bx, bz, (a, b) => this.closed(a, b, pad));
-    return plan(0.2) ?? plan(0);
+  protected *path(ax: number, az: number, bx: number, bz: number, patience?: number): Generator<void, [number, number][] | null> {
+    const plan = (pad: number) => seekWay(ax, az, bx, bz, (a, b) => this.closed(a, b, pad), patience);
+    return (yield* plan(0.2)) ?? (yield* plan(0));
   }
 
-  /** Se met en route, en contournant ce qui ne bouge pas. Faux si rien n'y mène. */
-  protected go(p: Person<S>, x: number, z: number): boolean {
-    const way = this.path(p.at.x, p.at.z, x, z);
-    p.route.to(x, z, way ?? []);
-    return way !== null;
+  /** Peine déjà prise pendant cette image, en places examinées. */
+  private toil = 0;
+  private readonly thoughts: Generator<void, void>[] = [];
+  /** Réfléchit à une chose longue, un peu à chaque image. `now` : sans attendre, si c'est vite fait. */
+  protected ponder(thought: Generator<void, void>, now = false): void {
+    if (!now || !this.think(thought, this.toil + 60)) this.thoughts.push(thought);
+  }
+  /** Vrai si la réflexion est allée au bout. */
+  private think(thought: Generator<void, void>, until: number): boolean {
+    while (this.toil < until) if (thought.next().done) return true;
+    return false;
+  }
+
+  /** Se met en route, en contournant ce qui ne bouge pas. Un long détour se cherche en quelques images ; d'ici là, on finit son pas. */
+  protected go({ at, route }: Person<S>, x: number, z: number): void {
+    if (route.heads(x, z)) return;
+    const quest = (route.quest = {}), walk = function* (this: Company<S>): Generator<void, void> {
+      let way: [number, number][] | null = null;
+      // S'il a trop avancé pendant qu'il cherchait, le début du chemin ne vaut plus : on repart d'où il est.
+      for (let i = 0, moved = true; moved && i < 3; i++) {
+        if (route.quest !== quest) return;
+        const [ax, az] = [at.x, at.z];
+        way = yield* this.path(ax, az, x, z);
+        moved = Math.hypot(at.x - ax, at.z - az) > 0.25;
+      }
+      if (route.quest === quest) route.to(x, z, way ?? []);
+    };
+    this.ponder(walk.call(this), true);
   }
 
   private blocked(self: Person<S>): (x: number, z: number) => boolean {
@@ -471,6 +506,12 @@ export abstract class Company<S extends Anyone> {
 
   /** Ce qui était remis à plus tard, puis le mouvement de chacun. */
   protected animate(dt: number, v: Visitor): void {
+    this.toil = 0;
+    // Chacun son tour : une longue recherche ne fait pas attendre les autres.
+    for (let n = this.thoughts.length; n > 0 && this.toil < QUOTA; n--) {
+      const thought = this.thoughts.shift()!;
+      if (!this.think(thought, this.toil + (QUOTA - this.toil) / n)) this.thoughts.push(thought);
+    }
     this.crossing();
     for (const m of this.minds) {
       if (m.person.group.visible) {

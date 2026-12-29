@@ -20,9 +20,12 @@ export class Pace {
   /** Mesures fluides à réunir avant le prochain palier. */
   private patience = CLIMB;
   private climbed = false;
+  /** Allègement demandé au monde quand baisser la finesse n'a pas suffi, et ce qu'il faut d'aisance pour l'ôter. */
+  lean = 0;
+  private relief = 40;
 
   /** `screen` : densité de l'écran ; `ratio` : finesse au départ ; `most` : la plus haute permise. */
-  constructor(private readonly screen: number, public ratio: number, private readonly most: number) {
+  constructor(private readonly screen: number, public ratio: number, private readonly most: number, private readonly leanest = 0) {
     this.least = Math.min(ratio, Math.max(COARSEST, screen * SHARE));
     this.start = ratio;
   }
@@ -31,7 +34,18 @@ export class Pace {
   measure(fps: number): number | null {
     // Un écran à 120 images par seconde mérite mieux que 60 : on vise les trois quarts de ce qu'il sait montrer.
     this.best = Math.min(144, Math.max(this.best * 0.999, fps));
-    return this.most > this.screen ? this.luxury(fps) : this.thrift(fps);
+    const next = this.most > this.screen ? this.luxury(fps) : this.thrift(fps);
+    this.ease();
+    return next;
+  }
+
+  /** Au plus bas et toujours lent : le monde se dépouille d'un cran. À l'aise longtemps, il se remplit, avant que l'image ne s'affine. */
+  private ease(): void {
+    if (this.slow >= DROP && this.ratio <= this.least && this.lean < this.leanest) {
+      this.lean++;
+      this.slow = 0;
+      this.relief = Math.min(480, this.relief * 1.6);
+    }
   }
 
   /** Écran ordinaire : tout ce qui dépasse sa densité est un surplus. */
@@ -42,6 +56,11 @@ export class Pace {
     if (this.slow >= DROP && this.ratio > this.least) {
       this.tried = true;
       return this.set(Math.max(extra ? this.screen : this.least, this.ratio * 0.85));
+    }
+    if (this.lean && this.fine >= this.relief) {
+      this.lean--;
+      this.fine = 0;
+      return null;
     }
     if (this.fine >= CLIMB && !this.tried && this.ratio < this.most) {
       this.tried = true;
@@ -58,6 +77,12 @@ export class Pace {
       if (this.climbed) this.patience = Math.min(480, this.patience * 3);
       this.climbed = false;
       return this.set(Math.max(this.least, this.ratio * 0.87));
+    }
+    if (this.lean) {
+      if (this.fine < this.relief) return null;
+      this.lean--;
+      this.fine = 0;
+      return null;
     }
     if (this.fine >= this.patience && this.ratio < this.most) {
       this.climbed = true;

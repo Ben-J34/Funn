@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { Plots } from './plots';
 import { Fn, attribute, cos, float, mix, positionGeometry, select, sin, smoothstep, time, uniform, vec3 } from 'three/tsl';
 import type { Quality } from '../core/quality';
 import { rng } from '../core/noise';
@@ -182,40 +183,6 @@ export interface Trunk {
 const FAR = 2.3;
 
 interface Batch { /** Le bois, puis les feuilles : mêmes points, mêmes arbres. */ meshes: THREE.Mesh[]; geometries: THREE.InstancedBufferGeometry[]; spot: THREE.InstancedBufferAttribute; form: THREE.InstancedBufferAttribute; n: number; stamp: number }
-
-/** Troncs rangés par carrés de 4 m : on n'interroge que les voisins. */
-export class Plots {
-  private readonly cells = new Map<number, Trunk[]>();
-  private readonly widest: number;
-
-  constructor(trunks: Trunk[]) {
-    this.widest = trunks.reduce((m, t) => Math.max(m, t.radius), 0);
-    for (const t of trunks) {
-      const key = this.key(Math.floor(t.x / 4), Math.floor(t.z / 4)), c = this.cells.get(key);
-      if (c) c.push(t);
-      else this.cells.set(key, [t]);
-    }
-  }
-
-  private key(i: number, j: number): number {
-    return i * 4099 + j;
-  }
-
-  near(x: number, z: number, reach: number): boolean {
-    return this.hit(x, z, reach) !== null;
-  }
-
-  /** Tronc que touche un corps de rayon `reach`. */
-  hit(x: number, z: number, reach: number): Trunk | null {
-    const r = reach + this.widest;
-    for (let i = Math.floor((x - r) / 4); i <= Math.floor((x + r) / 4); i++) for (let j = Math.floor((z - r) / 4); j <= Math.floor((z + r) / 4); j++) {
-      const c = this.cells.get(this.key(i, j));
-      const t = c?.find((t) => Math.hypot(t.x - x, t.z - z) < reach + t.radius);
-      if (t) return t;
-    }
-    return null;
-  }
-}
 
 /** Arbre frappé (son numéro) et force de la secousse. */
 const struck: N = uniform(new THREE.Vector2(-1, 0));
@@ -406,7 +373,7 @@ export class Forest {
     this.plots ??= new Plots(this.trunks);
     return this.plots.near(x, z, reach);
   }
-  private plots: Plots | null = null;
+  private plots: Plots<Trunk> | null = null;
   trunkAt(x: number, z: number, reach: number): Trunk | null {
     this.plots ??= new Plots(this.trunks);
     return this.plots.hit(x, z, reach);

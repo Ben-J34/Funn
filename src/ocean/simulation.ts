@@ -146,9 +146,12 @@ export function cpuSimulation(sizes: number[]): Simulation {
     };
     return { sim, displacement: make(), derivatives: make() };
   });
+  // Les navigateurs récents savent convertir d'un bloc, bien plus vite que valeur par valeur.
+  const Half = (globalThis as { Float16Array?: new (b: ArrayBufferLike) => { set(from: Float32Array): void } }).Float16Array;
   const upload = (from: Float32Array, to: THREE.DataTexture) => {
     const out = to.image.data as unknown as Uint16Array;
-    for (let i = 0; i < from.length; i++) out[i] = THREE.DataUtils.toHalfFloat(from[i]);
+    if (Half) new Half(out.buffer).set(from);
+    else for (let i = 0; i < from.length; i++) out[i] = THREE.DataUtils.toHalfFloat(from[i]);
     to.needsUpdate = true;
   };
   return {

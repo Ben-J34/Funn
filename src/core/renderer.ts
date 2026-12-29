@@ -9,6 +9,7 @@ import { drawnFilm } from '../world/drawn';
 import { thick } from '../world/mist';
 import type { N } from '../world/tsl';
 import { Pace } from './pace';
+import { LEANEST, lean, setLean } from './lean';
 import type { Quality } from './quality';
 import { VEIL, raysAt } from './sunrays';
 
@@ -171,7 +172,7 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
   renderer.toneMappingExposure = 0.9;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  const most = Math.min(Math.max(devicePixelRatio, q.minPixelRatio), q.maxPixelRatio), pace = new Pace(devicePixelRatio, Math.min(most, q.post ? Math.max(devicePixelRatio, q.startPixelRatio) : q.startPixelRatio), most);
+  const most = Math.min(Math.max(devicePixelRatio, q.minPixelRatio), q.maxPixelRatio), pace = new Pace(devicePixelRatio, Math.min(most, q.post ? Math.max(devicePixelRatio, q.startPixelRatio) : q.startPixelRatio), most, LEANEST);
   // Sur un téléphone, le canevas a la finesse de l'écran et la scène est dessinée plus petite, puis agrandie avec soin (`enlarged`) :
   // laissé au navigateur, l'agrandissement floute tout.
   const glass = q.post ? 0 : Math.max(most, Math.min(devicePixelRatio, 3));
@@ -194,6 +195,7 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
     adapt(fps) {
       const ratio = pace.measure(fps);
       if (ratio) refine(ratio);
+      if (pace.lean !== lean.level) setLean(pace.lean);
     },
     render(scene, camera) {
       if (!q.post) {
