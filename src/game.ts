@@ -43,7 +43,7 @@ import { lampLit } from './world/finds';
 import { EBB, cleanAt, ebb, mangroveAt, seaAt } from './world/tide';
 import type { Settlers } from './world/hamlet';
 import { JETTY } from './world/steading';
-import { stores } from './survival/village';
+import { isGuest, stores } from './survival/village';
 import type { Effects } from './world/effects';
 import type { Items, Pickup } from './world/items';
 import type { Folk } from './world/folk';
@@ -359,6 +359,11 @@ export class Game {
       this.toast('Des pas, derrière toi. Quelqu’un marche vers le grenier, sans se cacher.');
       this.saveState();
     };
+    if (world.settlers) {
+      world.settlers.friends = world.folk;
+      world.settlers.mat = () => (world.arrivals.stall.goods.some(Boolean) ? world.arrivals.stall.at : null);
+      world.settlers.rules.onTale = (days, what) => this.diary.note(days, 'gens', what);
+    }
     const { arrivals } = world;
     arrivals.onOmen = (id) => {
       if (!this.started) return;
@@ -539,7 +544,7 @@ export class Game {
     this.scatter(dt);
     this.fish(dt, now, free);
     this.animals.update(dt, now, this.eye, this.player.running, !this.climate.night && this.climate.rain < 0.3, this.climate.days);
-    const visitor = { eye: this.eye, forward: this.forward, running: this.player.running, night: this.climate.night };
+    const visitor = { eye: this.eye, forward: this.forward, running: this.player.running, night: this.climate.night, rain: this.climate.rain, wild: this.animals.about };
     this.world.folk?.update(dt, visitor);
     this.world.awakening?.update(dt, this.climate.days, this.eye, this.held);
     if (this.started) this.world.settlers?.update(dt, { ...visitor, night: this.sky.night || visitor.night }, this.climate.days, this.world.folk?.meeting.stage === 'amitie');
@@ -1216,6 +1221,7 @@ export class Game {
   private attune(): void {
     const { folk, arrivals } = this.world, charm = 1 + 0.25 * this.skill('troc');
     if (folk) Object.assign(folk.meeting, { era: this.era, charm });
+    if (this.world.settlers) Object.assign(this.world.settlers.rules, { seed: this.seed, era: this.era });
     arrivals.trade = this.known.has('terre') ? { seed: this.seed, era: this.era } : null;
     this.camp.haste = 1 / (1 + 0.6 * this.skill('four'));
     this.vitals.hunger = 1 / (1 + 0.3 * this.skill('faim'));
@@ -1531,7 +1537,8 @@ export class Game {
   private folkGesture(): Gesture | null {
     const { folk, settlers } = this.world, m = this.held;
     if (this.player.aboard) return null;
-    const mate = settlers?.facing(this.eye, this.forward);
+    // Chacun peut être chez l'autre : on répond selon qui il est, pas selon l'endroit.
+    const met = settlers?.facing(this.eye, this.forward) ?? folk?.facing(this.eye, this.forward) ?? null, mate = met && isGuest(met) ? met : null;
     if (settlers && mate) return m
       ? { label: `Tendre : ${m.name}`, motion: 'poser', run: () => {
         const r = settlers.give(mate, m);
@@ -1547,7 +1554,7 @@ export class Game {
       this.toast('Le vent tombe. Quelqu’un, là-bas, n’a pas bougé.');
       this.saveState();
     } };
-    const who = folk.facing(this.eye, this.forward);
+    const who = met && !isGuest(met) ? met : null;
     if (!who) return null;
     if (!m) return { label: 'Saluer', motion: 'saluer', run: () => this.toast(folk.greet(who, this.climate.days).text) };
     return { label: `Tendre : ${m.name}`, motion: 'poser', run: () => {

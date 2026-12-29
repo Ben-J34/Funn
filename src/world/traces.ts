@@ -95,7 +95,7 @@ export function plume(tex: Textures, foot: THREE.Vector3, TALL: number, much: N 
 }
 
 /** Séchoirs et bûches, autour du foyer : place et orientation. */
-const RACKS: [number, number, number][] = [[3, -1.4, 0.5], [3.6, 1.6, 0.2]], LOGS: [number, number, number][] = [[-1.7, 1.1, 0.7], [-0.5, -2, -0.3]];
+export const RACKS: [number, number, number][] = [[3, -1.4, 0.5], [3.6, 1.6, 0.2]], LOGS: [number, number, number][] = [[-1.7, 1.1, 0.7], [-0.5, -2, -0.3]];
 /** La pierre plate où l'on dépose ce que l'on offre. */
 export const SLAB = { x: HEARTH.x + 0.5, z: HEARTH.z + 2.3, high: 0.13 };
 /** Ce que l'on contourne en marchant : segments (deux bouts) et épaisseur. */

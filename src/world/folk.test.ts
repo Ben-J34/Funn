@@ -36,7 +36,7 @@ function scene(bond?: Bond, solid: (x: number, z: number, r: number) => boolean 
     const p = {
       who, at, route, signs, group: new THREE.Group(), pace: 1, face: null as number | null, busy: false,
       stand: (x: number, z: number, yaw: number) => void Object.assign(at, { x, z, yaw }),
-      play: (s: string) => (signs.push(s), 1.5), carry: () => {},
+      play: (s: string) => (signs.push(s), 1.5), carry: () => {}, hold: () => {}, squat: 0, gaze: null as unknown,
       update: (dt: number, _: unknown, blocked: (x: number, z: number) => boolean) => void route.update(at, dt, p.pace, blocked, p.face),
     };
     return p;
@@ -99,13 +99,12 @@ it('accueille à trois autour du feu, salue, échange, et s’éloigne d’un co
   s.live(25);
   for (const p of s.people) {
     expect(p.group.visible, p.who).toBe(true);
-    expect(Math.hypot(p.at.x - HEARTH.x, p.at.z - HEARTH.z), p.who).toBeLessThan(11);
+    expect(Math.hypot(p.at.x - HEARTH.x, p.at.z - HEARTH.z), p.who).toBeLessThan(29);
   }
   const p = s.people.find((q) => q.who === 'ancienne')!, d = Math.hypot(p.at.x - HEARTH.x, p.at.z - HEARTH.z);
   s.stand(p.at.x + ((p.at.x - HEARTH.x) / d) * 1.8, p.at.z + ((p.at.z - HEARTH.z) / d) * 1.8);
-  s.live(2);
+  s.live(0.1);
   expect(s.news).toContain('rencontre');
-  expect(p.signs.some((g) => ['salut', 'coeur', 'oui', 'rire', 'visiere'].includes(g))).toBe(true);
   const look = new THREE.Vector3(p.at.x - s.eye.x, 0, p.at.z - s.eye.z);
   expect(s.folk.facing(s.eye, look)).toBe('ancienne');
   expect(s.folk.facing(s.eye, look.negate())).toBeNull();
@@ -116,6 +115,39 @@ it('accueille à trois autour du feu, salue, échange, et s’éloigne d’un co
   const me = new THREE.Vector3(p.at.x + 0.1, 0, p.at.z);
   s.folk.block(me);
   expect(Math.hypot(me.x - p.at.x, me.z - p.at.z)).toBeCloseTo(0.55);
+});
+
+it('vaque à ses affaires quand on s’approche, et ne s’arrête que si on lui parle', () => {
+  for (let seed = 1; seed <= 6; seed++) {
+    dice.roll = rng(seed);
+    const s = scene({ trust: 0.8, credit: {}, turn: {} }), p = s.people.find((q) => q.who === 'vanniere')!;
+    s.stand(HEARTH.x, HEARTH.z + 50);
+    s.live(1);
+    s.stand(HEARTH.x + 9, HEARTH.z + 9);
+    s.live(40 + seed * 9);
+    // On la suit partout, tout près : elle travaille, marche, et ne nous salue pas.
+    const spots = new Set<string>();
+    for (let i = 0; i < 150; i++) {
+      s.stand(p.at.x + Math.sin(p.at.yaw + 2) * 1.6, p.at.z + Math.cos(p.at.yaw + 2) * 1.6);
+      s.live(1);
+      spots.add(`${Math.round(p.at.x)},${Math.round(p.at.z)}`);
+    }
+    expect(p.signs, `graine ${seed}`).not.toContain('salut');
+    expect(spots.size, `graine ${seed}`).toBeGreaterThan(3);
+    // On lui parle : elle s'arrête, se tourne, écoute.
+    s.folk.greet('vanniere', 3);
+    s.stand(p.at.x + 1.6, p.at.z);
+    s.live(4);
+    const [x, z] = [p.at.x, p.at.z];
+    expect([p.route.walking, p.squat]).toEqual([false, 0]);
+    expect(Math.cos(p.at.yaw - Math.PI / 2), `graine ${seed}`).toBeGreaterThan(0.95);
+    s.live(3);
+    expect(Math.hypot(p.at.x - x, p.at.z - z)).toBeLessThan(0.1);
+    // On s'en va : elle retourne à ce qu'elle faisait.
+    s.stand(p.at.x + 12, p.at.z);
+    for (let i = 0; i < 240 && !p.route.walking; i++) s.live(1);
+    expect(p.route.walking, `graine ${seed}`).toBe(true);
+  }
 });
 
 it('ne marche jamais dans un tronc, et se passe de ceux qui manquent', () => {

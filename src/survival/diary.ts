@@ -4,7 +4,7 @@ import { seasonOf, type Season } from './seasons';
  * Le journal : l'île se raconte toute seule, un feuillet par jour où il s'est passé quelque chose.
  * On y revient pour se souvenir ; il ne demande jamais rien. Ni Three.js ni page web.
  */
-export const KINDS = ['ere', 'mer', 'saison', 'signe', 'trouve', 'bati', 'vu', 'prise', 'present', 'froid'] as const;
+export const KINDS = ['ere', 'mer', 'saison', 'signe', 'trouve', 'bati', 'vu', 'prise', 'present', 'gens', 'froid'] as const;
 export type Kind = (typeof KINDS)[number];
 export interface Leaf { day: number; notes: [Kind, string][] }
 
@@ -24,6 +24,7 @@ const TELL: Record<Kind, (all: string[]) => string> = {
   vu: (all) => `Aperçu : ${both(all)}.`,
   prise: (all) => `Au bout de la ligne : ${both(all)}.`,
   present: (all) => `Quelqu’un a laissé pour toi : ${both(all)}.`,
+  gens: (all) => all.join(' '),
   froid: () => 'Le froid t’a pris, et la mer t’a rendu. Encore.',
 };
 const SAID: Record<Season, string> = { claire: 'saison claire', rousse: 'saison rousse', brumes: 'saison des brumes', pluies: 'saison des pluies' };

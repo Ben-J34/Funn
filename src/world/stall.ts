@@ -79,7 +79,7 @@ export class Stall {
   private readonly canoe = new THREE.Group();
   private readonly shelf: THREE.Object3D[] = [];
   private from: Happening | null = null;
-  private at = { x: 0, z: 0 };
+  at = { x: 0, z: 0 };
   private berth = { x: 0, z: 0 };
   private back = 0;
   goods: (Good | null)[] = [];

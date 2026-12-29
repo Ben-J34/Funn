@@ -1,30 +1,49 @@
 import * as THREE from 'three/webgpu';
 import type { Items } from './items';
-import type { Person, Soul } from './people';
+import type { Matter } from '../craft/matter';
+import type { Who } from '../survival/meeting';
+import type { Visit } from '../survival/ties';
+import type { Guest } from '../survival/village';
+import { choose, ease, fond, grow, wants, type Chore, type Step, type Wants } from './agenda';
+import type { Person } from './people';
 import type { Gesture } from './signs';
 import { findWay } from './steer';
 import { heightAt, slopeAt } from './terrain';
 import { FURNITURE } from './traces';
-import { between, dice, pick, reply, spell, talk, temper, type Temper, type Whim } from './whims';
+import { between, dice, pick, reply, spell, talk, temper, type Temper } from './whims';
 
-export interface Visitor { eye: THREE.Vector3; forward: THREE.Vector3; running: boolean; night: boolean }
+export interface Visitor { eye: THREE.Vector3; forward: THREE.Vector3; running: boolean; night: boolean; /** Pluie, de 0 à 1. */ rain?: number; /** Bêtes en vue : on les suit parfois des yeux. */ wild?: readonly THREE.Vector3[] }
 export type Solid = (x: number, z: number, reach: number) => boolean;
-export interface Mind<S extends Soul> { person: Person<S>; next: number; spot: number; shown: string | null; hailed: boolean; later: { at: number; run: () => void }[];
-  temper: Temper; whim: Whim | null;
+export type Anyone = Who | Guest;
+/** Quelqu'un qui te rejoint : seulement après que tu lui as parlé. */
+type Escort = 'suivre' | 'montrer';
+export interface Mind<S extends Anyone> {
+  person: Person<S>; next: number; shown: string | null; later: { at: number; run: () => void }[];
+  temper: Temper;
+  /** Ce dont il a envie, et ce qu'il fait : l'occupation, l'étape, son début et sa fin une fois sur place. */
+  wants: Wants; chore: { it: Chore; step: number; since: number; until: number; tries: number } | null; did: string | null;
+  /** Ce qu'il transporte pour sa tâche. */
+  load: Matter | null;
   /** Prochaine manie, et la dernière. */
   idle: number; last: Gesture | null;
-  /** À quelle distance il s'arrête pour toi, et jusqu'à quand il attend. */
-  near: number; patience: number;
+  /** Jusqu'à quand il t'écoute : nul tant que tu ne lui as rien dit. */
+  patience: number; whim: Escort | null;
+  /** Coup d'œil en cours, vers qui, et s'il t'a déjà vu. */
+  glance: number; toward: THREE.Vector3 | null; noticed: boolean;
   /** Avec qui il cause, et jusqu'à quand ; `lead` mène la conversation. */
-  mate: Mind<S> | null; until: number; lead: boolean;
-  /** Là où l'a mené une flânerie. */
-  stay: { x: number; z: number; yaw: number } | null }
+  mate: Mind<S> | null; until: number; lead: boolean; met: number;
+  /** Où il est : chez lui, ou en visite. */
+  host: Company<S>; visit: Visit | null; leaving: boolean }
 
 /** Portée d'une main tendue. */
 const REACH = 2.6;
+/** En s'éloignant autant, on met fin à la conversation. */
+const LEAVE = 5.5;
+/** Accroupi tout à fait : de combien le bassin descend, en mètres. */
+export const SQUAT = 0.52;
 
 /** Ce que partagent les gens du foyer et ceux du village : marcher sans rien traverser, se faire face, agir plus tard. */
-export abstract class Company<S extends Soul> {
+export abstract class Company<S extends Anyone> {
   protected readonly minds: Mind<S>[] = [];
   protected time = 0;
   /** Le joueur. */
@@ -32,17 +51,26 @@ export abstract class Company<S extends Soul> {
 
   constructor(protected readonly items: Items, private readonly solid: Solid) {}
 
+  /** Tous ceux de cette maison, même partis en visite. */
+  private readonly roster: Mind<S>[] = [];
   protected join(person: Person<S>): Mind<S> {
-    const m: Mind<S> = { person, next: 0, spot: Math.floor(dice.roll() * 8), shown: null, hailed: false, later: [], temper: temper(person.who), whim: null, idle: 0, last: null, near: between(3, 4.6), patience: 0, mate: null, until: 0, lead: false, stay: null };
+    const m: Mind<S> = { person, next: 0, shown: null, later: [], temper: temper(person.who), wants: wants(), chore: null, did: null, load: null, idle: 0, last: null, patience: 0, whim: null, glance: 0, toward: null, noticed: false, mate: null, until: 0, lead: false, met: 0, host: this, visit: null, leaving: false };
     this.minds.push(m);
+    this.roster.push(m);
     return m;
+  }
+  protected mind(who: S): Mind<S> {
+    return this.roster.find((m) => m.person.who === who) ?? this.minds.find((m) => m.person.who === who)!;
   }
 
   protected hide(m: Mind<S>): void {
     m.person.group.visible = false;
     m.person.route.stop();
     this.part(m);
-    m.stay = null;
+    this.drop(m);
+    m.patience = 0;
+    m.whim = null;
+    m.noticed = false;
   }
 
   private late: boolean | null = null;
@@ -51,9 +79,10 @@ export abstract class Company<S extends Soul> {
     if (night === this.late) return;
     this.late = night;
     for (const m of this.minds) {
+      if (m.leaving) continue;
       this.part(m);
-      m.stay = null;
-      m.next = Math.min(m.next, this.time + between(1, 14));
+      this.drop(m);
+      m.next = this.time + between(1, 14);
     }
   }
 
@@ -62,20 +91,30 @@ export abstract class Company<S extends Soul> {
     m.person.pace = m.temper.brisk * k * between(0.88, 1.12);
   }
 
-  /** Flâne jusqu'à un coin libre des environs. Faux si rien ne s'offre. */
-  protected stroll(m: Mind<S>, x: number, z: number, reach: number): boolean {
-    for (let i = 0, tried = 0; i < 12 && tried < 3; i++) {
-      const a = dice.roll() * 6.283, r = between(0.35, 1) * reach, to = { x: x + Math.sin(a) * r, z: z + Math.cos(a) * r, yaw: a + between(-0.8, 0.8) };
+  /** Un coin libre des environs où l'on peut se tenir ; `fit` pose ses conditions. Null si rien ne s'offre. */
+  protected corner(x: number, z: number, low: number, high: number, fit: (x: number, z: number) => boolean = () => true, tries = 14): { x: number; z: number } | null {
+    for (let i = 0; i < tries; i++) {
+      const a = dice.roll() * 6.283, r = between(low, high), to = { x: x + Math.sin(a) * r, z: z + Math.cos(a) * r };
       // Ni au ras d'un obstacle, ni au pied d'un ponton : d'autres doivent passer.
-      if (this.closed(to.x, to.z, 0.35) || this.narrow(to.x, to.z) || Math.hypot(to.x - this.eye.x, to.z - this.eye.z) < 2.5 || this.minds.some((o) => o !== m && Math.hypot(o.person.at.x - to.x, o.person.at.z - to.z) < 1.4)) continue;
-      tried++;
-      const way = this.path(m.person.at.x, m.person.at.z, to.x, to.z);
-      if (!way) continue;
-      m.person.route.to(to.x, to.z, way);
-      m.stay = to;
-      return true;
+      if (!this.closed(to.x, to.z, 0.35) && !this.narrow(to.x, to.z) && fit(to.x, to.z)) return to;
     }
-    return false;
+    return null;
+  }
+  /** Juste à côté d'une chose, tourné vers elle. */
+  protected beside(x: number, z: number, reach: number): { x: number; z: number; yaw: number } | null {
+    const start = dice.roll() * 6.283;
+    for (let r = reach; r < reach + 0.9; r += 0.3) for (let k = 0; k < 10; k++) {
+      const a = start + k * 0.628, px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r;
+      if (!this.closed(px, pz, 0.1) && !this.taken(px, pz)) return { x: px, z: pz, yaw: a + Math.PI };
+    }
+    return null;
+  }
+  /** Quelqu'un y est, ou s'y rend. */
+  protected taken(x: number, z: number, self: Mind<S> | null = null): boolean {
+    return this.minds.some((o) => {
+      const s = o.chore?.it.steps[o.chore.step];
+      return o !== self && o.person.group.visible && (Math.hypot(o.person.at.x - x, o.person.at.z - z) < 0.8 || (!!s && Math.hypot(s.x - x, s.z - z) < 0.8));
+    });
   }
 
   private narrow(x: number, z: number): boolean {
@@ -85,7 +124,8 @@ export abstract class Company<S extends Soul> {
   /** Va causer avec quelqu'un de libre ; `walk` faux : seulement avec un voisin immédiat. */
   protected converse(m: Mind<S>, walk: boolean): boolean {
     const { at } = m.person, gap = (o: Mind<S>) => Math.hypot(o.person.at.x - at.x, o.person.at.z - at.z);
-    const o = this.minds.filter((q) => q !== m && !q.mate && q.person.group.visible && !q.person.route.walking && gap(q) < (walk ? 16 : 3.4) && Math.hypot(q.person.at.x - this.eye.x, q.person.at.z - this.eye.z) > q.near).sort((a, b) => gap(a) - gap(b))[0];
+    const o = this.minds.filter((q) => q !== m && !q.mate && !q.leaving && !q.whim && this.time > q.patience && q.person.group.visible && !q.person.route.walking && gap(q) < (walk ? 22 : 3.4))
+      .sort((a, b) => gap(a) / fond(m.person.who, a.person.who) - gap(b) / fond(m.person.who, b.person.who))[0];
     if (!o) return false;
     const d = gap(o) || 1, { x, z } = o.person.at;
     if (d > 1.7 && walk) {
@@ -96,7 +136,9 @@ export abstract class Company<S extends Soul> {
       if (!spot || !this.go(m.person, ...spot)) return false;
     }
     [m.mate, o.mate, m.lead, o.lead] = [o, m, true, false];
-    m.until = o.until = this.time + spell(14, 40);
+    for (const q of [m, o]) this.pause(q);
+    // Entre gens qui s'aiment bien, on ne voit pas le temps passer.
+    m.until = o.until = this.time + spell(14, 34) * Math.min(1.5, fond(m.person.who, o.person.who));
     m.idle = this.time + between(0.4, 1.2);
     return true;
   }
@@ -104,9 +146,10 @@ export abstract class Company<S extends Soul> {
   /** On se quitte : chacun reprend le fil de sa journée, pas au même instant. */
   protected part(m: Mind<S>): void {
     for (const q of [m, m.mate]) if (q) {
+      if (q.mate) ease(q.wants, { compagnie: 0.85 });
       q.mate = null;
       q.lead = false;
-      q.next = Math.min(q.next, this.time + between(1, 7));
+      q.next = this.time + between(0.4, 4);
     }
   }
 
@@ -125,6 +168,201 @@ export abstract class Company<S extends Soul> {
     if (back) this.after(two, long * between(0.4, 1), () => two.mate && !two.person.busy && two.person.play(back));
     m.idle = this.time + long + between(0.5, 2.6);
     return true;
+  }
+
+  /** On lui parle : il laisse là ce qu'il faisait, se redresse, et te regarde. */
+  protected attend(m: Mind<S>): void {
+    this.part(m);
+    this.pause(m);
+    m.whim = null;
+    m.person.route.stop();
+    m.patience = this.time + between(9, 15);
+    m.later.length = 0;
+  }
+  /** Répond à qui lui parle : un geste, puis un autre. */
+  answer(m: Mind<S>, first: Gesture, then: Gesture | null = null): void {
+    this.attend(m);
+    const long = m.person.play(first);
+    if (then) this.after(m, long, () => m.person.play(then));
+  }
+  /** Est-il avec toi ? Quand tu te tais ou que tu t'en vas, il retourne à ce qu'il faisait. */
+  protected listening(m: Mind<S>, friend: boolean, night: boolean): boolean {
+    if (!m.patience) return false;
+    const p = m.person, dx = this.eye.x - p.at.x, dz = this.eye.z - p.at.z, gap = Math.hypot(dx, dz);
+    if (this.time < m.patience && gap < LEAVE) {
+      p.face = Math.atan2(dx, dz);
+      return true;
+    }
+    m.patience = 0;
+    m.shown = null;
+    this.bear(m);
+    m.next = this.time + between(0.3, 1.2);
+    ease(m.wants, { compagnie: 0.4 });
+    // Un ami que l'on a salué prolonge parfois : quelques pas ensemble, ou un lieu à montrer.
+    if (friend && !night && gap < 9 && dice.roll() < 0.3) {
+      m.whim = dice.roll() < 0.5 ? 'suivre' : 'montrer';
+      m.idle = 0;
+      m.until = this.time + (m.whim === 'suivre' ? spell(15, 40) : 16);
+    } else if (!p.busy) p.play('oui');
+    return false;
+  }
+
+  /** Suspend sa tâche sans l'oublier. */
+  private pause(m: Mind<S>): void {
+    m.person.squat = 0;
+    if (!m.chore) return;
+    m.chore.since = 0;
+    m.chore.tries = 0;
+  }
+  /** Abandonne sa tâche, et pose ce qu'il portait. */
+  protected drop(m: Mind<S>): void {
+    m.chore = null;
+    m.load = null;
+    m.person.squat = 0;
+    m.person.hold(null);
+    this.bear(m);
+  }
+  /** Montre dans sa main ce que sa tâche lui fait porter. */
+  protected bear(m: Mind<S>): void {
+    m.person.carry(m.load && this.items.mesh(m.load));
+  }
+
+  /** La vie qui suit son cours : choisir, aller, faire, porter, recommencer autrement. */
+  protected carryOn(m: Mind<S>, night: boolean, chores: () => Chore[]): void {
+    const p = m.person, { at } = p;
+    if (!m.chore) {
+      if (this.time < m.next) return p.route.walking ? undefined : this.fidget(m, night);
+      const all = chores(), it = choose(m.wants, all, at, m.did);
+      m.next = this.time + between(2, 5);
+      if (!it) return;
+      m.did = it.id;
+      if (!it.steps.length) {
+        // Causer : si personne n'est libre, l'envie passe un peu.
+        if (!this.converse(m, !night)) ease(m.wants, it.eases, 0.35);
+        return;
+      }
+      m.chore = { it, step: 0, since: 0, until: 0, tries: 0 };
+      this.gait(m);
+    }
+    const c = m.chore, step = c.it.steps[c.step];
+    if (p.route.walking) return;
+    if (Math.hypot(at.x - step.x, at.z - step.z) > 0.55) {
+      if (++c.tries > 3) return this.drop(m);
+      c.since = 0;
+      p.squat = 0;
+      p.hold(null);
+      this.go(p, step.x, step.z);
+      return;
+    }
+    p.face = step.yaw;
+    if (!c.since) {
+      c.since = this.time;
+      c.until = this.time + step.long * between(0.7, 1.35);
+      m.next = this.time + between(0.6, 1.6);
+      if (step.rod) p.hold(this.items.mesh(this.pole()));
+    }
+    p.squat = (step.squat ?? 0) * SQUAT;
+    if (this.time > c.until && !p.busy) return this.proceed(m, c, step);
+    if (!step.acts?.length) return void (!step.rod && this.fidget(m, night));
+    if (p.busy || this.time < m.next) return;
+    // Entre deux gestes du métier, on souffle un peu.
+    m.next = this.time + (dice.roll() < 0.16 ? between(3, 8) : p.play(step.acts[Math.floor(dice.roll() * step.acts.length)]) + spell(0.3, 3.6));
+  }
+  private proceed(m: Mind<S>, c: NonNullable<Mind<S>['chore']>, step: Step): void {
+    m.person.squat = 0;
+    if (step.rod) m.person.hold(null);
+    if (step.take !== undefined) {
+      m.load = step.take;
+      this.bear(m);
+    }
+    step.done?.();
+    ease(m.wants, c.it.eases, 1 / c.it.steps.length);
+    Object.assign(c, { step: c.step + 1, since: 0, tries: 0 });
+    if (c.step < c.it.steps.length) return this.gait(m, m.load ? 0.9 : 1);
+    m.chore = null;
+    m.next = this.time + between(0.5, 4);
+  }
+  /** Une canne ordinaire. */
+  protected abstract pole(): Matter;
+
+  /** Où il porte les yeux : toi si vous parlez, son compagnon, une bête qui passe ; toi encore, un instant, quand tu arrives. Le reste du temps, sa tâche. */
+  private watchful(m: Mind<S>, wild: readonly THREE.Vector3[]): void {
+    const p = m.person, { at } = p, gap = Math.hypot(at.x - this.eye.x, at.z - this.eye.z);
+    if (m.patience || m.whim) return void (p.gaze = this.eye);
+    if (m.mate) return void (p.gaze = this.spot(m).set(m.mate.person.at.x, m.mate.person.group.position.y + 1.52, m.mate.person.at.z));
+    if (gap > 13) m.noticed = false;
+    if (!m.noticed && gap < 6.5) {
+      m.noticed = true;
+      m.glance = this.time + between(0.9, 2.4);
+      m.toward = this.eye;
+    } else if (this.time > m.glance + 5 && dice.roll() < 0.006) {
+      m.toward = wild.find((w) => Math.hypot(w.x - at.x, w.z - at.z) < 14) ?? null;
+      m.glance = this.time + between(1.5, 4);
+    }
+    p.gaze = this.time < m.glance ? m.toward : null;
+  }
+  private readonly spots = new WeakMap<Mind<S>, THREE.Vector3>();
+  private spot(m: Mind<S>): THREE.Vector3 {
+    let v = this.spots.get(m);
+    if (!v) this.spots.set(m, (v = this.eye.clone()));
+    return v;
+  }
+
+  /** Deux personnes qui se croisent se saluent d'un signe de tête, sans s'arrêter. */
+  private crossing(): void {
+    for (const a of this.minds) for (const b of this.minds) {
+      if (a === b || !a.person.group.visible || !b.person.group.visible || !a.person.route.walking || a.mate || b.mate || a.person.busy || this.time < a.met) continue;
+      if (Math.hypot(a.person.at.x - b.person.at.x, a.person.at.z - b.person.at.z) > 2.4) continue;
+      a.met = this.time + between(50, 120);
+      a.toward = this.spot(a).set(b.person.at.x, b.person.group.position.y + 1.52, b.person.at.z);
+      a.glance = this.time + 1.6;
+      a.person.play('oui');
+    }
+  }
+
+  /** Une lisière d'où l'on part et par où l'on arrive, à l'abri des regards si possible. */
+  protected abstract gate(v: Visitor, hidden?: boolean): [number, number] | null;
+  /** S'en va en visite, ou en revient : gagne la lisière et disparaît quand on ne le regarde plus. Vrai une fois parti. */
+  leave(m: Mind<S>, v: Visitor, gift: Matter | null): boolean {
+    const p = m.person;
+    if (!p.group.visible) return true;
+    if (m.patience || m.whim) return false;
+    if (!m.leaving) {
+      this.part(m);
+      this.drop(m);
+      m.leaving = true;
+      m.load = gift;
+      this.bear(m);
+      m.next = 0;
+    }
+    const { at } = p, lost = Math.hypot(at.x - v.eye.x, at.z - v.eye.z) > 16;
+    if (p.route.walking && !(lost && this.time > m.next + 6)) return false;
+    if (m.next && !this.seen(v, at.x, at.z)) {
+      this.hide(m);
+      return true;
+    }
+    if (p.route.walking || this.time < m.next) return false;
+    const to = this.gate(v);
+    m.next = this.time + 6;
+    if (!to) return false;
+    this.gait(m, 1.1);
+    this.go(p, ...to);
+    return false;
+  }
+  /** Passe d'une compagnie à l'autre. */
+  move(m: Mind<S>, to: Company<S>, visit: Visit | null): void {
+    this.hide(m);
+    this.minds.splice(this.minds.indexOf(m), 1);
+    to.minds.push(m);
+    m.later.length = 0;
+    Object.assign(m, { host: to, visit, leaving: false, next: to.time, idle: 0, glance: 0, met: 0, did: null });
+  }
+  /** Celui-ci, s'il est ici en ce moment. */
+  here(who: S): Mind<S> | null {
+    return this.minds.find((m) => m.person.who === who) ?? null;
+  }
+  get visitors(): Mind<S>[] {
+    return this.minds.filter((m) => m.visit);
   }
 
   /** De temps en temps, une manie : s'étirer, scruter le large, croiser les bras. */
@@ -228,20 +466,19 @@ export abstract class Company<S extends Soul> {
   }
 
   /** Ce qui était remis à plus tard, puis le mouvement de chacun. */
-  protected animate(dt: number): void {
+  protected animate(dt: number, v: Visitor): void {
+    this.crossing();
     for (const m of this.minds) {
+      if (m.person.group.visible) {
+        grow(m.wants, m.person.who, dt);
+        this.watchful(m, v.wild ?? []);
+      }
       const { at, route } = m.person;
-      // Quelqu'un piétine devant lui : il s'écarte.
-      if (!route.walking && !m.mate && this.minds.some(({ person: p }) => p.route.walking && p.at.speed < 0.05 && Math.hypot(p.at.x - at.x, p.at.z - at.z) < 0.95)) m.next = Math.min(m.next, this.time + 1);
+      // Quelqu'un piétine devant lui : il va voir ailleurs.
+      if (!route.walking && !m.mate && !m.patience && m.chore?.since && this.time > m.chore.since + 4 && this.minds.some(({ person: p }) => p.route.walking && p.at.speed < 0.05 && Math.hypot(p.at.x - at.x, p.at.z - at.z) < 0.95)) m.chore.until = Math.min(m.chore.until, this.time + 1);
       for (let i = m.later.length - 1; i >= 0; i--) if (m.later[i].at <= this.time) m.later.splice(i, 1)[0].run();
       if (m.person.group.visible) m.person.update(dt, this.eye, this.blocked(m.person));
     }
-  }
-
-  /** Le joueur est-il venu pour lui ? Tout près et face à lui, il attend le temps qu'il faut. */
-  protected sought(m: Mind<S>, v: Visitor, gap: number): boolean {
-    const { at } = m.person, dx = at.x - v.eye.x, dz = at.z - v.eye.z;
-    return gap < REACH && dx * v.forward.x + dz * v.forward.z > 0.75 * gap * Math.hypot(v.forward.x, v.forward.z);
   }
 
   protected seen(v: Visitor, x: number, z: number): boolean {

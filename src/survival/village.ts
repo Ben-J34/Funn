@@ -4,6 +4,9 @@ import { BASES, type Matter } from '../craft/matter';
 import { growth, damp, reap, sprouts, type Crop } from './garden';
 import type { Sign } from './meeting';
 import { edible } from './voyage';
+import { stall } from './barter';
+import { eventAt } from './events';
+import { offshore, settleVisit, told, visitOf } from './ties';
 import { honed, wearOf } from '../craft/wear';
 
 /**
@@ -13,6 +16,7 @@ import { honed, wearOf } from '../craft/wear';
  */
 export type Guest = 'passeur' | 'semeuse' | 'charpentier';
 export const GUESTS: Guest[] = ['passeur', 'semeuse', 'charpentier'];
+export const isGuest = (who: string): who is Guest => (GUESTS as string[]).includes(who);
 
 /** Distance au grenier au-delà de laquelle un ouvrage n'est plus du village. */
 export const REACH = 45;
@@ -63,6 +67,11 @@ export class Hamlet {
   private turn: number;
   /** Le grenier est vide : on ralentit, on ne part pas. */
   hungry = false;
+  /** Graine et époque de la partie : elles disent ce que les pirogues apportent. */
+  seed = 0;
+  era = 0;
+  /** Ce qui se passe entre les gens, et que le journal retient. */
+  onTale: (days: number, what: string) => void = () => {};
 
   constructor(v: Village | undefined, days: number) {
     this.folk = v?.folk.map((f) => ({ ...f })) ?? [];
@@ -110,8 +119,21 @@ export class Hamlet {
     if (days < this.seen) this.seen = days;
     while (this.seen + STEP <= days) {
       this.seen += STEP;
-      if (this.folk.length && s.store) this.step(s, this.seen, here ? 1 : 1 / 3);
+      if (!this.folk.length || !s.store) continue;
+      this.step(s, this.seen, here ? 1 : 1 / 3);
+      this.mingle(s, this.seen);
     }
+  }
+
+  /** Les autres : une visite qui s'achève, une pirogue qui repart. Chacune ne compte qu'une fois. */
+  private mingle(s: Site, now: number): void {
+    const ends = (t: number) => t <= now && t > now - STEP, store = s.store!, people = this.folk.length;
+    const v = s.friend ? visitOf(Math.floor(now - STEP / 2), this.folk) : null;
+    if (v && ends(v.until)) this.onTale(v.until, told(settleVisit(v, store, s.bench, people)));
+    const h = this.has('passeur') ? eventAt('natte', now - STEP) : null;
+    if (!h || !ends(h.to)) return;
+    const deal = offshore(stall(h, this.seed, this.era), store, s.bench, people);
+    if (deal) this.onTale(now, `Le passeur a ramé jusqu’à la pirogue. Au village, une chose venue du large : ${deal.left.name.toLowerCase()}.`);
   }
 
   private step(s: Site, now: number, pace: number): void {

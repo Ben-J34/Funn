@@ -422,6 +422,8 @@ export class Animals {
   }
   private readonly feather: THREE.Material;
 
+  /** Celles que l'on peut voir en ce moment. */
+  readonly about: THREE.Vector3[] = [];
   /** Distance à laquelle elles s'alarment, selon la façon de marcher du joueur. */
   hush = 1;
   /** Banc qui attire les mouettes, s'il y en a un. */
@@ -431,7 +433,11 @@ export class Animals {
     // Après un somme ou une traversée, chacune est déjà à sa place.
     this.leapt = Math.abs(days - this.days) > 0.03;
     this.days = days;
-    for (const a of this.list) this.live(a, dt, now, eye, running);
+    this.about.length = 0;
+    for (const a of this.list) {
+      this.live(a, dt, now, eye, running);
+      if (a.object.visible && !a.kind.tiny) this.about.push(a.object.position);
+    }
     for (const f of this.flocks) this.flutter(f, dt, now, eye, running);
     for (const g of this.gulls) {
       g.object.visible = gullsOut;

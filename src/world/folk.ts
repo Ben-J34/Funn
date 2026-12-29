@@ -4,19 +4,22 @@ import { Meeting, type Bond, type Reply, type Who } from '../survival/meeting';
 import type { Items, Pickup } from './items';
 import { HEARTH, RUINS, VOLCANO } from './grande';
 import type { Person } from './people';
-import { Company, type Mind, type Solid, type Visitor } from './company';
+import { assemble } from '../craft/assemble';
+import { BASES } from '../craft/matter';
+import type { Chore, Step } from './agenda';
+import { Company, type Anyone, type Mind, type Solid, type Visitor } from './company';
 import { wrap } from './steer';
 import { heightAt } from './terrain';
-import { SLAB } from './traces';
-import { between, dice, hello, spell, whim } from './whims';
+import { RACKS, SLAB } from './traces';
+import { between, dice, hello, spell } from './whims';
 
 /**
  * Les trois habitants ensemble : où ils se tiennent, quand ils s'approchent, comment ils répondent.
  * Les règles (confiance, manques, troc) sont dans `survival/meeting.ts`.
  */
 type Spot = readonly [x: number, z: number, yaw: number];
-/** Places de chacun autour du foyer, relatives à lui ; la première est celle du soir. */
-const PLACES: Record<Who, Spot[]> = {
+/** Places de chacun autour du foyer, relatives à lui ; la première est celle du soir. Les passants prennent ce qui reste. */
+const PLACES: Partial<Record<Anyone, Spot[]>> = {
   ancienne: [[-1.45, -0.75, 1.1], [-1.9, 2.1, 2.2], [-1.2, 1.9, 2.6]],
   pecheur: [[1.35, -1.2, -0.8], [2.2, -2.3, 0.5], [2.5, 0.8, 1.7], [4.6, 0.1, -1.6]],
   vanniere: [[0.75, -1.55, -0.4], [-2.1, -0.1, 1.6], [2.1, 2.6, -2.4]],
@@ -31,9 +34,16 @@ const BOLD = 4.5;
 const LEAVE = 6.5;
 
 /** Ce que le jeu doit savoir : une découverte à noter, un son à jouer. */
+const rodItem = (() => {
+  let rod: Matter | null = null;
+  return () => (rod ??= assemble([assemble([assemble([BASES.silex, BASES.pierre]).item, BASES.os]).item, BASES.bois, BASES.liane]).item);
+})();
+/** Portée des occupations autour du foyer. */
+const ROUND = 27;
+
 export type News = 'muet' | 'rencontre' | 'amitie' | 'prendre';
 
-export class Folk extends Company<Who> {
+export class Folk extends Company<Anyone> {
   readonly meeting: Meeting;
   /** D'où l'on observe : un cercle à la lisière, là où l'on peut se tenir. */
   private readonly posts: [number, number][] = [];
@@ -44,7 +54,7 @@ export class Folk extends Company<Who> {
   private errand: 'aller' | 'prendre' | null = null;
   onNews: (n: News) => void = () => {};
 
-  constructor(people: Person<Who>[], items: Items, solid: Solid, bond?: Bond) {
+  constructor(people: Person<Anyone>[], items: Items, solid: Solid, bond?: Bond) {
     super(items, solid);
     this.meeting = new Meeting(bond);
     for (const p of people) this.join(p);
@@ -99,29 +109,24 @@ export class Folk extends Company<Who> {
   }
 
   /** L'habitant à qui l'on fait face, à portée de main. */
-  facing(eye: THREE.Vector3, forward: THREE.Vector3): Who | null {
+  facing(eye: THREE.Vector3, forward: THREE.Vector3): Anyone | null {
     return this.welcome ? super.facing(eye, forward) : null;
   }
-  private mind(who: Who): Mind<Who> {
-    return this.minds.find((m) => m.person.who === who)!;
-  }
-
   /** Salut du joueur : on répond, puis on mime ce qui manque. */
   greet(who: Who, days: number): Reply {
     const m = this.mind(who), r = this.meeting.greet(who, days);
-    this.attend(m);
-    this.after(m, m.person.play(hello(this.friendly, false)), () => m.person.play(r.sign));
+    m.host.answer(m, hello(this.friendly, false), r.sign);
+    this.show(m);
     return r;
   }
 
   give(who: Who, matter: Matter): Reply {
     const m = this.mind(who), was = this.meeting.stage, r = this.meeting.give(who, matter);
-    this.attend(m);
-    const first = m.person.play(r.sign);
+    this.show(m);
+    m.host.answer(m, r.sign, r.back ? this.meeting.need(who).sign : null);
     if (r.back) {
-      m.shown = null;
+      m.shown = this.meeting.ware(who).matter.key;
       m.person.carry(null);
-      this.after(m, first + 0.4, () => m.person.play(this.meeting.need(who).sign));
     }
     if (was !== 'amitie' && this.meeting.stage === 'amitie') this.onNews('amitie');
     return r;
@@ -131,13 +136,6 @@ export class Folk extends Company<Who> {
     return this.meeting.stage === 'amitie';
   }
 
-  private attend(m: Mind<Who>): void {
-    this.part(m);
-    m.whim = 'poste';
-    m.person.route.stop();
-    m.next = m.patience = this.time + between(11, 17);
-    m.later.length = 0;
-  }
   /** Un projectile passe-t-il à travers quelqu'un ? */
   hitBy(p: THREE.Vector3): boolean {
     const hit = this.struck(p);
@@ -153,13 +151,16 @@ export class Folk extends Company<Who> {
     for (const m of this.minds) {
       this.part(m);
       m.whim = null;
+      m.patience = 0;
+      this.drop(m);
+      m.next = this.time + 12;
       m.later.length = 0;
       m.person.play('recul');
       this.flee(m);
     }
   }
 
-  private flee(m: Mind<Who>): void {
+  private flee(m: Mind<Anyone>): void {
     const { at } = m.person, gap = Math.hypot(at.x - this.eye.x, at.z - this.eye.z);
     const away = ([x, z]: [number, number]) => {
       const dx = x - at.x, dz = z - at.z, d = Math.hypot(dx, dz) || 1;
@@ -180,10 +181,7 @@ export class Folk extends Company<Who> {
     const near = Math.hypot(v.eye.x - HEARTH.x, v.eye.z - HEARTH.z), away = near > FAR;
     if (away) {
       // Loin des yeux : chacun reprendra sa place.
-      for (const m of this.minds) {
-        this.hide(m);
-        m.hailed = false;
-      }
+      for (const m of this.minds) this.hide(m);
       this.watching = false;
       this.errand = null;
       return;
@@ -193,7 +191,7 @@ export class Folk extends Company<Who> {
     if (gift) this.raise(gift);
     if (this.welcome) this.dwell(v, near);
     else this.watch(v, gift);
-    this.animate(dt);
+    this.animate(dt, v);
   }
 
   /** La méfiance : un seul se montre, de loin, et ne vient à la pierre que si l'on s'en écarte. */
@@ -217,6 +215,9 @@ export class Folk extends Company<Who> {
     }
     const gap = Math.hypot(at.x - v.eye.x, at.z - v.eye.z), clear = Math.hypot(SLAB.x - v.eye.x, SLAB.z - v.eye.z);
     p.face = Math.atan2(v.eye.x - at.x, v.eye.z - at.z);
+    // Celui qui se méfie ne te quitte pas des yeux.
+    guard.toward = this.eye;
+    guard.glance = this.time + 1;
     if (gap < (this.errand ? BOLD : WARY) * (v.running ? 1.5 : 1) && !(this.errand === 'prendre')) {
       // Trop près : il recule, sans jamais tourner le dos longtemps.
       this.shy = Math.max(this.shy, this.time + (v.running ? 16 : 7));
@@ -263,7 +264,7 @@ export class Folk extends Company<Who> {
   }
 
   /** Tant qu'on ne lui laisse rien, il va d'un poste à l'autre, et se donne une contenance. */
-  private linger(m: Mind<Who>): void {
+  private linger(m: Mind<Anyone>): void {
     const { at } = m.person;
     if (this.time < m.next) return this.fidget(m);
     m.next = this.time + spell(12, 45);
@@ -285,79 +286,115 @@ export class Folk extends Company<Who> {
     this.onNews('muet');
   }
 
-  /** L'accueil : chacun vaque à sa guise, s'arrête pour qui s'approche, et montre ce qu'il propose. */
+  /** L'accueil : chacun vaque à sa vie, sans se soucier de toi tant que tu ne lui dis rien. */
   private dwell(v: Visitor, near: number): void {
     this.watching = false;
     this.turnDay(v.night);
+    this.wet = v.rain ?? 0;
     for (const m of this.minds) {
-      const p = m.person, { at } = p, places = PLACES[p.who], spot = places[v.night ? 0 : m.spot % places.length];
-      const place = m.stay ?? { x: HEARTH.x + spot[0], z: HEARTH.z + spot[1], yaw: spot[2] };
+      const p = m.person, { at } = p;
       if (!p.group.visible) {
-        // Jamais d'apparition sous les yeux : d'une lisière cachée si l'on est déjà là, à sa place sinon.
-        const from = near > 36 ? ([place.x, place.z] as [number, number]) : this.posts.filter((q) => !this.seen(v, ...q) && Math.hypot(q[0] - v.eye.x, q[1] - v.eye.z) > 9)[0];
+        if (m.leaving) continue;
+        // Jamais d'apparition sous les yeux : d'une lisière cachée si l'on est déjà là, à sa tâche sinon.
+        const hidden = near > 36 && !m.visit, spot = hidden ? this.home(m) : null, from = spot ? ([spot.x, spot.z] as const) : this.gate(v, true);
         if (!from) continue;
-        p.stand(...from, place.yaw);
+        p.stand(from[0], from[1], spot?.yaw ?? Math.atan2(HEARTH.x - from[0], HEARTH.z - from[1]));
         p.group.visible = true;
-        m.next = this.time + spell(8, 35);
-        this.gait(m);
-        this.go(p, place.x, place.z);
+        m.next = this.time + between(0.5, 6);
+        if (m.visit) this.bring(m);
       }
-      const gap = Math.hypot(at.x - v.eye.x, at.z - v.eye.z), face = Math.atan2(v.eye.x - at.x, v.eye.z - at.z);
-      if (gap < 4.2) this.onNews('rencontre');
-      if (gap > 12) m.hailed = false;
-      if (this.along(m, v, near)) continue;
-      if (!m.hailed && gap < m.near) this.hail(m, v);
-      if (gap < m.near + 0.4 && (this.time < m.patience || this.sought(m, v, gap))) {
-        if (m.mate) this.part(m);
-        p.route.stop();
-        m.next = Math.max(m.next, this.time + between(2, 5));
-        p.face = face;
-        this.show(m);
-        continue;
-      }
-      if (this.chatting(m)) continue;
-      if (this.time > m.next) this.wander(m, v);
-      if (p.route.walking) continue;
-      p.face = place.yaw;
-      this.fidget(m, v.night || (!m.stay && m.spot % places.length === 0));
+      if (Math.hypot(at.x - v.eye.x, at.z - v.eye.z) < 4.2) this.onNews('rencontre');
+      if (m.leaving || this.along(m, v, near) || this.listening(m, this.friendly, v.night) || this.chatting(m)) continue;
+      this.carryOn(m, v.night, () => this.chores(m, v.night));
     }
   }
+  private wet = 0;
 
-  /** Il t'a vu : un geste, pas toujours le même ni tout de suite. En chemin, il lui arrive de ne pas s'arrêter. */
-  private hail(m: Mind<Who>, v: Visitor): void {
-    const p = m.person, passing = p.route.walking && dice.roll() < 0.35, sign = passing ? 'oui' : hello(this.friendly, v.running);
-    m.hailed = true;
-    m.patience = passing ? 0 : this.time + spell(7, 22);
-    m.near = between(3, 4.6);
-    this.after(m, between(0.1, 1.1), () => p.play(sign));
+  protected pole(): Matter {
+    return rodItem();
   }
 
-  /** Ce qu'il fait maintenant de sa journée. */
-  private wander(m: Mind<Who>, v: Visitor): void {
-    const p = m.person, { at } = p, gap = Math.hypot(at.x - v.eye.x, at.z - v.eye.z);
-    m.whim = whim(m.temper, { night: v.night, company: gap > m.near && gap < 13, friend: this.friendly }, m.whim);
-    // Le soir, on rentre d'abord.
-    if (v.night && Math.hypot(at.x - HEARTH.x, at.z - HEARTH.z) > 3) m.whim = 'poste';
-    m.next = this.time + spell(16, 60);
-    this.gait(m);
-    if (m.whim === 'suivre' || m.whim === 'montrer') {
-      m.stay = null;
-      m.idle = 0;
-      m.until = this.time + (m.whim === 'suivre' ? spell(18, 45) : 16);
-      return;
+  protected gate(v: Visitor, hidden = false): [number, number] | null {
+    const far = ([x, z]: [number, number]) => Math.hypot(x - v.eye.x, z - v.eye.z), fit = this.posts.filter((q) => !this.seen(v, ...q) && far(q) > 9);
+    return fit[Math.floor(dice.roll() * fit.length)] ?? (hidden || !this.posts.length ? null : this.posts.reduce((a, b) => (far(b) > far(a) ? b : a)));
+  }
+
+  /** Sa place au feu ; un passant s'assoit où il reste de quoi. */
+  private home(m: Mind<Anyone>): { x: number; z: number; yaw: number } {
+    const own = PLACES[m.person.who]?.[0];
+    if (own) return { x: HEARTH.x + own[0], z: HEARTH.z + own[1], yaw: Math.atan2(-own[0], -own[1]) };
+    return this.beside(HEARTH.x, HEARTH.z, 1.5) ?? { x: HEARTH.x + 1.6, z: HEARTH.z + 1.6, yaw: -2.4 };
+  }
+
+  /** Un visiteur pose d'abord ce qu'il apporte, près de la pierre plate. */
+  private bring(m: Mind<Anyone>): void {
+    const spot = this.beside(SLAB.x, SLAB.z, 0.75) ?? this.home(m);
+    m.load = m.visit!.gift;
+    this.bear(m);
+    m.chore = { it: { id: 'offrande', eases: { ouvrage: 1 }, steps: [{ ...spot, long: 4, acts: ['ramasser'], take: null }] }, step: 0, since: 0, until: 0, tries: 0 };
+    m.wants.compagnie = 1;
+  }
+
+  /** Là où l'on pêche : le bord d'eau profonde le plus proche ; et les lisières où l'on trouve du bois. */
+  private bank: Step | null | undefined;
+  private water(): Step | null {
+    if (this.bank !== undefined) return this.bank;
+    let best: Step | null = null, top = ROUND;
+    for (let a = 0; a < 6.28; a += 0.12) for (let r = 6; r < top; r += 0.7) {
+      const x = HEARTH.x + Math.sin(a) * r, z = HEARTH.z + Math.cos(a) * r;
+      if (heightAt(x + Math.sin(a) * 2.6, z + Math.cos(a) * 2.6) > -0.35 || this.closed(x, z, 0.1) || !this.path(HEARTH.x, HEARTH.z + 3, x, z)) continue;
+      [best, top] = [{ x, z, yaw: a, long: 55, rod: true, take: BASES.poisson }, r];
+      break;
     }
-    if (m.whim === 'causer' && this.converse(m, !v.night)) return void (m.stay = v.night ? null : { x: at.x, z: at.z, yaw: at.yaw });
-    if (m.whim === 'flaner' && this.stroll(m, HEARTH.x, HEARTH.z, 9)) return;
-    const places = PLACES[p.who];
-    m.stay = null;
-    m.spot = v.night ? 0 : m.spot + 1 + Math.floor(dice.roll() * (places.length - 1));
-    const [x, z] = places[m.spot % places.length];
-    this.go(p, HEARTH.x + x, HEARTH.z + z);
+    return (this.bank = best);
   }
 
-  /** Un ami t'emboîte le pas, ou vient te montrer du doigt un lieu qui vaut le détour. */
-  private along(m: Mind<Who>, v: Visitor, near: number): boolean {
-    if (m.whim !== 'suivre' && m.whim !== 'montrer') return false;
+  /** Tout ce qui peut l'occuper maintenant. */
+  private chores(m: Mind<Anyone>, night: boolean): Chore[] {
+    const { who } = m.person, fire = this.home(m), chat: Chore = { id: 'causer', eases: { compagnie: 0.85 }, steps: [] };
+    // Le soir, on revient au feu ; on y cause, on s'y chauffe, accroupi ou debout.
+    if (night) return [{ id: 'veillee', eases: { fatigue: 0.5, faim: 0.2, ouvrage: 0.6 }, pull: 1.4, steps: [{ ...fire, long: 45, squat: dice.roll() < 0.7 ? 1 : 0, acts: dice.roll() < 0.5 ? ['chauffe'] : undefined }] }, chat];
+    const dry = this.wet > 0.35 ? 0.3 : 1, all: Chore[] = [chat], add = (id: string, eases: Chore['eases'], pull: number, ...steps: (Step | null | undefined)[]) => {
+      if (steps.every((s) => !!s)) all.push({ id, eases, pull, steps: steps as Step[] });
+    };
+    const edge = () => {
+      const q = this.posts[Math.floor(dice.roll() * this.posts.length)];
+      return q && { x: q[0], z: q[1], yaw: Math.atan2(q[0] - HEARTH.x, q[1] - HEARTH.z) };
+    };
+    const field = (low = 7, high = 20) => {
+      const c = this.corner(HEARTH.x, HEARTH.z, low, high, (x, z) => !this.taken(x, z, m));
+      return c && { ...c, yaw: dice.roll() * 6.283 };
+    };
+    const rack = () => {
+      const [x, z] = RACKS[Math.floor(dice.roll() * RACKS.length)];
+      return this.beside(HEARTH.x + x, HEARTH.z + z, 0.85);
+    };
+    const with_ = <T extends object>(s: { x: number; z: number; yaw: number } | null | undefined, more: T) => s && { ...s, ...more };
+    const seat = PLACES[who]?.[1], own = seat ? { x: HEARTH.x + seat[0], z: HEARTH.z + seat[1], yaw: seat[2] } : fire;
+    add('repas', { faim: 1, fatigue: 0.15 }, 1, { ...fire, long: 22, squat: 1, acts: ['mange'] });
+    add('repos', { fatigue: 0.9 }, 1, { ...own, long: 30, squat: dice.roll() < 0.6 ? 1 : 0 });
+    add('tour', { curiosite: 0.9, fatigue: -0.05 }, dry, with_(field(9, 24), { long: 16, acts: ['visiere', 'hanches'] as Step['acts'] }));
+    if (this.wet > 0.35) add('abri', { fatigue: 0.5, ouvrage: 0.3 }, 2.4, with_(this.beside(HEARTH.x - 3.7, HEARTH.z - 2.4, 1.75), { long: 35, acts: ['bras'] as Step['acts'] }));
+    if (who === 'pecheur') {
+      add('peche', { ouvrage: 0.9 }, dry * 1.2, this.water(), with_(rack(), { long: 9, acts: ['etend', 'noue'] as Step['acts'], take: null }));
+      add('filets', { ouvrage: 0.75 }, 1, with_(rack(), { long: 26, acts: ['noue', 'pince'] as Step['acts'] }));
+    }
+    if (who === 'vanniere') {
+      add('frondes', { ouvrage: 0.95 }, dry * 1.2, with_(edge(), { long: 12, acts: ['tranche', 'ramasser'] as Step['acts'], take: BASES.fougere }), { ...own, long: 34, squat: 1, acts: ['noue', 'etend'], take: null });
+      add('terre', { ouvrage: 0.75 }, 1, { ...own, long: 28, squat: 1, acts: ['petrit', 'essuie'] });
+    }
+    if (who === 'ancienne') {
+      add('feu', { ouvrage: 0.7, fatigue: 0.2 }, 1.1, { ...fire, long: 20, squat: 1, acts: ['souffle', 'chauffe'] });
+      add('herbes', { ouvrage: 0.95 }, dry, with_(field(6, 13), { long: 7, acts: ['ramasser'] as Step['acts'], take: BASES.fougere }), with_(field(6, 13), { long: 7, acts: ['ramasser'] as Step['acts'] }), { ...own, long: 20, squat: 1, acts: ['petrit'], take: null });
+      add('sechoir', { ouvrage: 0.7 }, dry, with_(rack(), { long: 18, acts: ['etend', 'pince'] as Step['acts'] }));
+    }
+    if (who === 'pecheur' || who === 'vanniere') add('bois', { ouvrage: 0.8 }, dry * 0.9, with_(edge(), { long: 6, acts: ['ramasser'] as Step['acts'], take: BASES.bois }), with_(this.beside(HEARTH.x, HEARTH.z, 1.35), { long: 4, acts: ['ramasser'] as Step['acts'], take: null }));
+    return all;
+  }
+
+  /** Après l'avoir salué : un ami fait quelques pas avec toi, ou te montre du doigt un lieu qui vaut le détour. */
+  private along(m: Mind<Anyone>, v: Visitor, near: number): boolean {
+    if (!m.whim) return false;
     if (this.time > m.until || near > 24 || v.night) {
       m.whim = null;
       m.next = this.time;
@@ -366,22 +403,18 @@ export class Folk extends Company<Who> {
     const p = m.person, there = this.escort(m, m.whim === 'suivre' ? 2.1 : 2.6);
     if (!there || m.whim === 'suivre') return true;
     const to = dice.roll() < 0.6 ? RUINS : VOLCANO, yaw = Math.atan2(to.x - p.at.x, to.z - p.at.z);
-    // Il se tourne vers le lieu, le bras tendu, puis revient à toi.
-    m.whim = 'poste';
-    m.hailed = true;
-    m.patience = 0;
-    m.next = this.time + 9;
-    m.stay = { x: p.at.x, z: p.at.z, yaw };
-    p.face = yaw;
+    // Il se tourne vers le lieu, le bras tendu, puis retourne à ses affaires.
+    m.whim = null;
+    m.chore = { it: { id: 'montrer', eases: { compagnie: 0.4 }, steps: [{ x: p.at.x, z: p.at.z, yaw, long: 5 }] }, step: 0, since: 0, until: 0, tries: 0 };
     this.after(m, 1.1, () => p.play('designe'));
     this.after(m, 4.4, () => p.play('oui'));
     return true;
   }
 
-  /** Ce qu'il propose, tenu bien en vue. */
-  private show(m: Mind<Who>): void {
-    const { matter } = this.meeting.ware(m.person.who);
-    if (m.shown === matter.key || m.person.busy) return;
+  /** Ce qu'il propose, tenu bien en vue le temps que vous parlez. */
+  private show(m: Mind<Anyone>): void {
+    const { matter } = this.meeting.ware(m.person.who as Who);
+    if (m.shown === matter.key) return;
     m.shown = matter.key;
     const object = this.items.mesh(matter);
     object.traverse((o) => (o.castShadow = true));

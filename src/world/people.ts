@@ -197,6 +197,10 @@ export class Person<S extends Soul = Soul> {
   /** Allure voulue, en mètres par seconde ; et vers quoi se tourner à l'arrêt. */
   pace = 1;
   face: number | null = null;
+  /** Ce qu'il regarde ; nul : devant soi, à sa tâche. */
+  gaze: THREE.Vector3 | null = null;
+  /** Accroupi : de combien le bassin descend, en mètres. */
+  squat = 0;
   private readonly stride: Stride;
   /** Écart des pieds, de part et d'autre du corps. */
   private readonly width: number;
@@ -251,8 +255,9 @@ export class Person<S extends Soul = Soul> {
     const y = Person.floor(at.x, at.z), s = Math.sin(at.yaw), c = Math.cos(at.yaw);
     group.position.set(at.x, y, at.z);
     group.rotation.y = at.yaw;
-    const pose = stride.pose((left, z) => clamp(Person.floor(at.x + s * z + c * (left ? this.width : -this.width), at.z + c * z - s * (left ? this.width : -this.width)) - y, -0.25, 0.25), crouch);
+    const pose = stride.pose((left, z) => clamp(Person.floor(at.x + s * z + c * (left ? this.width : -this.width), at.z + c * z - s * (left ? this.width : -this.width)) - y, -0.25, 0.25), crouch, crouch * 0.42);
     b.root.position.y = this.rest('root').y - pose.sink;
+    b.root.position.z = this.rest('root').z - crouch * 0.42;
     for (const [k, leg] of [['L', pose.left], ['R', pose.right]] as const) {
       b[`upperleg01${k}`].rotation.x = leg.thigh;
       b[`lowerleg01${k}`].rotation.x = leg.shin;
@@ -353,23 +358,23 @@ export class Person<S extends Soul = Soul> {
     if (this.sign && (this.sign.t += dt) > sign!.seconds) this.sign = null;
     const on = this.sign ? this.sign.t : 0, show = this.sign ? sign! : null;
     this.bow = ease(this.bow, show?.bow ?? 0, 5, dt);
-    this.crouch = ease(this.crouch, show?.crouch ?? 0, 5, dt);
+    this.crouch = ease(this.crouch, Math.max(show?.crouch ?? 0, this.squat), this.squat ? 2.6 : 4, dt);
     this.nod = ease(this.nod, show?.nod?.(on) ?? 0, 10, dt);
     this.shake = ease(this.shake, show?.shake?.(on) ?? 0, 10, dt);
     const step = this.walk(dt, blocked, this.crouch), still = 1 - step, { swing } = this;
     const t = (this.time += dt), b = this.bones, p = this.group.position;
     const headY = p.y + b.head.getWorldPosition(new THREE.Vector3()).y - p.y;
-    const dx = eye.x - p.x, dz = eye.z - p.z, far = Math.hypot(dx, dz);
-    this.detail(far);
+    this.detail(Math.hypot(eye.x - p.x, eye.z - p.z));
+    const aim = this.gaze ?? eye, dx = aim.x - p.x, dz = aim.z - p.z, far = Math.hypot(dx, dz);
     const side = wrap(Math.atan2(dx, dz) - this.group.rotation.y);
-    const heed = far < 9 && Math.abs(side) < 1.75;
+    const heed = !!this.gaze && far < 30 && Math.abs(side) < 1.75;
     // Le regard va d'un point à l'autre par petits sauts, la tête suit avec retard.
     if (t > this.next) {
       this.next = t + 0.7 + Math.abs(Math.sin(t * 91.7 + this.seed)) * (heed ? 2.4 : 4);
       const s = heed ? 0.05 : 0.55;
       this.wander = [Math.sin(t * 37.1 + this.seed) * s, Math.sin(t * 53.3) * s * 0.3];
     }
-    const wantYaw = (heed ? side : 0) + this.wander[0], wantPitch = (heed ? Math.atan2(headY + 0.06 - eye.y, far) : 0.08) + this.wander[1];
+    const wantYaw = (heed ? side : 0) + this.wander[0], wantPitch = (heed ? Math.atan2(headY + 0.06 - aim.y, far) : 0.08 + Math.min(0.25, this.squat * 0.5)) + this.wander[1];
     this.yaw = ease(this.yaw, clamp(wantYaw * 0.82, -1.1, 1.1), 3.2, dt);
     this.pitch = ease(this.pitch, clamp(wantPitch * 0.8, -0.4, 0.5), 3.2, dt);
     const turn = (name: string, x: number, y: number, z: number) => b[name].rotation.set(x, y, z);
@@ -384,7 +389,7 @@ export class Person<S extends Soul = Soul> {
       b[`upperleg01${s}`].rotation.y = -lean * 0.03 * still + swing * 0.07;
       b[`upperleg01${s}`].rotation.z = -sway * 0.026 * still - over * 0.017;
     }
-    turn('spine04', 0.012 + step * 0.03 + this.bow * 0.6, swing * 0.05, -sway * 0.02 * still);
+    turn('spine04', 0.012 + step * 0.03 + this.bow * 0.6 + this.crouch * 0.75, swing * 0.05, -sway * 0.02 * still);
     turn('spine02', -0.012 + breath * 0.011 + this.bow * 0.4, this.yaw * 0.08 + swing * 0.07, -sway * 0.012 * still);
     turn('spine01', breath * -0.008, this.yaw * 0.08 + swing * 0.03, 0);
     turn('neck01', this.pitch * 0.25, this.yaw * 0.24, sway * 0.02);

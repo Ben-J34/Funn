@@ -33,17 +33,6 @@ export function temper(who: Who | Guest): Temper {
   return { brisk: n.brisk * between(0.9, 1.1), roam: n.roam * some(), chat: n.chat * some(), fidget: n.fidget * some(), habits: n.habits };
 }
 
-/** Ce qu'il fait ensuite : tenir son poste, flâner, aller causer, t'accompagner, te montrer quelque chose. */
-export type Whim = 'poste' | 'flaner' | 'causer' | 'suivre' | 'montrer';
-export function whim(t: Temper, now: { night: boolean; company: boolean; friend: boolean }, last: Whim | null): Whim {
-  // La nuit, on reste au feu ; on y cause, sans se lever.
-  const w: Partial<Record<Whim, number>> = now.night
-    ? { poste: 3, causer: 2 * t.chat }
-    : { poste: 5, flaner: 2.4 * t.roam, causer: 2.2 * t.chat, ...(now.friend && now.company && { suivre: 1.6 * t.roam, montrer: 1.3 * t.chat }) };
-  // Rester à son poste deux fois de suite n'étonne personne ; le reste ne se répète pas.
-  return pick(w, last === 'poste' ? null : last) ?? 'poste';
-}
-
 /** Une durée qui n'est jamais la même : souvent courte, parfois longue. */
 export const spell = (low: number, high: number): number => low + (high - low) * dice.roll() ** 1.8;
 

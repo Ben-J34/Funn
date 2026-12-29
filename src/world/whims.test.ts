@@ -1,9 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { rng } from '../core/noise';
-import { FOLK } from '../survival/meeting';
-import { GUESTS } from '../survival/village';
 import { SIGNS } from './signs';
-import { dice, hello, pick, reply, spell, talk, temper, whim, type Whim } from './whims';
+import { dice, hello, pick, reply, spell, talk } from './whims';
 
 afterEach(() => void (dice.roll = Math.random));
 
@@ -19,24 +17,6 @@ it('ne refait pas deux fois de suite la même manie, et suit les poids', () => {
   expect(count.a).toBeGreaterThan(count.b);
   expect(count.b).toBeGreaterThan(count.c);
   expect(pick({ a: 1 }, 'a')).toBe('a');
-});
-
-it('mène chacun de plusieurs façons, mais la nuit tous restent au feu', () => {
-  dice.roll = rng(9);
-  for (const who of [...FOLK, ...GUESTS]) {
-    const t = temper(who), day = new Set<Whim>(), night = new Set<Whim>();
-    let last: Whim | null = null;
-    for (let i = 0; i < 200; i++) {
-      day.add((last = whim(t, { night: false, company: true, friend: true }, last)));
-      night.add(whim(t, { night: true, company: true, friend: true }, null));
-    }
-    expect([who, day.size]).toEqual([who, 5]);
-    expect([...night].sort()).toEqual(['causer', 'poste']);
-    // Un inconnu ne t'emboîte pas le pas.
-    for (let i = 0; i < 100; i++) expect(['suivre', 'montrer']).not.toContain(whim(t, { night: false, company: true, friend: false }, null));
-    expect(t.brisk).toBeGreaterThan(0.6);
-    expect(t.brisk).toBeLessThan(1.3);
-  }
 });
 
 it('ne demande que des gestes qui existent', () => {

@@ -3,8 +3,12 @@ import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { assemble } from '../craft/assemble';
 import { BASES, type Matter } from '../craft/matter';
 import { PLOT } from '../survival/garden';
+import { FOLK, type Who } from '../survival/meeting';
+import { visitOf } from '../survival/ties';
 import { GUESTS, type Guest, type Village } from '../survival/village';
 import { Camp, type Structure } from './camp';
+import { Folk } from './folk';
+import { HEARTH } from './grande';
 import { Settlers, type Word } from './hamlet';
 import { setIsle } from './isle';
 import { rng } from '../core/noise';
@@ -39,16 +43,7 @@ function scene(o: { food?: number; village?: Village; days?: number; without?: s
   put(PLOT, -5, -11);
   for (const x of [-9, -13, 9, 13]) put(tente, x, -9);
   if (o.food) camp.built.find((s) => s.stash)?.stash!.add(poisson, o.food);
-  const people = GUESTS.map((who) => {
-    const at: Walker = { x: 0, z: 0, yaw: 0, speed: 0 }, route = new Route(), signs: string[] = [];
-    const p = {
-      who, at, route, signs, group: new THREE.Group(), pace: 1, face: null as number | null, busy: false, rod: false,
-      stand: (x: number, z: number, yaw: number) => void Object.assign(at, { x, z, yaw }), hold: (r: unknown) => void (p.rod = !!r), carry: () => {},
-      play: (s: string) => (signs.push(s), 1.5),
-      update: (dt: number, _: unknown, blocked: (x: number, z: number) => boolean) => void route.update(at, dt, p.pace, blocked, p.face),
-    };
-    return p;
-  });
+  const people = GUESTS.map((who) => body(who));
   const town = new Settlers(items, (x, z, r) => camp.closed(x, z, r), camp, async () => people as unknown as Person<Guest>[], o.village, o.days ?? 10), words: Word[] = [];
   town.onWord = (w) => void words.push(w);
   const eye = new THREE.Vector3(X, 0, SEA - 9), forward = new THREE.Vector3(0, 0, 1), clock = { days: o.days ?? 10, night: false, friend: true };
@@ -59,6 +54,17 @@ function scene(o: { food?: number; village?: Village; days?: number; without?: s
     }
   };
   return { town, camp, people, words, eye, forward, live, clock, of: (who: Guest) => people.find((p) => p.who === who)! };
+}
+/** Une silhouette vide, aux vrais pas. */
+function body<W extends Who | Guest>(who: W) {
+  const at: Walker = { x: 0, z: 0, yaw: 0, speed: 0 }, route = new Route(), signs: string[] = [];
+  const p = {
+    who, at, route, signs, group: new THREE.Group(), pace: 1, face: null as number | null, busy: false, rod: false,
+    stand: (x: number, z: number, yaw: number) => void Object.assign(at, { x, z, yaw }), hold: (r: unknown) => void (p.rod = !!r), carry: () => {}, squat: 0, gaze: null as unknown,
+    play: (s: string) => (signs.push(s), 1.5),
+    update: (dt: number, _: unknown, blocked: (x: number, z: number) => boolean) => void route.update(at, dt, p.pace, blocked, p.face),
+  };
+  return p;
 }
 /** Des matières sans texture, pour que les ouvrages se bâtissent hors de la page. */
 function fake() {
@@ -125,8 +131,7 @@ it.each([7, 40, 47, 48, 57])('tient chacun à son métier le jour, et tous au fe
   await Promise.resolve();
   s.live(2);
   const jetty = s.camp.built.find((o) => o.matter.plan === 'ponton')!, end = s.camp.from(jetty, 0, JETTY.long - 0.5), p = s.of('passeur');
-  expect(Math.hypot(p.at.x - end[0], p.at.z - end[1])).toBeLessThan(0.6);
-  expect(p.rod).toBe(true);
+  let fishing = 0;
   // Une bonne journée : chacun va et vient sans jamais se retrouver dans l'eau ni dans un mur.
   for (let i = 0; i < 240; i++) {
     s.live(1);
@@ -134,7 +139,12 @@ it.each([7, 40, 47, 48, 57])('tient chacun à son métier le jour, et tous au fe
       const dry = s.camp.deckAt(q.at.x, q.at.z) !== null || heightAt(q.at.x, q.at.z) > 0.2;
       expect([q.who, q.group.visible, dry, s.camp.closed(q.at.x, q.at.z, 0.2)]).toEqual([q.who, true, true, false]);
     }
+    if (p.rod) {
+      fishing++;
+      expect(Math.hypot(p.at.x - end[0], p.at.z - end[1])).toBeLessThan(1.6);
+    }
   }
+  expect(fishing).toBeGreaterThan(20);
   expect(s.of('charpentier').signs).toContain('tranche');
   expect(s.of('semeuse').signs).toContain('ramasser');
   s.clock.night = true;
@@ -171,3 +181,45 @@ it('ferme les murs d’une cabane inachevée', () => {
   for (let i = 0; i < 30; i++) s.live(1.1, 0.9);
   expect(s.camp.state(cabin).walls).toBe(3);
 });
+
+it('reçoit et rend des visites : on part, on arrive, on revient, sans jamais paraître sous les yeux', async () => {
+  let far = 0, near = 0;
+  for (const day of Array.from({ length: 14 }, (_, i) => i + 10)) {
+    const visit = visitOf(day, settled(...GUESTS).folk);
+    if (!visit) continue;
+    dice.roll = rng(day);
+    const s = scene({ food: 20, village: { ...settled(...GUESTS), seen: visit.from - 0.01 }, days: visit.from - 0.005 }), others = FOLK.map((w) => body(w));
+    const folk = new Folk(others as unknown as Person<Who>[], { pickups: [], groundAt: heightAt, mesh: () => new THREE.Group() } as unknown as Items, () => false, { trust: 1, credit: {}, turn: {} });
+    s.town.friends = folk;
+    s.eye.set(X - 1, 0, SEA - 26);
+    s.live(1.2);
+    await Promise.resolve();
+    const all = [...others, ...s.people], who = all.find((p) => p.who === visit.who)!, was = new Map(all.map((p) => [p, p.group.visible]));
+    const run = (seconds: number) => {
+      for (let i = 0; i < seconds * 5; i++) {
+        folk.update(0.2, { eye: s.eye, forward: s.forward, running: false, night: false });
+        s.live(0.2);
+        for (const p of all) {
+          const d = Math.hypot(p.at.x - s.eye.x, p.at.z - s.eye.z), ahead = (p.at.z - s.eye.z) * s.forward.z > d * 0.45;
+          if (p.group.visible !== was.get(p) && d < 30 && i > 20) expect(ahead, `${p.who}, jour ${day}`).toBe(false);
+          was.set(p, p.group.visible);
+        }
+      }
+    };
+    run(8);
+    s.clock.days = visit.from + 0.01;
+    run(130);
+    const home = visit.to === 'village' ? s.town : folk;
+    expect(home.here(visit.who), `jour ${day}`).not.toBeNull();
+    if (visit.to === 'village') {
+      expect([who.group.visible, Math.hypot(who.at.x - X, who.at.z - SEA) < 45]).toEqual([true, true]);
+      near++;
+    } else far++;
+    s.clock.days = visit.until + 0.01;
+    run(130);
+    expect(home.here(visit.who), `jour ${day}`).toBeNull();
+  }
+  expect(near).toBeGreaterThan(2);
+  expect(far).toBeGreaterThan(0);
+  expect(HEARTH.x).toBeGreaterThan(0);
+}, 30000);

@@ -63,9 +63,9 @@ export class Stride {
     return { z: travel * (down ? AHEAD - t : AHEAD - 1 + smooth(t)) + z, y: y + (down ? 0 : Math.sin(Math.PI * t) * 0.045 * k), pitch, down };
   }
 
-  /** `ground(z)` : hauteur du sol sous un pied situé à `z` mètres devant le corps, relative au corps ; à gauche puis à droite. `crouch` : genoux pliés, en mètres. */
-  pose(ground: (left: boolean, z: number) => number = () => 0, crouch = 0): Pose {
-    const { hip, knee, ankle } = this.limbs;
+  /** `ground(z)` : hauteur du sol sous un pied situé à `z` mètres devant le corps, relative au corps ; à gauche puis à droite. `crouch` : genoux pliés, en mètres ; `back` : bassin reculé d'autant, pour garder l'équilibre. */
+  pose(ground: (left: boolean, z: number) => number = () => 0, crouch = 0, back = 0): Pose {
+    const { hip: rest, knee: bent, ankle } = this.limbs, hip = [rest[0], rest[1] - back], knee = [bent[0], bent[1] - back];
     const L1 = Math.hypot(knee[0] - hip[0], knee[1] - hip[1]), L2 = Math.hypot(ankle[0] - knee[0], ankle[1] - knee[1]);
     const a1 = Math.atan2(knee[1] - hip[1], hip[0] - knee[0]), a2 = Math.atan2(ankle[1] - knee[1], knee[0] - ankle[0]);
     const feet = [true, false].map((left) => {
