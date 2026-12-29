@@ -60,6 +60,15 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
   padding: 10px 16px; border-radius: 6px; background: var(--panel); opacity: 0; transition: opacity 0.3s; pointer-events: none;
 }
 #toast.on { opacity: 1; }
+#era {
+  position: fixed; inset: 0; z-index: 3; display: grid; align-content: center; justify-items: center; gap: 10px; padding: 0 24px 12vh; text-align: center; opacity: 0; pointer-events: none;
+  background: radial-gradient(ellipse 90% 60% at 50% 44%, rgb(10 14 17 / 0.72), rgb(10 14 17 / 0.3) 62%, transparent);
+}
+#era.on { animation: era 8.5s ease both; }
+#era strong { font: 400 clamp(30px, 5.4vw, 54px)/1.1 Georgia, serif; letter-spacing: 0.02em; text-wrap: balance; }
+#era p { margin: 0; max-width: 34em; font: italic 400 17px/1.45 Georgia, serif; text-wrap: balance; }
+#era small { margin-top: 6px; font-size: 14px; color: var(--ember); }
+@keyframes era { 0%, 100% { opacity: 0; } 14%, 84% { opacity: 1; } }
 #bag { position: fixed; left: 50%; bottom: calc(110px + var(--safe-b)); transform: translateX(-50%); display: flex; gap: 14px; font-size: 14px; text-shadow: 0 1px 3px #000a; pointer-events: none; white-space: nowrap; }
 #bag { opacity: 0; transition: opacity 0.4s; }
 #bag.on { opacity: 1; }
@@ -227,6 +236,16 @@ body:has(#intro:not(.gone)) :is(#stats, #toast) { z-index: 11; }
 #bench .day h3 { margin: 8px 0 4px; font: 400 17px/1.2 Georgia, serif; color: var(--ink); }
 .day p { margin: 3px 0 0; font-size: 14px; color: var(--dim); }
 .idea .ripe { margin: 6px 0 0; font-size: 14px; color: var(--ember); }
+.era { container-type: inline-size; padding: 2px 0 14px; }
+@container (max-width: 520px) { .era .knacks { grid-template-columns: 1fr; } }
+.era strong { display: block; font: 400 22px/1.2 Georgia, serif; }
+.era > p { margin: 4px 0 0; font-size: 14px; font-style: italic; color: var(--dim); }
+.era > i { display: block; height: 3px; margin: 9px 0 2px; border-radius: 2px; background: linear-gradient(90deg, var(--ember) calc(var(--v) * 100%), rgb(233 235 232 / 0.14) 0); }
+#bench .era h3 { margin: 14px 0 8px; font: 400 17px/1.25 Georgia, serif; color: var(--ember); }
+.knacks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.knacks button { display: grid; align-content: start; gap: 3px; min-height: 64px; padding: 10px 12px; text-align: left; border-color: var(--ember); background: rgb(240 163 94 / 0.1); }
+.knacks b { font: 400 17px/1.2 Georgia, serif; }
+.knacks span { font-size: 14px; line-height: 1.35; color: var(--dim); }
 .idea { position: relative; padding: 14px 0; border-top: 1px solid var(--line); }
 .idea > small { float: right; margin: 3px 0 0 10px; font-size: 12px; color: var(--dim); }
 .idea strong { font: 400 19px/1.2 Georgia, serif; }

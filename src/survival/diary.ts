@@ -4,7 +4,7 @@ import { seasonOf, type Season } from './seasons';
  * Le journal : l'île se raconte toute seule, un feuillet par jour où il s'est passé quelque chose.
  * On y revient pour se souvenir ; il ne demande jamais rien. Ni Three.js ni page web.
  */
-export const KINDS = ['mer', 'saison', 'signe', 'trouve', 'bati', 'vu', 'prise', 'present', 'froid'] as const;
+export const KINDS = ['ere', 'mer', 'saison', 'signe', 'trouve', 'bati', 'vu', 'prise', 'present', 'froid'] as const;
 export type Kind = (typeof KINDS)[number];
 export interface Leaf { day: number; notes: [Kind, string][] }
 
@@ -15,6 +15,7 @@ const NOTES = 24;
 const both = (all: string[]): string => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} et ${all.at(-1)}`);
 /** Comment chaque sorte de souvenir s'écrit, une fois la journée réunie. */
 const TELL: Record<Kind, (all: string[]) => string> = {
+  ere: (all) => `Ce jour-là a commencé ${both(all)}.`,
   mer: (all) => all.join(' '),
   saison: (all) => all.at(-1)!,
   signe: (all) => all.join(' '),
@@ -47,8 +48,8 @@ export class Diary {
   }
 
   /** Ce qu'il faut savoir en revenant : où l'on en était, et ce qui attend. */
-  recap(days: number, waiting: string[]): string {
-    const last = this.leaves.at(-1), start = `Jour ${Math.floor(days) + 1}, ${SAID[seasonOf(days)]}.`;
+  recap(days: number, waiting: string[], era = ''): string {
+    const last = this.leaves.at(-1), start = `${era && `${era}. `}Jour ${Math.floor(days) + 1}, ${SAID[seasonOf(days)]}.`;
     const past = last ? ` ${last.day === Math.floor(days) ? 'Aujourd’hui' : last.day === Math.floor(days) - 1 ? 'Hier' : 'La dernière fois'}, ${low(tell(last).slice(-2).join(' '))}` : '';
     return `${start}${past}${waiting.length ? ` ${waiting.join(' ')}` : ''}`;
   }

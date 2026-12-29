@@ -6,6 +6,7 @@ import { BRANCHES, PLANS, ROLE_INFO, begins, discovery, fits, formula, gather, h
 import { PROPERTIES, USES, type Matter, type Property, type Use } from '../craft/matter';
 import { FAMILIES, FAMILY_LABELS, byProperty, familyOf, sorted } from '../craft/sort';
 import { REALMS, isFish, weight, type BeastId, type Page as Page_ } from '../survival/bestiary';
+import { KNACKS, type Knack } from '../survival/eras';
 import { read, write } from '../survival/save';
 import type { Thumbs } from './thumbs';
 
@@ -77,6 +78,9 @@ export interface BenchActions {
   beasts: ReadonlyMap<BeastId, Page_>;
   /** Le journal, du plus récent au plus ancien. */
   diary(): { title: string; lines: string[] }[];
+  /** L'époque où l'on est, le chemin vers la suivante, et les tours de main : ceux qu'on a, ceux qui se proposent. */
+  era(): { name: string; share: number; scent: string; offer: readonly Knack[]; have: readonly Knack[] };
+  learn(k: Knack): void;
   /** Combien de fois on a réfléchi à chaque pressentiment ; gardé avec la partie. */
   pondered: Map<DiscoveryId, number>;
   portray(el: HTMLElement, id: BeastId): void;
@@ -174,7 +178,7 @@ export class Bench {
 
   /** Nombre d'idées que le carnet n'a pas encore montrées. */
   get news(): number {
-    return this.ideas().filter((d) => !this.told.has(d.id)).length;
+    return this.ideas().filter((d) => !this.told.has(d.id)).length + (this.actions.era().offer.length ? 1 : 0);
   }
 
   /** Les idées que le sac permet déjà ; rien si l'on ne veut pas d'aide. */
@@ -515,7 +519,7 @@ export class Bench {
 
   /** Tout ce que l'on pressent, réuni : c'est là qu'on vient chercher quoi faire. */
   private musings(ideas: Discovery[]): HTMLElement[] {
-    const out: HTMLElement[] = [el('p', this.actions.almanac(), 'almanac')], news = this.actions.chronicle(), stacks = this.reach();
+    const out: HTMLElement[] = [this.epoch(), el('p', this.actions.almanac(), 'almanac')], news = this.actions.chronicle(), stacks = this.reach();
     if (news) out.push(el('p', news, 'almanac'));
     out.push(this.helper());
     if (!ideas.length) out.push(el('p', 'Aucune idée pour l’instant. Ramasse, assemble, observe : il en viendra.', 'none'));
@@ -529,6 +533,31 @@ export class Bench {
     // Lues : elles ne seront plus signalées la prochaine fois.
     for (const d of ideas) this.told.add(d.id);
     return out;
+  }
+
+  /** L'époque : son nom, ce qui annonce la suivante, et le tour de main à garder s'il y en a un à choisir. */
+  private epoch(): HTMLElement {
+    const { name, share, scent, offer, have } = this.actions.era(), box = el('section', '', 'era');
+    box.append(el('strong', name));
+    if (share > 0) {
+      const way = el('i');
+      way.style.setProperty('--v', share.toFixed(2));
+      box.append(way);
+    }
+    // Sans aide, on ne souffle rien de ce qui vient.
+    if (this.aid) box.append(el('p', scent));
+    if (offer.length) {
+      const row = el('div', '', 'knacks');
+      for (const k of offer) {
+        const b = button('', () => this.after(() => this.actions.learn(k))), n = have.filter((h) => h === k).length;
+        b.append(el('b', n ? `${KNACKS[k][0]}, encore` : KNACKS[k][0]), el('span', KNACKS[k][1]));
+        row.append(b);
+      }
+      box.append(el('h3', 'Tes mains ont appris. Que gardes-tu ?'), row);
+    }
+    const mine = [...new Set(have)];
+    if (mine.length) box.append(el('p', `Tours de main : ${mine.map((k) => KNACKS[k][0].toLowerCase() + (have.filter((h) => h === k).length > 1 ? ` (${have.filter((h) => h === k).length} fois)` : '')).join(', ')}.`));
+    return box;
   }
 
   /** Réglage de l'aide : combien d'indices au plus pour chaque création. */

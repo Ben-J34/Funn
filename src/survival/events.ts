@@ -7,7 +7,7 @@ import { seasonOf, type Season } from './seasons';
  * une pluie d'étoiles. Comme le reste du temps, tout se déduit de `days` : même jour, même surprise.
  * Chacun s'annonce par un signe, et aucun ne prend rien à personne. Sans Three.js.
  */
-export const EVENTS = ['echouage', 'banc', 'maree', 'etoiles'] as const;
+export const EVENTS = ['echouage', 'banc', 'maree', 'etoiles', 'natte'] as const;
 export type EventId = (typeof EVENTS)[number];
 
 /** `n` le distingue des autres du même genre ; le signe paraît à `omen`, l'événement va de `from` à `to`. */
@@ -19,9 +19,10 @@ const ODDS: Record<EventId, Record<Season, number>> = {
   banc: { claire: 0.75, rousse: 0.85, brumes: 1, pluies: 0.85 },
   maree: { claire: 0.6, rousse: 0.5, brumes: 0.45, pluies: 0.65 },
   etoiles: { claire: 0.55, rousse: 0.8, brumes: 0.25, pluies: 0.6 },
+  natte: { claire: 0.7, rousse: 0.75, brumes: 0.4, pluies: 0.5 },
 };
 /** Chaque chose arrive une première fois de bonne heure, pour qu'on la connaisse. */
-const FIRST: Record<EventId, number> = { echouage: 1, banc: 1, maree: 2, etoiles: 0 };
+const FIRST: Record<EventId, number> = { echouage: 1, banc: 1, maree: 2, etoiles: 0, natte: 2 };
 
 /** Durées, en jours. */
 const LEFT_ASHORE = 1.8, SHOAL = 0.14, FALL = 0.045, LOW = 0.16, RISE = 0.06, SHOWER = 0.12, STONE = 0.95;
@@ -75,9 +76,16 @@ function shower(day: number): Happening | null {
   return comes('etoiles', day, day) && clear(day) ? { id: 'etoiles', n: day, omen: from - 0.03, from, to: from + STONE } : null;
 }
 
+/** Une pirogue au mouillage, une natte sur la plage : elle passe la nuit et repart au matin. */
+function visit(day: number): Happening | null {
+  if (!comes('natte', day, day)) return null;
+  const from = day + 0.16 + 0.2 * chance(day, 17);
+  return { id: 'natte', n: day, omen: from - 0.03, from, to: day + 0.98 };
+}
+
 /** L'événement d'un genre en cours ou qui s'annonce ; le plus récent s'il y en a deux. */
 export function eventAt(id: EventId, days: number): Happening | null {
-  const day = Math.floor(days), make = { echouage: wreckage, banc: shoal, maree: springTide, etoiles: shower }[id];
+  const day = Math.floor(days), make = { echouage: wreckage, banc: shoal, maree: springTide, etoiles: shower, natte: visit }[id];
   const last = id === 'echouage' ? Math.floor(days * STORMS) + 1 : day + 1;
   for (let n = last; n >= 0 && n > last - 7; n--) {
     const h = make(n);
@@ -112,7 +120,7 @@ export type WreckId = 'caisse' | 'tonneau' | 'voile';
 export function washedUp(h: Happening, what: WreckId): Haul {
   if (what === 'voile') return [['toile', 3]];
   const r = lot(h, what === 'caisse' ? 1 : 2);
-  if (what === 'caisse') return [['loupe', 1], r < 0.5 ? ['fer', 3] : ['cuivre', 2]];
+  if (what === 'caisse') return [['loupe', 1], r < 0.35 ? ['fer', 3] : r < 0.7 ? ['cuivre', 2] : ['etain', 2]];
   return r < 0.5 ? [['resine', 3], ['fer', 1]] : [['sel', 3], ['fer', 1]];
 }
 
@@ -129,6 +137,7 @@ export const OMENS: Record<EventId, string> = {
   banc: 'Des oiseaux tournent au-dessus de l’eau, toujours au même endroit.',
   maree: 'Le ressac s’éloigne. La mer se retire, bien plus loin que d’ordinaire.',
   etoiles: 'Une lueur file au-dessus de la mer, sans un bruit. Puis une autre.',
+  natte: 'Une pirogue a mouillé au large, sans accoster. Sur la plage, quelque chose est déroulé.',
 };
 /** Ce qu'en garde le journal. */
 export const TRACES: Record<EventId, string> = {
@@ -136,5 +145,6 @@ export const TRACES: Record<EventId, string> = {
   banc: 'Un banc a tourné tout le jour devant la plage.',
   maree: 'La mer s’est retirée très loin, puis elle est revenue.',
   etoiles: 'Il a plu des étoiles, et l’une est tombée ici.',
+  natte: 'Une pirogue est venue, une natte s’est déroulée sur la plage.',
 };
 export const FLOOD = 'Un grondement, au large. La mer revient.';

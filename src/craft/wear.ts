@@ -42,7 +42,7 @@ function worn(m: Matter, wear: Wear): Matter {
  */
 export function lasts(m: Matter): number {
   const { durete, souplesse } = (Object.keys(m.content) as BaseId[]).map((id) => BASES[id].props).reduce((a, b) => (b.durete > a.durete ? b : a));
-  return BLOWS * (souplesse >= 0.1 ? 3 : durete >= 0.98 ? 0.6 : 1) * (1 - 0.2 * wearOf(m).thin);
+  return BLOWS * (souplesse >= 0.1 ? 3 : durete >= 0.98 ? 0.6 : 1) * (m.forged?.grade ?? 1) * (1 - 0.2 * wearOf(m).thin);
 }
 
 /** Un cran de moins ; au plus bas, il n'y a plus rien à perdre. */

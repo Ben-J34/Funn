@@ -5,7 +5,7 @@
 export type Ground = 'sable' | 'roche' | 'herbe' | 'eau' | 'bois';
 export type Cue =
   | 'prendre' | 'assembler' | 'entailler' | 'affuter' | 'frapper' | 'lancer' | 'manger' | 'batir' | 'allumer' | 'cuire'
-  | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'rame' | 'fouiller' | 'creuser' | 'defourner' | 'filer' | 'grincer' | 'casse' | 'reflux' | 'flot' | 'meteore' | 'pierre';
+  | 'ere' | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'rame' | 'fouiller' | 'creuser' | 'defourner' | 'filer' | 'grincer' | 'casse' | 'reflux' | 'flot' | 'meteore' | 'pierre';
 
 export interface Ambience {
   /** Proximité de la mer, 0 à 1, et côté où elle se trouve (-1 gauche, 1 droite). */
@@ -236,6 +236,11 @@ export class Sound {
       case 'decouverte':
         // Trois notes graves et lentes, à peine posées sur le ressac.
         [220, 330, 495].forEach((freq, i) => n({ freq, dur: 2.2 - i * 0.3, gain: 0.075, attack: 0.05, at: i * 0.2 }));
+        break;
+      case 'ere':
+        // Un accord grave qui s'ouvre, et un tambour très loin dessous.
+        [110, 165, 220, 277, 330, 440].forEach((freq, i) => n({ freq, dur: 5 - i * 0.35, gain: 0.06, attack: 0.3, at: i * 0.28 }));
+        [0, 0.7, 1.4].forEach((at) => n({ freq: 70, to: 44, dur: 0.6, gain: 0.35, at }));
         break;
       case 'detonation':
         b({ type: 'lowpass', freq: 1400, to: 60, dur: 1.6, gain: 0.9 });

@@ -92,3 +92,13 @@ it('garde les réflexions et le journal, et s’en passe dans une partie plus an
   expect(now.thoughts).toEqual({ torche: 2 });
   expect(now.diary).toHaveLength(1);
 });
+
+it('garde la graine, les tours de main et les filons ; les parties d’avant n’en ont pas', () => {
+  const was = parse(old)!;
+  expect([was.seed, was.knacks, was.lands.epave!.lodes]).toEqual([undefined, undefined, undefined]);
+  const s = parse(JSON.stringify({ ...was, seed: 4123456789, knacks: ['mer', 'inconnu', 'mer', 3], lands: { epave: { ...was.lands.epave, lodes: [{ n: 0, taken: 2.5, x: 1, z: 2 }, 'x'] } } }))!;
+  expect([s.seed, s.knacks, s.lands.epave!.lodes]).toEqual([4123456789, ['mer', 'mer'], [{ n: 0, taken: 2.5, x: 1, z: 2 }, null]]);
+  // En mer, on emporte ce qu'on a appris ; les filons restent.
+  const there = parse(JSON.stringify(crossTo(s, 'grande')))!;
+  expect([there.seed, there.knacks, there.lands.grande!.lodes, there.lands.epave!.lodes]).toEqual([s.seed, s.knacks, undefined, s.lands.epave!.lodes]);
+});

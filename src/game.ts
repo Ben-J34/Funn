@@ -4,7 +4,7 @@ import { Bag } from './craft/bag';
 import { BELT_SIZE, BELT_WIDE, Belt } from './craft/belt';
 import { BASES, type BaseId, type Matter } from './craft/matter';
 import { BRANCHES, ROLE_INFO, discovery, fits, rolesOf, type DiscoveryId } from './craft/plans';
-import { bake, filled, smoke } from './craft/kiln';
+import { bake, filled, heatOf, smoke } from './craft/kiln';
 import { FLOATS_NEEDED, fitsRaft, isFloat, isRaftPart, raftSpot } from './craft/raft';
 import { advice, kindOf, placeFor, slotOf, type ShelterState } from './craft/shelter';
 import { familyOf, isTool } from './craft/sort';
@@ -25,6 +25,9 @@ import { ASTIR, TURNS, almanac, bite as frost, gloom, seasonOf, shoals, vigour, 
 import { BEASTS, Bestiary, isFish, weight, type BeastId } from './survival/bestiary';
 import { FISHES, Line, abundance, speciesAt, weigh as weighFish, type Spot } from './survival/fishing';
 import { Vitals } from './survival/vitals';
+import { KNACKS, ahead as next, eraName, eraOf, mastery, offer, type Knack } from './survival/eras';
+import { LODE_NAMES, bite as dent } from './survival/lodes';
+import { haggle } from './survival/barter';
 import { Gait } from './player/gait';
 import type { Hand, Motion } from './player/hand';
 import type { Player } from './player/player';
@@ -35,6 +38,7 @@ import type { Thumbs } from './ui/thumbs';
 import { FALL, type Animal, type Animals } from './world/animals';
 import { SHOAL, WRECKAGE, type Arrivals } from './world/arrivals';
 import type { Camp, Structure } from './world/camp';
+import type { Vein, Veins } from './world/veins';
 import { lampLit } from './world/finds';
 import { EBB, cleanAt, ebb, mangroveAt, seaAt } from './world/tide';
 import type { Settlers } from './world/hamlet';
@@ -125,6 +129,8 @@ interface World {
   swarms: Swarms;
   /** Ce que l'île amène certains jours. */
   arrivals: Arrivals;
+  /** Les filons qui affleurent. */
+  veins: Veins;
   /** Le cercle de pierres et ce que l'île devient. */
   awakening: Awakening | null;
 }
@@ -252,6 +258,8 @@ export class Game {
     this.wake = new THREE.Vector2(0, shoreZ(0) - 9);
     this.bag = Bag.restore(read(SAVE_KEY));
     this.restoreState();
+    world.veins.open(this.seed, load()?.lands[isle.id]?.lodes ?? []);
+    this.ripen(true);
     this.bag.onChange = () => this.syncBag();
     this.beltBar = new BeltBar(this.bag, this.belt, world.thumbs, (i) => this.draw(i), () => this.letGo());
     this.bench = new Bench(this.bag, this.belt, this.known, world.thumbs, {
@@ -279,6 +287,8 @@ export class Game {
       beasts: this.beasts.pages,
       pondered: this.pondered,
       diary: () => this.diary.pages(),
+      era: () => ({ ...next(this.known, this.turns), name: eraName(this.era, this.seed).name, offer: this.era > this.knacks.length ? offer(this.seed, this.knacks) : [], have: this.knacks }),
+      learn: (k) => this.learn(k),
       portray: (el, id) => (isFish(id) ? world.thumbs.paint(el, fishOf({ id })) : world.thumbs.portray(el, id, () => this.animals.portrait(id))),
     });
     this.syncBag();
@@ -510,6 +520,7 @@ export class Game {
       this.world.folk?.block(this.player.position);
       this.world.settlers?.block(this.player.position);
     }
+    this.world.veins.update(dt, this.climate.days, this.eye);
     this.world.arrivals.update(dt, now, this.climate.days, this.eye, this.forward);
     this.animals.lure = this.world.arrivals.shoal;
     this.camp.update(dt, this.chest, this.climate.days);
@@ -619,7 +630,8 @@ export class Game {
     if (ripe) waiting.push(ripe > 1 ? `${ripe} parcelles sont mûres.` : 'Une parcelle est mûre.');
     const n = this.bench.ready;
     if (n) waiting.push(n > 1 ? `Pour ${n} idées du carnet, tu as déjà de quoi essayer.` : 'Pour une idée du carnet, tu as déjà de quoi essayer.');
-    return this.diary.recap(days, waiting);
+    if (this.era > this.knacks.length) waiting.push('Tes mains ont appris quelque chose : le carnet attend que tu choisisses.');
+    return this.diary.recap(days, waiting, eraName(this.era, this.seed).name);
   }
 
   /** Force d'un don de l'île, de 0 à 1 ; nulle là où rien ne s'éveille. */
@@ -657,7 +669,7 @@ export class Game {
     const boots = this.owns('bottes'), depth = this.player.depth * (boots ? 0.25 : 1);
     const v = this.vitals;
     const torch = this.held?.plan === 'torche', lamp = this.burn(dt);
-    const exposure = (this.climate.chill - (boots ? 0.85 * frost(this.climate.days) : 0)) * (1 - 0.35 * this.gift('inflammabilite')) * (this.shelter?.exposure ?? 1) * (this.owns('manteau') ? 0.45 : 1) * (torch ? 0.5 : lamp ? 0.7 : 1);
+    const exposure = (this.climate.chill - (boots ? 0.85 * frost(this.climate.days) : 0)) * (1 - 0.35 * this.gift('inflammabilite')) * (this.shelter?.exposure ?? 1) * (this.owns('manteau') ? 0.45 : 1) * (torch ? 0.5 : lamp ? 0.7 : 1) / (1 + 0.25 * this.skill('froid'));
     const fainted = v.update(dt, { depth, exposure, nearFire: !!this.effects.fireNear(p, FIRE_REACH) });
     if (torch && (this.torchLeft -= dt * (this.sheltered ? 1 : 1 + 2 * this.climate.rain)) <= 0) {
       this.torchLeft = TORCH_SECONDS;
@@ -895,7 +907,7 @@ export class Game {
     // Au milieu du banc, le bouchon n'a pas le temps de se poser.
     const rush = this.inShoal(x, z) ? 5 : 1;
     const id = speciesAt(this.spotAt(x, z), Math.random());
-    this.line = new Line(rush * abundance({ depth: seaAt(x, z) - heightAt(x, z), sun: c.sun[1], rain: c.rain, tired: rush > 1 ? 0 : pool.tired, shoals: shoals(c.days) }) * (1 + 0.7 * this.gift('souplesse')), id, weighFish(id, Math.random()), this.held?.props.souplesse);
+    this.line = new Line(rush * abundance({ depth: seaAt(x, z) - heightAt(x, z), sun: c.sun[1], rain: c.rain, tired: rush > 1 ? 0 : pool.tired, shoals: shoals(c.days) }) * (1 + 0.7 * this.gift('souplesse')), id, weighFish(id, Math.random()), Math.min(1, (this.held?.props.souplesse ?? 0.4) + 0.22 * this.skill('ligne')));
     this.tackle.cast(x, z);
     this.sound.play('lancer');
   }
@@ -969,12 +981,13 @@ export class Game {
     if (!this.hand.busy) this.hand.play('prendre');
     for (const m of out) this.receive(m);
     this.announce(out.map((m) => `+ ${m.name}`).join('   '));
-    for (const m of out) if (m.fired || m === BASES[m.key as BaseId]) this.discover(m.plan === 'fonte' ? 'fonte' : m.fired ? 'pot' : 'metal');
+    for (const m of out) for (const id of forgings(m)) this.discover(id);
     this.saveState();
   }
 
   private harvest(plot: Structure): void {
     const picked = reap(plot.crop!, this.climate.days);
+    picked[0][1] += Math.round(this.skill('semence'));
     this.camp.sow(plot, undefined);
     this.sound.play('croissance');
     if (!this.hand.busy) this.hand.play('prendre');
@@ -1005,10 +1018,26 @@ export class Game {
         this.saveState();
       } };
     }
+    if (m.plan === 'soufflet') {
+      const at = this.camp.near('four', this.eye, 2.7, this.forward);
+      if (!at) return { label: 'Souffler', run: () => {
+        const fire = this.effects.fireNear(this.eye, 2.6);
+        this.toast(fire ? 'La flamme se couche et blanchit, puis retombe. À l’air libre, la chaleur s’enfuit : il lui faudrait une voûte.' : 'Un souffle, et rien à attiser. Sa place est contre un four.');
+      } };
+      if (at.blown) return { label: 'Fixer au four', run: () => this.toast('Il en a déjà un.') };
+      return { label: 'Fixer au four', motion: 'poser', run: () => {
+        if (!this.spend(m)) return;
+        this.camp.blow(at, m);
+        this.sound.play('batir');
+        this.toast('La tuyère entre sous la voûte. Au premier souffle, la braise passe du rouge au blanc.');
+        this.saveState();
+      } };
+    }
     if (!bake(m)) return null;
     const four = this.camp.near('four', this.eye, 2.5, this.forward);
     if (!four) return (m.plan || m.melts) && this.effects.fireNear(this.eye, 2.6)
       ? { label: 'Cuire', run: () => this.toast(m.melts ? 'Elle noircit, et rien de plus. Il faudrait une chaleur enfermée.' : 'La terre sèche, craque, et reste de la terre. Il faudrait une chaleur enfermée.') } : null;
+    if (heatOf(m) > this.camp.heat(four)) return { label: 'Mettre au four', run: () => this.toast('La braise n’est pas assez vive : la pierre noircirait, et rien de plus. Il faudrait lui donner du souffle.') };
     if (!this.burning(four)) return { label: 'Mettre au four', run: () => this.toast('La voûte est froide. Tiens d’abord ce qui brûle, face à la gueule, et allume.') };
     return { label: 'Mettre au four', motion: 'poser', run: () => {
       if (!this.bag.count(m.key)) return;
@@ -1148,6 +1177,58 @@ export class Game {
     this.diary.note(this.climate.days, 'trouve', d.name);
     this.toast(`Découverte : ${d.name}. ${d.note}`);
     this.sound.play('decouverte');
+    this.ripen();
+    this.tellNews();
+    this.saveState();
+  }
+
+  /** Graine de la partie : ce qui est tiré au sort l'est d'après elle. */
+  private seed = Math.floor(Math.random() * 2 ** 32);
+  private era = 0;
+  private knacks: Knack[] = [];
+  /** Âges accomplis au cercle de pierres, d'où que l'on soit. */
+  private get turns(): number {
+    return this.world.awakening?.circle.age ?? this.lands.grande?.waking?.age ?? 0;
+  }
+  private skill(k: Knack): number {
+    return mastery(this.knacks, k);
+  }
+
+  /** L'époque où l'on est, relue après chaque trouvaille ; `quiet` : à l'ouverture d'une partie, sans rien annoncer. */
+  private ripen(quiet = false): void {
+    const now = eraOf(this.known, this.turns), more = now > this.era;
+    this.era = now;
+    this.attune();
+    if (quiet || !more) return;
+    const { name, dawn } = eraName(now, this.seed);
+    this.diary.note(this.climate.days, 'ere', name.charAt(0).toLowerCase() + name.slice(1));
+    // On laisse d'abord lire la trouvaille qui l'a ouvert.
+    this.later(5.5, () => {
+      if (this.era !== now) return;
+      const el = document.getElementById('era')!;
+      el.replaceChildren(...[['strong', name], ['p', dawn], ['small', 'Tes mains ont appris quelque chose. Le carnet attend que tu choisisses.']].map(([tag, text]) => Object.assign(document.createElement(tag), { textContent: text })));
+      replay('era');
+      this.sound.play('ere');
+      this.tellNews();
+    });
+  }
+  /** Ce que les tours de main et l'époque changent autour de soi. */
+  private attune(): void {
+    const { folk, arrivals } = this.world, charm = 1 + 0.25 * this.skill('troc');
+    if (folk) Object.assign(folk.meeting, { era: this.era, charm });
+    arrivals.trade = this.known.has('terre') ? { seed: this.seed, era: this.era } : null;
+    this.camp.haste = 1 / (1 + 0.6 * this.skill('four'));
+    this.vitals.hunger = 1 / (1 + 0.3 * this.skill('faim'));
+    this.raft.drive = 1 + 0.12 * this.skill('mer');
+    this.animals.hush = 1 / (1 + 0.35 * this.skill('furtif'));
+    this.player.stride = 1 + 0.08 * this.skill('marche');
+  }
+  private learn(k: Knack): void {
+    if (this.era <= this.knacks.length) return;
+    this.knacks.push(k);
+    this.attune();
+    this.sound.play('decouverte');
+    this.announce(KNACKS[k][0]);
     this.tellNews();
     this.saveState();
   }
@@ -1182,7 +1263,7 @@ export class Game {
   /** Chaque coup use un peu le fil de ce qu'on tient ; rend l'outil tel qu'il est après. */
   private blunt(m: Matter, share = 1): Matter {
     if (!edged(m) || wearOf(m).dull >= DULLEST) return m;
-    const done = (this.strain.get(m.key) ?? 0) + share / lasts(m);
+    const done = (this.strain.get(m.key) ?? 0) + share / lasts(m) / (1 + 0.5 * this.skill('fil'));
     if (done < 1) {
       this.strain.set(m.key, done);
       return m;
@@ -1261,6 +1342,7 @@ export class Game {
       this.target = null;
       if (!this.hand.busy) this.hand.play('prendre');
       if (like.length) this.receive(matter, like.length);
+      if (target.natural && Math.random() < 0.2 * this.skill('glane')) this.receive(matter);
       this.gain(matter);
       if (matter === BASES.etoile) this.discover('etoiles');
       if (!this.held && !this.free) this.hold(matter);
@@ -1347,12 +1429,14 @@ export class Game {
     };
     if (this.player.aboard) return this.held?.plan === 'rame' ? null : best((m) => (m.plan === 'rame' ? 1 : 0));
     if (this.world.arrivals.mark(this.eye, this.forward)) return best((m) => (m.plan === 'pelle' ? 1 : 0)) ?? this.barehanded();
+    const vein = this.world.veins.facing(this.eye, this.forward);
+    if (vein?.left) return best((m) => 2 * (dent(m, vein.ore) ?? 0));
     const bite = (m: Matter) => Math.max(usesOf(m).trancher, usesOf(m).frapper * 0.6) * keenness(m);
     if (this.animals.within(this.eye, this.forward, 2.6)) return best((m) => bite(m) * (m.plan === 'lance' ? 2 : 1));
     if (this.world.forest.at(this.eye, this.forward) >= 0) return best((m) => bite(m) * (EDGE[m.plan ?? ''] ?? 1));
     const four = this.camp.near('four', this.eye, 2.5, this.forward), rack = this.camp.near('fumoir', this.eye, 2.5, this.forward), plot = this.camp.near('parcelle', this.eye, 2.2, this.forward);
     const useful = rack && this.burning(rack) ? best((m) => (smoke(m) ? usesOf(m).nourrir : 0))
-      : four && this.burning(four) ? best((m) => (bake(m) && (m.plan || m.melts) ? 1 : 0))
+      : four && this.burning(four) ? best((m) => (bake(m, this.camp.heat(four)) && (m.plan || m.melts) ? 1 : 0))
       : plot && !plot.crop ? best((m) => (sprouts(m) ? 1 + usesOf(m).nourrir : 0))
       : plot && !this.camp.moist(plot, this.climate.days) && this.camp.ripe(plot, this.climate.days) < 1 ? best((m) => (m.plan === 'eau' ? 1 : 0)) : null;
     if (useful) return useful;
@@ -1365,7 +1449,55 @@ export class Game {
 
   /** Le geste découle des aptitudes de l'objet et de ce qui est devant le joueur. */
   private findGesture(): Gesture | null {
-    return this.folkGesture() ?? this.stoneGesture() ?? this.ownGesture() ?? (this.held ? null : this.undoGesture(false)) ?? this.suggest() ?? this.undoGesture();
+    return this.folkGesture() ?? this.matGesture() ?? this.stoneGesture() ?? this.veinGesture() ?? this.ownGesture() ?? (this.held ? null : this.undoGesture(false)) ?? this.suggest() ?? this.undoGesture();
+  }
+
+  /** La natte de passage : regarder ce qui y est posé, ou proposer en échange ce qu'on tient. */
+  private matGesture(): Gesture | null {
+    const { arrivals } = this.world, i = arrivals.stall.facing(this.eye, this.forward), g = arrivals.stall.goods[i], m = this.held;
+    if (!g || this.player.aboard) return null;
+    if (!m) return { label: `Regarder : ${g.matter.name}`, run: () => {
+      const roles = rolesOf(g.matter, usesOf(g.matter)).slice(0, 2).map((r) => ROLE_INFO[r].name);
+      this.toast(`${g.matter.name}${roles.length ? `, qui peut servir de ${roles.join(' ou de ')}` : ''}. Au large, on attend de voir ce que tu tendrais.`);
+    } };
+    return { label: `Troquer contre : ${g.matter.name}`, motion: 'poser', run: () => {
+      const { done, text } = haggle(m, g, 1 + 0.25 * this.skill('troc'));
+      this.toast(text);
+      if (!done || !this.spend(m)) return;
+      arrivals.traded(i);
+      this.later(0.7, () => {
+        this.gain(g.matter);
+        this.discover('natte');
+        this.saveState();
+      });
+    } };
+  }
+
+  /** Devant un filon : l'entamer, ou comprendre ce qui manque. */
+  private veinGesture(): Gesture | null {
+    const vein = this.player.aboard || this.player.perched ? null : this.world.veins.facing(this.eye, this.forward), m = this.held;
+    if (!vein) return null;
+    const name = LODE_NAMES[vein.ore]!, share = dent(m, vein.ore);
+    if (m && share === null) return null;
+    if (!vein.left) return { label: 'Tâter la roche', run: () => this.toast('La veine est vidée. Il s’en ouvrira une autre, ailleurs.') };
+    if (!m) return this.suggest() ?? { label: `Tâter la ${name}`, run: () => this.toast('Elle court dans la roche, et ne s’arrache pas à la main. Il faudrait du lourd, ou mieux, une pointe de métal au bout d’un manche.') };
+    return { label: `Entamer la ${name}`, motion: 'frapper', run: () => this.mine(vein, m, share!) };
+  }
+
+  private mine(vein: Vein, m: Matter, share: number): void {
+    const at = new THREE.Vector3(vein.x, vein.y + 0.55, vein.z), out = this.eye.clone().sub(at).setY(0).normalize();
+    at.addScaledVector(out, 0.62);
+    this.sound.play('frapper');
+    this.effects.particles.burst('etincelle', at, share ? 7 : 12, out);
+    if (!share) return this.toast(m.plan === 'pic' ? 'La pointe s’écrase et glisse. Cette pierre veut un métal plus ferme.' : 'La masse sonne, la pierre ne bouge pas. Il faudrait une pointe.');
+    this.effects.particles.burst('poussiere', at, 6, out);
+    const n = this.world.veins.strike(vein, share * (1 + 0.6 * this.gift('durete')), this.climate.days);
+    if (!n) return;
+    const extra = Math.random() < 0.34 * this.skill('veine') ? 1 : 0;
+    for (let i = 0; i < n + extra; i++) this.toss(BASES[vein.ore], at.clone(), out.clone().applyAxisAngle(UP, (i - (n + extra - 1) / 2) * 0.7 + 0.15).multiplyScalar(1.1).setY(1.3));
+    this.discover('filon');
+    if (this.world.veins.facing(this.eye, this.forward)?.left === 0) this.toast('La veine s’éteint dans la roche. Il s’en ouvrira une autre, ailleurs.');
+    this.saveState();
   }
 
   private barehanded(): Gesture {
@@ -1467,6 +1599,7 @@ export class Game {
         this.sound.play('levitation');
         if (this.known.has('age')) this.toast('Le cercle se tait. Autour de toi, l’île change encore de couleur.');
         this.discover('age');
+        this.ripen();
       });
     } };
   }
@@ -1494,6 +1627,14 @@ export class Game {
       this.saveState();
     } };
     const hearth = ground && (this.camp.near('four', this.eye, 2.3, this.forward) ?? this.camp.near('fumoir', this.eye, 2.3, this.forward) ?? this.camp.near('foyer', this.eye, 2, this.forward) ?? this.camp.near('puits', this.eye, 2, this.forward) ?? this.camp.near('ponton', this.eye, 2, this.forward));
+    if (hearth && hearth.blown) return { label: 'Reprendre le soufflet', motion: 'prendre', run: () => {
+      if (hearth.batch?.length) return this.toast('Une fournée est en cours : il doit souffler jusqu’au bout.');
+      this.receive(hearth.blown!);
+      this.announce(`+ 1 ${hearth.blown!.name}`);
+      this.camp.blow(hearth);
+      this.sound.play('batir');
+      this.saveState();
+    } };
     if (hearth && !this.effects.fireNear(new THREE.Vector3(hearth.x, 0, hearth.z), 0.6)) return { label: `Démonter : ${hearth.matter.name}`, motion: 'prendre', run: () => (hearth.batch?.length ? this.toast(hearth.matter.plan === 'fumoir' ? 'La claie est encore chargée.' : 'Une fournée est encore dedans.') : this.dismantle(hearth, -1)) };
     const s = this.camp.shelterNear(this.eye.x, this.eye.z, 2.8);
     if (!s) return null;
@@ -1532,7 +1673,7 @@ export class Game {
       const cooked = cook(m);
       if (cooked) return { label: m.plan ? 'Réchauffer' : 'Cuire', motion: 'poser', run: () => this.roast(m, cooked) };
       if (!m.plan && m.props.inflammabilite > 0.3) {
-        return { label: 'Nourrir le feu', motion: 'poser', run: () => this.spend(m) && this.effects.feed(fire, burnTime(m) * this.shielded(fire.mesh.position.x, fire.mesh.position.z)) };
+        return { label: 'Nourrir le feu', motion: 'poser', run: () => this.spend(m) && this.effects.feed(fire, burnTime(m) * (1 + 0.5 * this.skill('feu')) * this.shielded(fire.mesh.position.x, fire.mesh.position.z)) };
       }
     }
     const tree = this.world.forest.at(this.eye, this.forward);
@@ -1901,7 +2042,7 @@ export class Game {
     const cut = new THREE.Vector3(t.x, this.eye.y - 0.35, t.z), toward = this.eye.clone().sub(cut).setY(0).normalize();
     this.effects.particles.burst('copeau', cut.addScaledVector(toward, 0.28), 14, toward);
     this.effects.particles.burst('poussiere', cut, 5, toward);
-    w.done += bite * 0.6 * (1 + 0.6 * this.gift('durete'));
+    w.done += bite * 0.6 * (1 + 0.6 * this.gift('durete')) * (1 + 0.5 * this.skill('bois'));
     // Un tranchant de métal détache deux branches d'un coup.
     const many = Math.min(w.left, w.done < 1 ? 0 : w.done < 2 ? 1 : 2);
     if (many) w.done = 0;
@@ -1950,7 +2091,7 @@ export class Game {
     const p = this.items.drop(m, x, z);
     this.items.collect(p);
     this.effects.particles.burst('etincelle', p.home.clone().setY(p.home.y + 0.25), 16);
-    this.effects.ignite(p.object, burnTime(m) * (1 + this.gift('inflammabilite')) * this.shielded(x, z), four ? 0.34 : roofed ? 0.42 : 0.55 + 0.3 * m.props.inflammabilite);
+    this.effects.ignite(p.object, burnTime(m) * (1 + 0.5 * this.skill('feu')) * (1 + this.gift('inflammabilite')) * this.shielded(x, z), four ? 0.34 : roofed ? 0.42 : 0.55 + 0.3 * m.props.inflammabilite);
     // Dans le four, seules les bûches du feu se voient.
     if (four) p.object.visible = false;
     this.discover('feu');
@@ -1993,12 +2134,12 @@ export class Game {
     const { warmth, food } = this.vitals, { home, parts } = this.raft;
     return {
       isle: isle.id, ...(!this.started && this.from && { from: this.from }),
-      warmth, food, belt: this.belt.slots, held: this.held?.key ?? null, ...(this.strain.size && { strain: Object.fromEntries([...this.strain].map(([k, n]) => [k, +n.toFixed(3)])) }), oil: Math.round(this.oil), days: this.climate.days, looted: [...this.looted], ...(this.beasts.pages.size && { beasts: this.beasts.toJSON() }), known: [...this.known], ...(this.diary.leaves.length && { diary: this.diary.leaves }), ...(this.pondered.size && { thoughts: Object.fromEntries(this.pondered) }),
+      warmth, food, belt: this.belt.slots, held: this.held?.key ?? null, ...(this.strain.size && { strain: Object.fromEntries([...this.strain].map(([k, n]) => [k, +n.toFixed(3)])) }), oil: Math.round(this.oil), days: this.climate.days, seed: this.seed, ...(this.knacks.length && { knacks: this.knacks }), looted: [...this.looted], ...(this.beasts.pages.size && { beasts: this.beasts.toJSON() }), known: [...this.known], ...(this.diary.leaves.length && { diary: this.diary.leaves }), ...(this.pondered.size && { thoughts: Object.fromEntries(this.pondered) }),
       raft: { x: home.x, z: home.y, parts },
       lands: {
         ...this.lands,
         [isle.id]: {
-          ...(this.world.arrivals.found.size && { found: [...this.world.arrivals.found] }), ...(this.world.awakening && { waking: this.world.awakening.circle.toJSON() }), ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), ...(this.world.settlers?.rules.folk.length && { village: this.world.settlers.rules.toJSON() }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
+          lodes: this.world.veins.save(), ...(this.world.arrivals.found.size && { found: [...this.world.arrivals.found] }), ...(this.world.awakening && { waking: this.world.awakening.circle.toJSON() }), ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), ...(this.world.settlers?.rules.folk.length && { village: this.world.settlers.rules.toJSON() }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
           // Ce qui vole ou flotte encore est gardé là où il finira.
           left: [...this.items.pickups.filter((p) => !p.natural && !p.tag).map(({ matter, home }) => [matter, home.x, home.z] as const), ...this.thrown.map((t) => [t.matter, ...this.ashore(t.object.position.x, t.object.position.z)] as const)]
             .slice(-MAX_LEFT).map(([m, x, z]) => [m, +x.toFixed(2), +z.toFixed(2)] as [Matter, number, number]),
@@ -2016,6 +2157,8 @@ export class Game {
     this.recall = s.held ?? null;
     this.strain = new Map(Object.entries(s.strain ?? {}));
     this.climate.days = s.days;
+    this.seed = s.seed ?? this.seed;
+    this.knacks = [...(s.knacks ?? [])];
     this.morning = Math.floor(s.days);
     this.diary.restore(s.diary);
     if (s.from) this.diary.note(s.days, 'mer', isle.id === 'grande' ? 'Trois jours de mer, puis un lagon.' : 'Trois jours de mer, puis la plage à l’épave.');
@@ -2134,6 +2277,15 @@ export class Game {
     this.toastTimer = window.setTimeout(() => el.classList.remove('on'), Math.max(5000, text.length * 65));
   }
 }
+
+/** Ce qu'une fournée apprend, d'après ce qui en sort. */
+function forgings(m: Matter): DiscoveryId[] {
+  const metals = Object.keys(m.content);
+  if (m.plan === 'fonte') return ['fonte', ...(metals.length > 1 && m.forged!.grade > 1.3 ? ['alliage' as const] : [])];
+  if (m.fired) return ['pot'];
+  return m.key === 'ferbrut' ? ['forge'] : m.key === 'astre' ? ['tombe'] : m === BASES[m.key as BaseId] ? ['metal'] : [];
+}
+const UP = new THREE.Vector3(0, 1, 0);
 
 const CUES = { embrasement: 'allumer', detonation: 'detonation', croissance: 'croissance', resonance: 'resonance', levitation: 'levitation' } as const;
 

@@ -57,6 +57,7 @@ import { forgeTextures, rootShade } from './world/textures';
 import { sprig } from './world/plot';
 import { Awakening } from './world/awakening';
 import { Arrivals } from './world/arrivals';
+import { Veins } from './world/veins';
 import { Circle } from './survival/stones';
 import { Ground, Zones, groundMesh } from './world/zones';
 
@@ -200,7 +201,8 @@ async function boot(): Promise<void> {
   const awakening = first ? null : new Awakening(new Circle(load()?.lands.grande?.waking, load()?.days ?? climate.days), items, q);
   if (awakening) scene.add(awakening.group);
   const arrivals = new Arrivals(q, tex, items, effects, camp, forest);
-  scene.add(arrivals.group);
+  const veins = new Veins(tex, items, camp, forest);
+  scene.add(arrivals.group, veins.group);
   // Sur téléphone, l'ombre qui attache chaque chose au sol ; sur PC, l'occlusion s'en charge.
   const contact = q.post ? null : new Contact(q.drawn);
   if (contact) scene.add(contact.mesh);
@@ -209,11 +211,13 @@ async function boot(): Promise<void> {
     for (const a of animals.list) if (a.object.visible) yield { x: a.object.position.x, z: a.object.position.z, w: a.kind.radius * 0.75, d: a.kind.radius * 0.95, yaw: a.yaw };
     yield* camp.feet();
     yield* items.feet();
+    yield* arrivals.feet();
+    yield* veins.feet();
   };
   const thumbs = new Thumbs(renderer, items, view.backend === 'WebGL2');
   const hand = new Hand(tex, models, isTouch);
   hand.aspect = camera.aspect;
-  const game = new Game({ folk, settlers, awakening, arrivals, swarms, thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
+  const game = new Game({ folk, settlers, awakening, arrivals, veins, swarms, thumbs, hand, player, items, effects, raft, animals, camp, forest, tackle, camera, spawn, sea: ocean.surface, climate, sound }, isTouch);
 
   bindFullscreen(isTouch, (text) => game.toast(text));
   onResize(() => {
@@ -281,7 +285,7 @@ async function boot(): Promise<void> {
     hud.tick();
   });
 
-  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, wind, awakening, arrivals, people, folk, settlers, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
+  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, wind, awakening, arrivals, veins, people, folk, settlers, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view } });
 
   start.disabled = false;
   start.style.removeProperty('--p');

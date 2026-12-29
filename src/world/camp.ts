@@ -30,6 +30,8 @@ export interface Structure {
   since?: number;
   /** Fournée en cours : chaque pièce, et le jour où elle a été enfournée. */
   batch?: { matter: Matter; since: number }[];
+  /** Soufflet fixé à un four : sa chaleur monte. */
+  blown?: Matter;
   /** Ce qui pousse sur une parcelle. */
   crop?: Crop;
   /** Hauteur où un toit s'appuie au rocher. */
@@ -132,8 +134,15 @@ export class Camp {
     return [s.x + x * c + z * n, s.z - x * n + z * c];
   }
 
+  private readonly bared = new Map<string, Bare[]>();
+  /** Sol à dégager pour autre chose qu'un ouvrage : filons, natte. */
+  bare(what: string, ground: Bare[]): void {
+    this.bared.set(what, ground);
+    this.settle();
+  }
+
   private settle(): void {
-    this.clear(this.built.map((s) => ({ x: s.x, z: s.z, radius: kindOf(s.matter) ? 1.75 : s.matter.plan === 'parcelle' ? 1.15 : s.matter.plan === 'four' || s.matter.plan === 'fumoir' ? 0.95 : (s.matter.plan && STEADS[s.matter.plan]) ?? 0.7 })));
+    this.clear([...this.bared.values()].flat().concat(this.built.map((s) => ({ x: s.x, z: s.z, radius: kindOf(s.matter) ? 1.75 : s.matter.plan === 'parcelle' ? 1.15 : s.matter.plan === 'four' || s.matter.plan === 'fumoir' ? 0.95 : (s.matter.plan && STEADS[s.matter.plan]) ?? 0.7 }))));
     this.jetties = this.built.filter((s) => s.matter.plan === 'ponton');
     this.onJetty(this.jetties);
   }
@@ -206,9 +215,21 @@ export class Camp {
     return [s.x + Math.sin(s.yaw) * 0.06, s.z + Math.cos(s.yaw) * 0.06];
   }
 
+  /** Chaleur d'un four : 1, ou 2 quand un soufflet l'attise. */
+  heat(s: Structure): number {
+    return s.blown ? 2 : 1;
+  }
+  /** Fixe un soufflet à un four, ou l'en retire. */
+  blow(s: Structure, m?: Matter): void {
+    s.blown = m;
+    this.raise(s);
+  }
+
+  /** Part du temps qu'il faut à une fournée : une oreille exercée la sort plus tôt. */
+  haste = 1;
   /** Pièces que la chaleur ou la fumée a fini de changer. */
   baked(s: Structure, days: number): Matter[] {
-    const { time } = OVENS[s.matter.plan!]!;
+    const time = OVENS[s.matter.plan!]!.time * this.haste;
     return (s.batch ?? []).filter((b) => days - b.since >= time).map((b) => b.matter);
   }
 
@@ -222,7 +243,7 @@ export class Camp {
 
   /** Sort ce qui est cuit, avec ce que le feu a libéré : un moule, une lame. */
   unload(s: Structure, days: number): Matter[] {
-    const out = this.baked(s, days), { time, turn } = OVENS[s.matter.plan!]!;
+    const out = this.baked(s, days), { turn } = OVENS[s.matter.plan!]!, time = OVENS[s.matter.plan!]!.time * this.haste;
     s.batch = s.batch?.filter((b) => days - b.since < time);
     this.raise(s);
     return out.flatMap((m) => [turn(m) ?? m, ...(m.keeps ? [m.keeps] : [])]);
@@ -264,6 +285,15 @@ export class Camp {
     const base = new THREE.Mesh(mergeGeometries(ring), stone.mat);
     base.userData.own = true;
     g.add(dome, base);
+    // Le soufflet, posé sur deux pierres, souffle par le flanc.
+    if (s.blown) {
+      const bag = this.items.mesh(s.blown);
+      bag.position.set(1.02, 0.12, 0.1);
+      bag.rotation.y = Math.PI;
+      const rest = new THREE.Mesh(mergeGeometries([-0.12, 0.42].map((x) => stone.geo.clone().scale(0.95, 0.8, 0.95).translate(0.95 + x, -0.05, 0.1))), stone.mat);
+      rest.userData.own = true;
+      g.add(bag, rest);
+    }
     // Ce qui cuit se voit par la gueule, de part et d'autre du feu.
     s.batch?.forEach((b, i) => {
       const o = this.items.mesh(b.matter);

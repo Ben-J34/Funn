@@ -32,6 +32,7 @@ it('mène des matières brutes à la lance et au radeau, étape par étape', () 
     ['houe', [eclat, eclat, bois, liane]], ['houe', [fonte, eclat, os, corde]], ['four', [pierre, bake(argile)!, argile, argile]], ['potcru', [argile, argile]], ['moulecru', [argile, eclat]],
     ['coulee', [moule, cuivre, fer]], ['cognee', [fonte, bois, liane]], ['grenier', [claie, bois, toit, claie]], ['atelier', [claie, pierre, bois, bambou]], ['puits', [pierre, silex, bois, corde]], ['ponton', [claie, bois, claie, bambou]], ['potage', [eau, chair, baies]],
     ['pelle', [pierre, bois, os, corde]], ['panier', [bois, liane, corde, liane]], ['fanal', [claie, toile, resine]], ['fumoir', [toit, claie]], ['bottes', [peau, peau, liane, corde]], ['longuevue', [loupe, loupe, peau, corde]],
+    ['pic', [fonte, fonte, bois, corde]], ['soufflet', [peau, toile, claie]],
   ];
   for (const [id, parts] of cases) {
     const r = make(...parts);

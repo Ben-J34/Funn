@@ -23,7 +23,7 @@ import { scanMaterial, type Model, type Models } from './models';
 import type { Photo, Textures } from './textures';
 import type { N } from './tsl';
 import { Herd } from './herd';
-import { BRICK, CAST, FILL, MOULD, POT, workLooks, type Work } from './pottery';
+import { BELLOWS, BRICK, CAST, FILL, metalKin, MOULD, POT, workLooks, type Work } from './pottery';
 
 export interface Pickup {
   matter: Matter;
@@ -237,9 +237,22 @@ function buildLooks(tex: Textures, models: Models): Record<BaseId, Look> {
   const ore = new THREE.MeshStandardNodeMaterial({ roughness: 0.62 }), vein: N = (texture(tex.noise, drape().mul(1.7)) as N).toVar();
   ore.colorNode = mix(vec3(0.2, 0.17, 0.14), mix(vec3(0.03, 0.2, 0.13), vec3(0.16, 0.5, 0.36), vein.r), smoothstep(0.4, 0.56, vein.g));
 
+  // Pierre lourde, sombre et semée d'éclats ; pierre rouge, qui tache les doigts.
+  const vug = (a: [number, number, number], b: [number, number, number], c: [number, number, number], roughness: number, metalness = 0) => {
+    const m = new THREE.MeshStandardNodeMaterial({ roughness, metalness }), at: N = (texture(tex.noise, drape().mul(2.3)) as N).toVar();
+    m.colorNode = mix(mix(vec3(...a), vec3(...b), at.r), vec3(...c), smoothstep(0.54, 0.64, at.g));
+    return m;
+  };
+  const chunk = (seed: number, x: number, y: number, z: number) => rockGeometry(seed, 5).scale(x, y, z).translate(0, y * 0.6, 0);
+
   return {
     ...findLooks(tex),
     minerai: { geo: rockGeometry(15, 5).scale(0.13, 0.1, 0.11).translate(0, 0.06, 0), mat: ore },
+    lourde: { geo: chunk(27, 0.12, 0.09, 0.1), mat: vug([0.055, 0.05, 0.05], [0.12, 0.11, 0.11], [0.5, 0.51, 0.52], 0.34, 0.25) },
+    rouge: { geo: chunk(38, 0.14, 0.09, 0.11), mat: vug([0.2, 0.055, 0.03], [0.4, 0.125, 0.06], [0.09, 0.05, 0.05], 0.85) },
+    etain: { geo: mergeGeometries([chunk(51, 0.085, 0.05, 0.06), chunk(52, 0.055, 0.04, 0.05).translate(0.085, 0, 0.03)]), mat: vug([0.5, 0.52, 0.54], [0.66, 0.68, 0.7], [0.36, 0.37, 0.4], 0.3, 0.9) },
+    ferbrut: { geo: mergeGeometries([chunk(63, 0.1, 0.075, 0.08), chunk(64, 0.05, 0.05, 0.05).translate(-0.08, 0, 0.05)]), mat: vug([0.05, 0.047, 0.05], [0.16, 0.14, 0.13], [0.26, 0.1, 0.045], 0.6, 0.45) },
+    astre: { geo: mergeGeometries([chunk(77, 0.08, 0.06, 0.06), chunk(78, 0.045, 0.05, 0.05).translate(0.07, 0, -0.03)]), mat: vug([0.14, 0.19, 0.3], [0.3, 0.38, 0.54], [0.62, 0.74, 0.92], 0.22, 0.9) },
     bambou: { geo: mergeGeometries([CANE.clone().scale(0.95, 1, 1), ...[0.3, 0.62, 0.9].map((k) => CANE.clone().scale(0.16, 0.22, 0.22).rotateY(k * 3).translate(0.2 + k * 0.2, 0.035, 0.05 * Math.sin(k * 9)))]), mat: reed },
     sel: { geo: grains, mat: salt },
     nacre: { geo: shell, mat: pearl },
@@ -297,6 +310,11 @@ const POLE = new THREE.CylinderGeometry(0.02, 0.025, 1, 9, 14).rotateZ(-Math.PI 
   }
   POLE.computeVertexNormals();
 }
+
+/** Ce qui se coule, le plus dur d'abord. */
+const METALS: BaseId[] = ['astre', 'fer', 'ferbrut', 'cuivre', 'etain'];
+/** La lame coulée, couchée à plat et pointée le long de x : à la taille d'un éclat. */
+const CAST_HEAD = CAST.clone().rotateZ(-Math.PI / 2).rotateX(Math.PI / 2).scale(0.8, 1.6, 1.1).translate(-0.02, 0.02, 0);
 
 /** Longueur d'une canne : le fil part de son extrémité. */
 export const ROD = 1.9;
@@ -400,6 +418,7 @@ export class Items {
     this.works = workLooks(tex);
     for (const { mat } of Object.values(this.looks)) kindred(mat as THREE.MeshStandardNodeMaterial);
     kindred(this.works.pousse);
+    kindred(this.works.alliage);
     this.herds = Object.values(this.looks).map(({ geo, mat }) => ({ herd: new Herd(geo, mat), geometry: geo, material: mat }));
     this.group.add(...this.herds.flatMap((h) => h.herd.meshes));
     this.rocks = new MeshBVH(rockCollider.geometry.clone());
@@ -439,7 +458,7 @@ export class Items {
       return group;
     }
     if (matter.plan && this.shape(matter, add)) return group;
-    for (const id of ['silex', 'os', 'argile', 'resine', 'fougere', 'peau', 'chair', 'poisson', 'lanterne', 'fer', 'baies', 'igname', 'obsidienne', 'nacre', 'sel', 'palourde', 'loupe', 'etoile'] as BaseId[]) {
+    for (const id of ['silex', 'os', 'argile', 'resine', 'fougere', 'peau', 'chair', 'poisson', 'lanterne', 'fer', 'baies', 'igname', 'obsidienne', 'nacre', 'sel', 'palourde', 'loupe', 'etoile', 'lourde', 'rouge', 'etain', 'ferbrut', 'astre'] as BaseId[]) {
       for (let i = 0; i < count(id); i++) {
         const m = add(id);
         m.position.set((rand() - 0.5) * 0.4, 0.02 + rand() * 0.06, (rand() - 0.5) * 0.2);
@@ -507,8 +526,18 @@ export class Items {
       w.position.set(x + 0.04, 0.045, 0);
       return w;
     };
+    /** Une lame coulée prend l'aspect de son métal. */
+    const metal = (o: THREE.Mesh) => {
+      const of = m.forged?.of;
+      o.material = !of ? (m.content.fer ? this.works.acier : this.works.lingot) : of === 'de cuivre' ? this.works.lingot : of === 'de fer' ? this.works.acier : this.works.alliage;
+      if (o.material === this.works.alliage) o.userData.kin = metalKin(of!);
+    };
     const head = (x: number, sx: number, sy: number, sz: number) => {
       const h = add(pick('silex', 'obsidienne', 'cuivre', 'pierre', 'fer', 'nacre'));
+      if (m.forged) {
+        h.geometry = CAST_HEAD;
+        metal(h);
+      }
       h.scale.set(sx, sy, sz);
       h.position.set(x, 0.01, 0);
       return h;
@@ -684,33 +713,55 @@ export class Items {
       case 'moulecru':
       case 'moule':
       case 'coulee': {
-        const block = add('argile'), metal = pick('fer', 'cuivre');
+        const block = add('argile'), bits = METALS.filter((id) => m.content[id]);
         block.geometry = MOULD;
         if (m.plan !== 'moulecru') block.material = this.works.cuite;
         if (m.plan === 'coulee') for (let i = 0; i < 3; i++) {
-          const bit = add(metal);
-          bit.scale.setScalar(metal === 'fer' ? 0.9 : 0.3);
+          const id = bits[i % bits.length] ?? 'cuivre', bit = add(id);
+          bit.scale.setScalar(id === 'fer' ? 0.9 : id === 'cuivre' ? 0.3 : 0.55);
           bit.position.set((i - 1) * 0.02, 0.035 + i * 0.012, 0.06 - i * 0.07);
           bit.rotation.y = i * 1.9;
         }
         return true;
       }
       case 'fonte': {
-        const blade = add(pick('fer', 'cuivre'));
-        [blade.geometry, blade.material] = [CAST, m.content.fer ? this.works.acier : this.works.lingot];
+        const blade = add(pick(...METALS));
+        blade.geometry = CAST;
+        metal(blade);
         blade.rotation.x = -Math.PI / 2;
         blade.position.y = 0.014;
         return true;
       }
       case 'cognee': {
         shaft(0.82);
-        const blade = add(pick('fer', 'cuivre'));
-        [blade.geometry, blade.material] = [CAST, m.content.fer ? this.works.acier : this.works.lingot];
+        const blade = add(pick(...METALS));
+        blade.geometry = CAST;
+        metal(blade);
         blade.scale.setScalar(1.25);
         blade.position.set(0.33, 0.055, 0);
         wrap(0.29, 0.21);
         return true;
       }
+      case 'pic': {
+        shaft(0.92);
+        // Deux pointes opposées, à peine courbées vers le manche.
+        for (const side of [-1, 1]) {
+          const point = add(pick(...METALS));
+          point.geometry = CAST;
+          metal(point);
+          point.scale.set(0.42, 1.5, 1.7);
+          point.rotation.set(side > 0 ? 0 : Math.PI, 0, side > 0 ? 0.16 : -0.16);
+          point.position.set(0.4, 0.04 + side * 0.13, 0);
+        }
+        wrap(0.36, 0.22);
+        return true;
+      }
+      case 'soufflet':
+        for (const [k, geo] of BELLOWS) {
+          const part = add(k === 'bois' ? pick('bois', 'bambou', 'os') : pick('peau', 'toile', 'fougere'));
+          part.geometry = geo;
+        }
+        return true;
       case 'houe': {
         shaft(0.95);
         // Deux lames de travers, côte à côte, tournées vers le sol.

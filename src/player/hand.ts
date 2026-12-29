@@ -61,6 +61,7 @@ export const GRIPS: Partial<Record<NonNullable<Matter['plan']>, Grip>> = {
   masse: TOOL,
   cognee: TOOL,
   houe: TOOL,
+  pic: TOOL,
   torche: { ...TOOL, at: -0.2, along: [-0.26, 0.93, -0.24] },
   couteau: { ...TOOL, at: -0.03, along: [-0.48, 0.78, -0.38], edge: [-0.55, -0.55, -0.63], scale: 0.72 },
   lance: { at: -0.2, along: [-0.22, 0.24, -0.95], edge: [0, 1, 0], elbow: [0.62, -0.5, 0.6], scale: 0.62 },

@@ -15,6 +15,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 - **L'île surprend.** Certains jours elle amène quelque chose (échouage, banc, grande marée, pluie d'étoiles) : toujours annoncé par un signe, jamais destructeur. Un événement crée un besoin ou une matière, une création y répond.
 - **Le vivant se regarde.** Le bestiaire s'ouvre en observant, se complète en prenant. Un poisson se gagne : on le ferre, on le fatigue, on ne le tire pas de force.
 - **L'année tourne.** Quatre saisons sans fin (claire, rousse, brumes, pluies) : l'île change de visage et de rythme, jamais les règles. L'hiver retient, il n'arrête rien.
+- **Les temps changent.** De la pierre taillée au métal tombé du ciel, une époque se reconnaît à ce que les mains ont vraiment fait, par des chemins au choix : trouver, creuser, forger, troquer. Le carnet la fait sentir, jamais il ne la demande. Chaque partie a sa graine : filons, étals et tours de main diffèrent.
 - **Rien ne s'achève.** Pas de dernière quête ni de générique : la seconde île change d'âge en âge selon ce qu'on lui offre, et invente toujours de nouvelles matières. Ne jamais écrire de fin.
 - **Le feu transforme, la terre rend.** Une chaleur enfermée change la matière : la terre durcit, la pierre verte pleure du métal, le métal prend la forme du moule. Ce qui vit encore se sème.
 - **Survie douce.** Froid et faim poussent à agir ; s'effondrer fait perdre du temps, jamais le sac ni les découvertes.
@@ -25,7 +26,7 @@ Jeu de survie créatif et réaliste dans le navigateur, sur PC et mobile. Interf
 
 ```
 npm run dev        # serveur local, accessible depuis un téléphone sur le même réseau (WebGL2, voir plus bas)
-npm test           # règles d'assemblage, plans, ceinture, rangement, usure des lames, radeau, survie, abri, climat, saisons, pêche, houle, terrain, four, cultures, sac, démarche, prise de la main, ouvrages solides, bois mort, finesse de l'image, vent, poids et flottaison, étoffes, jungle, élagage, départ, sauvegarde, palette du dessin, grande île, marche et rencontre des habitants, village, pierres, croisements, événements, marée, poissons, bestiaire, journal, humeurs des gens, menus, pitons, mer cachée, ombre de contact
+npm test           # règles d'assemblage, plans, ceinture, rangement, usure des lames, radeau, survie, abri, climat, saisons, pêche, houle, terrain, four, cultures, sac, démarche, prise de la main, ouvrages solides, bois mort, finesse de l'image, vent, poids et flottaison, étoffes, jungle, élagage, départ, sauvegarde, palette du dessin, grande île, marche et rencontre des habitants, village, pierres, croisements, événements, marée, poissons, bestiaire, journal, humeurs des gens, époques, métaux, filons, natte de troc, menus, pitons, mer cachée, ombre de contact
 npm run build      # typage puis build dans dist/
 npm run preview    # sert dist/
 ```
@@ -146,6 +147,15 @@ En développement, `window.funn` expose joueur, scène, objets et moteur de rend
 - **Four** : règles dans `src/craft/kiln.ts` (sans Three.js). `bake()` dit ce que la chaleur enfermée fait d'une pièce, ou rien ; `FIRING` la durée d'une fournée, `OVEN_ROOM` sa taille. La fournée (`Structure.batch`) se calcule d'après `days` : rien ne tourne, le feu peut s'éteindre entre-temps. Le feu y est à l'abri de la pluie.
   - `Matter.keeps` : ce qu'un objet rend une fois servi (le pot d'un potage, la lame pressée dans un moule, le moule d'une coulée). `Plan.keeps` dit quel rôle est rendu. À rendre partout où l'objet est consommé (manger, verser, défourner, traverser).
   - `Matter.melts` : le métal qu'une pierre contient. La pierre verte ne se trouve qu'autour du volcan ; le fer de l'épave se coule aussi, dès la première île.
+- **Époques** : règles dans `src/survival/eras.ts` (sans Three.js, testé). À ne pas confondre avec les âges du cercle de pierres (`stones.ts`), qui prennent le relais après la septième, avec des noms tirés au sort.
+  - `eraOf()` se déduit des trouvailles : une clé (`key`) et quelques-unes parmi `ways`. On n'en saute aucune, on n'en perd jamais. Une trouvaille nouvelle a sa place dans un `ways`.
+  - `seed` (sauvegardée, une par partie) nourrit `draw()` : tout ce qui varie d'une partie à l'autre passe par là, jamais par `Math.random()`.
+  - À chaque passage, `offer()` propose trois tours de main (`KNACKS`), on en garde un dans le carnet ; `Game.skill()` en donne la force. Repris, il s'approfondit de moins en moins.
+  - Annonce : `#era`, son `ere`, feuillet du journal.
+- **Métaux** : `Matter.heat` dit la chaleur qu'une pierre demande, `Matter.forged` le métal d'une pièce et sa valeur (`grade`), que l'outil hérite et que lisent `wear.ts` et `lodes.ts`. L'alliage de deux métaux se calcule dans `kiln.ts` d'après les propriétés. La seconde chaleur vient d'un soufflet fixé au four (`Structure.blown`).
+- **Filons** : règles dans `src/survival/lodes.ts` (testé), image et place dans `src/world/veins.ts`. Une pierre et une richesse tirées de `seed` ; vidé, un filon s'éteint et un autre s'ouvre ailleurs après `REST` jours. `bite()` : une masse suffit aux pierres tendres, la pierre rouge refuse le pic de cuivre. Les creux de rocher sont écartés en sondant le sol de haut.
+- **Natte de troc** : événement `natte`, règles dans `src/survival/barter.ts` (testé), image dans `src/world/stall.ts`. Quelqu'un attend au large dans sa pirogue ; `stall()` choisit trois biens selon l'époque et la graine. On pose, on prend : jamais de monnaie ni de prix affiché. Un test vérifie que chacune des trois premières époques peut payer au moins deux biens par natte avec ce qu'elle sait faire.
+- `Camp.bare(quoi, sol)` arrache l'herbe sous ce qui n'est pas un ouvrage (filons, natte).
 - **Cultures** : règles dans `src/survival/garden.ts`, image dans `src/world/plot.ts`. Une parcelle est un ouvrage (`Structure.crop`) ; `growth()` se déduit de `days`, de la pluie et des arrosages, `sprouts()` et `yieldOf()` des propriétés. La silhouette aussi : souple, elle grimpe ; dure, elle fait racine ; sinon elle buissonne. Redessinée par paliers, une parcelle à la fois. `freshAt()` (`terrain.ts`) distingue la rivière du lagon.
 - **Formes du four** (`src/world/pottery.ts`) : poteries, moule, lame et voûte calculés. Leurs matières (`Items.works`) sont créées au démarrage et montrées à `warmUp()`.
 - **Usure** : règles dans `src/craft/wear.ts` (sans Three.js, sans nom de matière, testé). Une lame s'émousse par crans (`Matter.wear`), mord moins, et ne casse jamais. `lasts()` lit la pièce la plus dure : le métal, un peu ductile, tient trois fois plus que la pierre ; le verre s'ébrèche vite.
@@ -235,4 +245,4 @@ WebGPU exige HTTPS ou `localhost` : par l'adresse IP du réseau local, un télé
 
 ## Suite envisagée
 
-Toujours sans fin : habitants qui changent avec les âges, bêtes qui varient elles aussi. Aussi : écume persistante.
+Toujours sans fin : bateaux qui suivent les époques, îles tirées au sort, échanges entre îles, grands ouvrages bâtis à plusieurs ; habitants qui changent avec les âges, bêtes qui varient elles aussi. Aussi : écume persistante.

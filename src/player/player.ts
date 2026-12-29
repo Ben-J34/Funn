@@ -21,6 +21,8 @@ export class Player {
   /** Pont sous les pieds (radeau) : tant qu'il est là, la marche est suspendue. */
   private deck: THREE.Object3D | null = null;
   canRun = true;
+  /** Allonge du pas. */
+  stride = 1;
   /** Debout sur l'épave : la mer est dessous, plus autour. */
   private perch: ((x: number, z: number) => number | null) | null = null;
 
@@ -175,8 +177,8 @@ export class Player {
     }
     const depth = this.depth;
     const drag = 1 - 0.6 * Math.min(1, depth / MAX_DEPTH);
-    this.body.setPlayerSpeed((WALK * drag) / SCALE);
-    this.body.setPlayerRunSpeed(((this.canRun ? RUN : WALK) * drag) / SCALE);
+    this.body.setPlayerSpeed((WALK * drag * this.stride) / SCALE);
+    this.body.setPlayerRunSpeed(((this.canRun ? RUN : WALK) * drag * this.stride) / SCALE);
     void this.body.update(dt);
 
     const after = this.position;

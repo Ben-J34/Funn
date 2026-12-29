@@ -6,6 +6,8 @@ const HUNGER = 1 / 720;
 const WARMING = 1 / 22;
 
 export class Vitals {
+  /** Hâte de la faim : un ventre exercé patiente. */
+  hunger = 1;
   warmth = 0.7;
   food = 0.65;
 
@@ -14,7 +16,7 @@ export class Vitals {
     const chill = 1 + 5 * Math.min(1, s.depth / 0.8) + (this.food < 0.2 ? 0.6 : 0);
     const cooling = COOLING * chill * s.exposure;
     this.warmth = clamp(this.warmth + dt * (s.nearFire ? WARMING : -cooling));
-    this.food = clamp(this.food - dt * HUNGER);
+    this.food = clamp(this.food - dt * HUNGER * this.hunger);
     if (this.warmth > 0) return false;
     this.warmth = 0.5;
     this.food = Math.max(this.food, 0.35);

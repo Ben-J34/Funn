@@ -2,6 +2,8 @@ import type { Stack } from '../craft/bag';
 import type { Matter } from '../craft/matter';
 import type { DiscoveryId } from '../craft/plans';
 import { DAWN } from './climate';
+import { isKnack, type Knack } from './eras';
+import { readLodes, type Lode } from './lodes';
 import { FOLK, type Bond } from './meeting';
 import { readWaking, type Waking } from './stones';
 import { readVillage, type Village } from './village';
@@ -28,6 +30,8 @@ export interface Ground {
   village?: Village;
   /** Où en est le cercle de pierres, et ce que l'île a reçu. */
   waking?: Waking;
+  /** Filons ouverts, et ce qu'on en a tiré. */
+  lodes?: (Lode | null)[];
 }
 
 export interface Save {
@@ -43,6 +47,10 @@ export interface Save {
   /** Usure en cours, par outil : part du cran déjà entamée. */
   strain?: Record<string, number>;
   days: number;
+  /** Graine de la partie : filons, natte de passage et tours de main proposés en dépendent. */
+  seed?: number;
+  /** Tours de main appris, dans l'ordre. */
+  knacks?: Knack[];
   looted: string[];
   /** Bêtes et poissons vus, pris, et les plus belles prises. */
   beasts?: unknown;
@@ -73,12 +81,12 @@ function bond(b: Partial<Bond> | undefined): { folk?: Bond } {
   return { folk: { trust: b.trust, credit: row(b.credit, 100), turn, ...(typeof b.last === 'string' && { last: b.last }) } };
 }
 
-function ground(g: Partial<Ground> | undefined): Ground {
+function ground(g: Partial<Ground> | undefined, isle: Place): Ground {
   const village = readVillage(g?.village), waking = readWaking(g?.waking), found = list(g?.found, (id: string) => typeof id === 'string').slice(-60);
   return {
     camp: list(g?.camp, (s) => num(s.x, -1e3, 1e3) && num(s.z, -1e3, 1e3)),
     left: list(g?.left, (o: Ground['left'][number]) => Array.isArray(o) && isMatter(o[0]) && num(o[1], -1e3, 1e3) && num(o[2], -1e3, 1e3)),
-    ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk), ...(village && { village }), ...(waking && { waking }), ...(found.length && { found }),
+    ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk), ...(village && { village }), ...(waking && { waking }), ...(Array.isArray(g?.lodes) && { lodes: readLodes(g.lodes, isle) }), ...(found.length && { found }),
   };
 }
 
@@ -99,12 +107,14 @@ export function parse(text: string | null): Save | null {
       held: typeof s.held === 'string' ? s.held : null,
       ...(s.strain && typeof s.strain === 'object' && { strain: Object.fromEntries(Object.entries(s.strain).filter(([, n]) => num(n, 0, 1)).slice(0, 40)) }),
       days: num(s.days, DAWN, 1e6) ? s.days : DAWN,
+      ...(num(s.seed, 0, 2 ** 32) && { seed: Math.floor(s.seed) }),
+      ...(Array.isArray(s.knacks) && { knacks: s.knacks.filter(isKnack).slice(0, 400) }),
       looted: list(s.looted, (id) => typeof id === 'string'),
       known: list(s.known, (id) => typeof id === 'string'),
       ...(Array.isArray(s.diary) && { diary: s.diary }),
       ...(s.thoughts && typeof s.thoughts === 'object' && { thoughts: Object.fromEntries(Object.entries(s.thoughts).filter(([, n]) => num(n, 1, 20)).slice(0, 200)) }),
       raft: { ...(num(s.raft?.x, -1e3, 1e3) && num(s.raft?.z, -1e3, 1e3) && { x: s.raft!.x, z: s.raft!.z }), parts: list(s.raft?.parts, isMatter) },
-      lands: { ...(lands.epave && { epave: ground(lands.epave) }), ...(lands.grande && { grande: ground(lands.grande) }) },
+      lands: { ...(lands.epave && { epave: ground(lands.epave, 'epave') }), ...(lands.grande && { grande: ground(lands.grande, 'grande') }) },
     };
   } catch {
     return null;
@@ -116,7 +126,7 @@ export const PASSAGE = 3;
 
 /** La même partie, trois jours plus tard, à l'aube, sur l'autre rive. L'île quittée reste comme on l'a laissée. */
 export function crossTo(s: Save, to: Place): Save {
-  const { at: _, ...land } = ground(s.lands[to]);
+  const { at: _, ...land } = ground(s.lands[to], to);
   return {
     ...s, isle: to, from: s.isle, days: Math.floor(s.days - DAWN) + PASSAGE + DAWN,
     warmth: Math.min(s.warmth, 0.6), food: Math.max(s.food, 0.5), raft: { parts: s.raft.parts }, lands: { ...s.lands, [to]: land },

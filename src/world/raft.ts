@@ -124,13 +124,16 @@ export class Raft {
     return g;
   }
 
+  /** Allure que lui donne une main exercée. */
+  drive = 1;
+
   /** Avance selon la commande (repère monde), puis épouse la vague. */
   update(dt: number, push: THREE.Vector2 | null, now: number, rowing = false, aboard = false, left = false): void {
     if (!this.exists) return;
     const p = this.group.position, v = this.velocity;
     const k = 1 - Math.exp(-dt * (this.state.helm ? 1.3 : 0.9)), [ax, az] = wind.at(p.x, p.z);
     const along = push && push.lengthSq() > 0.01 ? (push.x * wind.x + push.y * wind.z) / push.length() : 0;
-    const speed = paceUnder(this.state, along, wind.force) + (rowing ? ROWING : 0), slip = aboard ? LEEWAY : 0;
+    const speed = (paceUnder(this.state, along, wind.force) + (rowing ? ROWING : 0)) * this.drive, slip = aboard ? LEEWAY : 0;
     v.x += ((push?.x ?? 0) * speed + ax * slip - v.x) * k;
     v.y += ((push?.y ?? 0) * speed + az * slip - v.y) * k;
     if (left && this.depth > 0.95) {

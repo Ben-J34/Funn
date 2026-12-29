@@ -1,6 +1,7 @@
 import { assemble, cook, usesOf } from '../craft/assemble';
 import { BASES, pieceCount, type Matter } from '../craft/matter';
 import { fits, type Role } from '../craft/plans';
+import { bake } from '../craft/kiln';
 import { isTool } from '../craft/sort';
 
 /**
@@ -17,7 +18,8 @@ const WELCOME = 0.3, FRIEND = 0.75;
 /** Ce que font les mains. */
 export type Sign = 'salut' | 'oui' | 'non' | 'coeur' | 'encore' | 'recul' | 'tendre' | 'ramasser' | 'noue' | 'tranche' | 'souffle' | 'etend' | 'petrit' | 'pince' | 'mange' | 'dresse' | 'colle';
 
-interface Need { role: Role; sign: Sign; text: string }
+/** `from` : époque à partir de laquelle cela compte pour eux ; dès le début si rien n'est dit. */
+interface Need { role: Role; sign: Sign; text: string; from?: number }
 /** Ce qui manque à chacun, et comment il le montre. */
 export const NEEDS: Record<Who, Need[]> = {
   pecheur: [
@@ -29,21 +31,24 @@ export const NEEDS: Record<Who, Need[]> = {
     { role: 'nappe', sign: 'etend', text: 'Elle lisse du plat des mains une étendue qui n’est pas là.' },
     { role: 'terre', sign: 'petrit', text: 'Elle pétrit le vide, puis se frotte les doigts.' },
     { role: 'perle', sign: 'pince', text: 'Elle pince un rien entre deux doigts, et le porte à son cou.' },
+    { role: 'dur', sign: 'tranche', text: 'Elle cogne son poing dans sa paume, trois fois, puis montre l’ouvrage à finir.', from: 3 },
   ],
   ancienne: [
     { role: 'vivre', sign: 'mange', text: 'Elle porte ses doigts réunis à sa bouche.' },
     { role: 'manche', sign: 'dresse', text: 'Elle dresse devant elle quelque chose de long et de droit, plus haut qu’elle.' },
     { role: 'poix', sign: 'colle', text: 'Elle presse le pouce contre l’index : ils ne se décollent plus.' },
+    { role: 'metal', sign: 'souffle', text: 'Elle montre une braise, souffle dessus, puis plie entre ses doigts quelque chose qui résiste sans rompre.', from: 3 },
   ],
 };
 
-const made = (...parts: Matter[]) => assemble(parts).item, { liane, bois, fougere, silex, pierre, os, sel, nacre, obsidienne, poisson } = BASES;
+const made = (...parts: Matter[]) => assemble(parts).item, { liane, bois, fougere, silex, pierre, os, sel, nacre, obsidienne, poisson, argile, etain, rouge, cuivre } = BASES;
 const cord = made(liane, liane), blade = made(silex, pierre);
 /** Ce que chacun propose, à tour de rôle ; `rare` : ce qu'il a fallu aller chercher loin. */
-export const WARES: Record<Who, { matter: Matter; rare: number }[]> = {
-  pecheur: [{ matter: made(blade, os), rare: 1 }, { matter: cook(poisson)!, rare: 0.8 }, { matter: nacre, rare: 1.5 }],
-  vanniere: [{ matter: cord, rare: 1 }, { matter: made(bois, bois, liane), rare: 1 }, { matter: made(fougere, fougere, liane), rare: 1 }],
-  ancienne: [{ matter: sel, rare: 1.6 }, { matter: obsidienne, rare: 1.8 }, { matter: cord, rare: 1 }],
+export interface Ware { matter: Matter; rare: number; from?: number }
+export const WARES: Record<Who, Ware[]> = {
+  pecheur: [{ matter: made(blade, os), rare: 1 }, { matter: cook(poisson)!, rare: 0.8 }, { matter: nacre, rare: 1.5 }, { matter: etain, rare: 1.6, from: 3 }],
+  vanniere: [{ matter: cord, rare: 1 }, { matter: made(bois, bois, liane), rare: 1 }, { matter: made(fougere, fougere, liane), rare: 1 }, { matter: bake(made(argile, argile))!, rare: 1.4, from: 2 }],
+  ancienne: [{ matter: sel, rare: 1.6 }, { matter: obsidienne, rare: 1.8 }, { matter: cord, rare: 1 }, { matter: cuivre, rare: 1.5, from: 3 }, { matter: rouge, rare: 1.4, from: 4 }],
 };
 
 /** Valeur d'une chose : ce qu'elle sait faire, et le travail qu'elle a demandé. Ce qui est beau et ne sert à rien vaut le plus. */
@@ -67,6 +72,10 @@ const SHE = (who: Who) => who !== 'pecheur';
 const pronoun = (who: Who) => (SHE(who) ? 'Elle' : 'Il');
 
 export class Meeting {
+  /** Époque du joueur : eux aussi en savent davantage quand il en sait davantage. */
+  era = 0;
+  /** Ce que vaut son geste, à l'échange. */
+  charm = 1;
   trust: number;
   /** Ce qui a déjà été donné, sans contrepartie encore ; et combien d'échanges ont eu lieu avec chacun. */
   private readonly credit: Partial<Record<Who, number>>;
@@ -95,18 +104,24 @@ export class Meeting {
   }
 
   need(who: Who): Need {
-    return NEEDS[who][(this.turn[who] ?? 0) % NEEDS[who].length];
+    const all = this.now(NEEDS[who]);
+    return all[(this.turn[who] ?? 0) % all.length];
   }
 
-  ware(who: Who): { matter: Matter; rare: number } {
-    return WARES[who][(this.turn[who] ?? 0) % WARES[who].length];
+  ware(who: Who): Ware {
+    const all = this.now(WARES[who]);
+    return all[(this.turn[who] ?? 0) % all.length];
+  }
+
+  private now<T extends { from?: number }>(all: T[]): T[] {
+    return all.filter((o) => (o.from ?? 0) <= this.era);
   }
 
   /** Une chose laissée près du feu, quand personne n'ose encore venir : on la prend, et on rend selon ce qu'elle vaut. */
   silent(m: Matter): Matter | null {
     if (isDread(m)) return null;
-    const mine = FOLK.flatMap((w) => WARES[w]).filter((g) => g.matter.key !== m.key && g.matter.key !== this.lately);
-    const fair = worth(m) * 1.15, pick = mine.reduce((a, b) => (Math.abs(price(b) - fair) < Math.abs(price(a) - fair) ? b : a));
+    const mine = FOLK.flatMap((w) => this.now(WARES[w])).filter((g) => g.matter.key !== m.key && g.matter.key !== this.lately);
+    const fair = worth(m) * 1.15 * this.charm, pick = mine.reduce((a, b) => (Math.abs(price(b) - fair) < Math.abs(price(a) - fair) ? b : a));
     this.gain(isGift(m) ? WELCOME : 0.15);
     this.lately = pick.matter.key;
     return pick.matter;
@@ -114,7 +129,7 @@ export class Meeting {
 
   /** Entre amis, on laisse parfois une chose sur la pierre, sans rien attendre : jamais deux fois la même de suite, ni ce qui vient de trop loin. */
   present(roll: number): Matter | null {
-    const mine = FOLK.flatMap((w) => WARES[w]).filter((g) => g.rare <= 1.5 && g.matter.key !== this.lately);
+    const mine = FOLK.flatMap((w) => this.now(WARES[w])).filter((g) => g.rare <= 1.5 && g.matter.key !== this.lately);
     if (this.stage !== 'amitie') return null;
     this.lately = mine[Math.floor(roll * mine.length) % mine.length].matter.key;
     return mine.find((g) => g.matter.key === this.lately)!.matter;
@@ -138,7 +153,7 @@ export class Meeting {
     }
     const need = this.need(who);
     if (!fits(need.role, m, usesOf(m)) || (isTool(m) && m.plan !== 'eclat')) return no(need.sign, `${he} repousse doucement ta main. ${need.text}`);
-    const due = price(this.ware(who)), credit = (this.credit[who] ?? 0) + worth(m) * 1.6;
+    const due = price(this.ware(who)), credit = (this.credit[who] ?? 0) + worth(m) * 1.6 * this.charm;
     if (credit < due) {
       this.credit[who] = credit;
       return { sign: 'encore', text: `${he} le prend, et garde la main ouverte. Il en faudrait encore.`, taken: true, back: null };

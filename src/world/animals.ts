@@ -422,6 +422,8 @@ export class Animals {
   }
   private readonly feather: THREE.Material;
 
+  /** Distance à laquelle elles s'alarment, selon la façon de marcher du joueur. */
+  hush = 1;
   /** Banc qui attire les mouettes, s'il y en a un. */
   lure: { x: number; z: number } | null = null;
 
@@ -482,7 +484,7 @@ export class Animals {
     }
     if (d > 70) return;
     a.mood -= dt;
-    const wary = k.wary * a.nerve * (running ? 2 : 1);
+    const wary = k.wary * a.nerve * this.hush * (running ? 2 : 1);
     // Il a entendu quelque chose : il se fige avant de détaler.
     const wake = a.state !== 'fuite' && d < wary * 1.7;
     a.alert += ((wake ? 1 : 0) - a.alert) * (1 - Math.exp(-dt * 7));

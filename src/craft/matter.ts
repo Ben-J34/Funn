@@ -17,7 +17,8 @@ export const PROPERTY_LABELS: Record<Property, string> = {
 export type BaseId = 'pierre' | 'bois' | 'liane' | 'algue' | 'silex' | 'fougere' | 'resine' | 'argile' | 'baies'
   | 'chair' | 'peau' | 'os' | 'toile' | 'cuivre' | 'fer' | 'poisson' | 'lanterne'
   | 'bambou' | 'sel' | 'nacre' | 'obsidienne' | 'igname' | 'minerai'
-  | 'palourde' | 'loupe' | 'etoile';
+  | 'palourde' | 'loupe' | 'etoile'
+  | 'lourde' | 'rouge' | 'etain' | 'ferbrut' | 'astre';
 
 export interface Matter {
   /** Identité d'empilement : deux matières de même clé sont interchangeables. */
@@ -39,6 +40,10 @@ export interface Matter {
   fired?: boolean;
   /** Matière que cette pierre rend quand elle fond. */
   melts?: BaseId;
+  /** Chaleur qu'il lui faut pour couler : 1 (un four) si rien n'est dit, 2 pour un four que l'on attise. */
+  heat?: number;
+  /** Pour ce qui tranche avec du métal : de quoi c'est fait (« de bronze »), et ce que ce métal vaut ; 1, le plus simple. */
+  forged?: { of: string; grade: number };
   /** Ce qui ressort intact une fois l'objet vidé ou défait par le feu : un pot, un moule. */
   keeps?: Matter;
   /** Espèce de ce poisson, et combien de repas il porte. */
@@ -138,10 +143,34 @@ export const BASES: Record<BaseId, Matter> = {
   loupe: { ...base('loupe', 'Verre poli', 0.15, {
     durete: 0.7, inflammabilite: 0, souplesse: 0, vivant: 0, instabilite: 0.02,
   }), masculine: true },
-  etoile: base('etoile', 'Pierre tombée', 0.9, {
+  etoile: { ...base('etoile', 'Pierre tombée', 0.9, {
     durete: 0.93, inflammabilite: 0, souplesse: 0.02, vivant: 0, instabilite: 0.92,
-  }),
+  }), melts: 'astre', heat: 2 },
+  // Ce que rendent les filons, et les métaux qui en coulent.
+  lourde: { ...base('lourde', 'Pierre lourde', 1.8, {
+    durete: 0.78, inflammabilite: 0, souplesse: 0.03, vivant: 0, instabilite: 0.05,
+  }), melts: 'etain' },
+  rouge: { ...base('rouge', 'Pierre rouge', 1.6, {
+    durete: 0.84, inflammabilite: 0, souplesse: 0.03, vivant: 0, instabilite: 0.08,
+  }), melts: 'ferbrut', heat: 2 },
+  etain: { ...base('etain', 'Étain', 0.7, {
+    durete: 0.66, inflammabilite: 0, souplesse: 0.52, vivant: 0, instabilite: 0.04,
+  }), masculine: true },
+  ferbrut: { ...base('ferbrut', 'Fer brut', 0.9, {
+    durete: 0.9, inflammabilite: 0, souplesse: 0.18, vivant: 0, instabilite: 0.05,
+  }), masculine: true, heat: 2 },
+  astre: { ...base('astre', 'Métal tombé', 0.8, {
+    durete: 0.96, inflammabilite: 0, souplesse: 0.32, vivant: 0, instabilite: 0.42,
+  }), masculine: true, heat: 2 },
 };
+
+/** Comment se nomme ce que l'on coule, seul ou à deux ; l'ordre ne compte pas. */
+const METALS: Record<string, string> = {
+  cuivre: 'de cuivre', etain: 'd’étain', fer: 'de fer', ferbrut: 'de fer', astre: 'd’étoile',
+  'cuivre+etain': 'de bronze', 'cuivre+fer': 'de fer rose', 'cuivre+ferbrut': 'de fer rose', 'astre+cuivre': 'd’or pâle',
+  'etain+fer': 'de fer blanc', 'etain+ferbrut': 'de fer blanc', 'astre+etain': 'd’argent sourd', 'fer+ferbrut': 'de fer', 'astre+fer': 'd’acier bleu', 'astre+ferbrut': 'd’acier bleu',
+};
+export const metalOf = (ids: readonly string[]): string => METALS[[...ids].sort().join('+')] ?? 'de métal';
 
 export function pieceCount(m: Matter): number {
   return Object.values(m.content).reduce((a, b) => a + b, 0);

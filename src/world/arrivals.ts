@@ -11,6 +11,8 @@ import type { Effects } from './effects';
 import { UPRIGHT } from './fishes';
 import { BARREL, CRATE, HOOPS, MOUND, WASHED } from './finds';
 import type { Forest } from './forest';
+import { stall } from '../survival/barter';
+import { Stall } from './stall';
 import { HEARTH, RUINS } from './grande';
 import { isle } from './isle';
 import type { Items, Pickup } from './items';
@@ -48,6 +50,10 @@ export class Arrivals {
   /** Hauteur de l'eau, vagues comprises. */
   sea = seaAt;
   shoal: { x: number; z: number; strong: number } | null = null;
+
+  /** La natte de passage, et ce qui décide de ce qu'elle porte ; personne ne vient tant que `trade` est nul. */
+  readonly stall: Stall;
+  trade: { seed: number; era: number } | null = null;
 
   onOmen: (id: EventId) => void = () => {};
   onFlood: () => void = () => {};
@@ -135,7 +141,8 @@ export class Arrivals {
       m.renderOrder = 2;
     }
     for (const l of this.leapers) l.object.scale.setScalar(2.1);
-    this.shy = [this.sparks, this.comet, this.beam, this.crater, ...this.mounds, ...Object.values(this.bodies), ...this.leapers.map((l) => l.object)];
+    this.stall = new Stall(tex, items);
+    this.shy = [this.sparks, this.comet, this.beam, this.crater, ...this.mounds, ...Object.values(this.bodies), ...this.leapers.map((l) => l.object), ...this.stall.shy];
     for (const o of this.shy) o.visible = false;
     this.group.add(...this.shy);
   }
@@ -179,13 +186,14 @@ export class Arrivals {
     this.drift(clock, days, eye, forward, jumped);
     this.leap(dt, days, eye);
     this.shower(days, eye, jumped);
+    this.stall.update(dt, clock, days, eye, forward);
   }
 
   /** Ce qui commence, ce qui finit. */
   private review(days: number): void {
     const live = new Set<string>();
     for (const id of EVENTS) {
-      const h = eventAt(id, days), was = this.now[id];
+      const h = id === 'natte' && !this.trade ? null : eventAt(id, days), was = this.now[id];
       if (h) live.add(`${id}:${h.n}:`);
       if (h?.n !== was?.n) {
         if (was) this.close(was);
@@ -214,6 +222,29 @@ export class Arrivals {
       this.shoal = { x, z: this.deep(x, 0.95), strong: 0 };
     }
     if (h.id === 'etoiles') this.spot = this.clearing(h);
+    if (h.id === 'natte') this.spread(h);
+  }
+
+  /** Déroule la natte sur le sable sec, à l'écart des arbres et des ouvrages. */
+  private spread(h: Happening): void {
+    const { seed, era } = this.trade!;
+    for (let t = 0; t < 40; t++) {
+      const x = -17 + 34 * lot(h, 90 + t);
+      let z = shoreZ(x);
+      for (let i = 0; i < 80 && heightAt(x, z) < 0.95; i++) z -= 0.25;
+      if (heightAt(x, z) < 0.6 || slopeAt(x, z) > 0.35 || !this.free(x, z, 1.1)) continue;
+      this.camp.bare('natte', [{ x, z, radius: 1.5 }]);
+      return this.stall.open(h, [x, z], stall(h, seed, era).map((g, i) => (this.found.has(this.key(h, i)) ? null : g)));
+    }
+  }
+  /** Ombre de contact sous la natte. */
+  *feet(): Generator<{ x: number; z: number; w: number; d: number; yaw: number }> {
+    if (this.stall.place) yield { ...this.stall.place, w: 1, d: 0.6, yaw: 0 };
+  }
+  /** Un échange s'est fait. */
+  traded(i: number): void {
+    this.found.add(this.key(this.stall.current!, i));
+    this.stall.take(i);
   }
 
   private close(h: Happening): void {

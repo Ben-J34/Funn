@@ -8,7 +8,7 @@ import type { Textures } from './textures';
 import type { N } from './tsl';
 
 /** Terre cuite, métal coulé, sol retourné : matières et formes de ce que le four et la houe font naître. */
-export type Work = 'cuite' | 'suie' | 'lingot' | 'acier' | 'terre' | 'boue' | 'pousse' | 'lampe';
+export type Work = 'cuite' | 'suie' | 'lingot' | 'acier' | 'alliage' | 'terre' | 'boue' | 'pousse' | 'lampe';
 
 /** Toutes créées au démarrage : `warmUp()` les compile avec le reste. */
 export function workLooks(tex: Textures): Record<Work, THREE.MeshStandardNodeMaterial> {
@@ -37,12 +37,22 @@ export function workLooks(tex: Textures): Record<Work, THREE.MeshStandardNodeMat
     suie: dome,
     lingot: metal(0xc48850, 0x85562f, 0.34),
     acier: metal(0x9a9da3, 0x67635f, 0.38),
+    // Tous les autres métaux : le même, teinté lame par lame (`METAL_KIN`).
+    alliage: metal(0xffffff, 0xa9a49c, 0.32),
     terre: clay([0.13, 0.085, 0.055], [0.25, 0.175, 0.115], 0.98, 0.8, 2.4),
     boue: clay([0.05, 0.032, 0.02], [0.105, 0.07, 0.045], 0.55, 0.8, 2.4),
     pousse: leaf,
     lampe: shadeMaterial(tex),
   };
 }
+
+const kin = (r: number, g: number, b: number, glow: [number, number, number] = [0, 0, 0]) => ({ tint: new THREE.Vector3(r, g, b), glow: new THREE.Vector3(...glow) });
+/** Teinte de chaque métal que l'on coule, seul ou marié ; celle qui manque reste d'un gris neutre. */
+const METAL_KIN: Record<string, ReturnType<typeof kin>> = {
+  'd’étain': kin(0.72, 0.75, 0.77), 'de bronze': kin(0.6, 0.36, 0.15), 'de fer rose': kin(0.62, 0.42, 0.35), 'de fer blanc': kin(0.68, 0.71, 0.72),
+  'd’étoile': kin(0.36, 0.44, 0.6, [0.02, 0.05, 0.1]), 'd’or pâle': kin(0.86, 0.74, 0.4, [0.05, 0.04, 0.01]), 'd’argent sourd': kin(0.66, 0.74, 0.84, [0.02, 0.035, 0.05]), 'd’acier bleu': kin(0.26, 0.38, 0.6, [0.01, 0.04, 0.09]),
+};
+export const metalKin = (of: string) => METAL_KIN[of] ?? kin(0.55, 0.55, 0.56);
 
 /** Pot tourné à la main : ventru, un peu de travers. */
 export const POT = (() => {
@@ -148,3 +158,22 @@ export function kilnGeometry(): THREE.BufferGeometry {
   const floor = new THREE.CylinderGeometry(0.58, 0.62, 0.05, 30).translate(0, 0.005, 0);
   return mergeGeometries([...parts, lips, hole, floor]);
 }
+
+/** Soufflet : deux joues de bois en goutte, un cuir plissé entre elles, une tuyère. Couché, la pointe vers x. */
+export const BELLOWS: [part: 'bois' | 'cuir', geo: THREE.BufferGeometry][] = (() => {
+  const drop = (k: number) => {
+    const s = new THREE.Shape();
+    s.moveTo(0.26 * k, 0.025);
+    s.bezierCurveTo(0.12 * k, 0.06, 0.05 * k, 0.17 * k, -0.12 * k, 0.17 * k);
+    s.bezierCurveTo(-0.32 * k, 0.17 * k, -0.32 * k, -0.17 * k, -0.12 * k, -0.17 * k);
+    s.bezierCurveTo(0.05 * k, -0.17 * k, 0.12 * k, -0.06, 0.26 * k, -0.025);
+    s.closePath();
+    return s;
+  };
+  const slab = (k: number, thick: number, y: number, tilt: number) => new THREE.ExtrudeGeometry(drop(k), { depth: thick, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.005, bevelSegments: 2, curveSegments: 10 }).rotateX(-Math.PI / 2).translate(-0.26, 0, 0).rotateZ(tilt).translate(0.26, y, 0);
+  const grip = (y: number, tilt: number) => new THREE.CapsuleGeometry(0.018, 0.17, 4, 8).rotateZ(Math.PI / 2).translate(-0.59, 0.009, 0).rotateZ(tilt).translate(0.26, y, 0).toNonIndexed();
+  const nozzle = new THREE.CylinderGeometry(0.014, 0.026, 0.2, 10).rotateZ(-Math.PI / 2).translate(0.33, 0.06, 0).toNonIndexed();
+  // Plis : des tranches de plus en plus ouvertes, une sur deux rentrée.
+  const folds = [0, 1, 2, 3, 4].map((i) => slab(i % 2 ? 0.86 : 0.97, 0.012, 0.03 + i * 0.012, -0.05 - i * 0.055));
+  return [['bois', mergeGeometries([slab(1, 0.018, 0.01, 0), slab(1, 0.018, 0.095, -0.33), grip(0.01, 0), grip(0.095, -0.33), nozzle])], ['cuir', mergeGeometries(folds)]];
+})();

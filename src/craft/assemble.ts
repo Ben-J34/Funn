@@ -226,6 +226,9 @@ export function assemble(parts: readonly Matter[]): Assembly {
   const plan = planOf(parts, usesOf);
   const item: Matter = { key: '', name: plan?.name ?? nameOf(use, props, t.cohesion), props, mass: t.mass, content, uses };
   if (plan) item.plan = plan.id;
+  // Un outil garde le nom et la valeur du meilleur métal qu'il porte.
+  const forged = plan?.roles.some((r) => r === 'lame' || r === 'fonte') && !plan.keeps ? parts.map((p) => p.forged).sort((a, b) => (b?.grade ?? 0) - (a?.grade ?? 0))[0] : undefined;
+  if (forged) Object.assign(item, { forged, name: `${item.name} ${forged.of}` });
   const kept = plan?.keeps && parts.find((p) => fits(plan.keeps!, p, usesOf(p)));
   if (kept) item.keeps = kept.keeps ?? kept;
   item.key = `(${parts.map(plainKey).join('+')})`;

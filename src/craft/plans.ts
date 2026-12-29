@@ -12,7 +12,7 @@ type Uses = Record<Use, number>;
 
 /** Pièces d'ouvrage : elles ne valent plus que pour ce qu'elles sont, jamais comme simple lien ou simple nappe. */
 const PIECES: PlanId[] = ['claie', 'torchis', 'mur', 'toit', 'toitepais', 'toitetanche', 'ossature', 'litiere', 'abri', 'porte', 'coffre', 'gouvernail', 'balancier', 'nasse', 'salaison', 'parure',
-  'four', 'potcru', 'pot', 'eau', 'potage', 'moulecru', 'moule', 'coulee', 'parcelle', 'grenier', 'atelier', 'puits', 'ponton', 'fumoir', 'panier', 'fanal', 'bottes', 'longuevue'];
+  'four', 'potcru', 'pot', 'eau', 'potage', 'moulecru', 'moule', 'coulee', 'parcelle', 'soufflet', 'grenier', 'atelier', 'puits', 'ponton', 'fumoir', 'panier', 'fanal', 'bottes', 'longuevue'];
 
 /** Comment un rôle s'appelle, ce qu'on y cherche, et où. */
 export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string; where: string }> = {
@@ -29,7 +29,7 @@ export const ROLE_INFO: Record<Role, { name: string; many: string; sense: string
   perle: { name: 'perle', many: 'perles', sense: 'petit, dur et léger : ce qui s’enfile', where: 'dans le lagon, sous un mètre d’eau' },
   cristal: { name: 'cristal', many: 'cristaux', sense: 'ce qui dessèche et conserve', where: 'au bord de la vase, dans la mangrove' },
   vivre: { name: 'vivre', many: 'vivres', sense: 'ce qui se mange', where: 'les buissons, la chasse et la mer en donnent' },
-  metal: { name: 'métal', many: 'métaux', sense: 'dur, et qui plie sans rompre', where: 'dans certaines pierres, quand la chaleur est assez forte ; ou sur une épave' },
+  metal: { name: 'métal', many: 'métaux', sense: 'dur, et qui plie sans rompre', where: 'dans certaines pierres, quand la chaleur est assez forte ; sur une épave ; ou sur la natte de qui passe' },
   eau: { name: 'eau douce', many: 'eaux douces', sense: 'ce qui fait pousser et mijoter', where: 'à la rivière ou sous l’averse, avec un pot' },
   moule: { name: 'moule', many: 'moules', sense: 'un creux qui donne sa forme', where: 'une empreinte crue, passée au four' },
   fonte: { name: 'lame de métal', many: 'lames de métal', sense: 'un tranchant qui ne s’ébrèche pas', where: 'tu sais déjà la couler' },
@@ -86,12 +86,12 @@ export type PlanId =
   | 'balancier' | 'nasse' | 'salaison' | 'coupecoupe' | 'parure'
   | 'grenier' | 'atelier' | 'puits' | 'ponton'
   | 'pelle' | 'panier' | 'fanal' | 'fumoir' | 'bottes' | 'longuevue'
-  | 'four' | 'potcru' | 'potage' | 'moulecru' | 'coulee' | 'cognee' | 'houe'
+  | 'four' | 'potcru' | 'potage' | 'moulecru' | 'coulee' | 'cognee' | 'houe' | 'pic' | 'soufflet'
   // Ceux-là ne s'assemblent pas : le four, l'eau ou la houe les donnent.
   | 'pot' | 'eau' | 'moule' | 'fonte' | 'parcelle';
 
 /** Découvertes qui ne sont pas des objets, mais des gestes. */
-export type DiscoveryId = PlanId | 'fil' | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte' | 'voisin' | 'village' | 'eveil' | 'age' | 'variete' | 'sauvage' | 'echouage' | 'maree' | 'banc' | 'etoiles';
+export type DiscoveryId = PlanId | 'fil' | 'feu' | 'cuisson' | 'depouille' | 'radeau' | 'epave' | 'peche' | 'bord' | 'page1' | 'page2' | 'page3' | 'roche' | 'cabane' | 'cap' | 'large' | 'terre' | 'braises' | 'cratere' | 'pierres' | 'muet' | 'rencontre' | 'echange' | 'amitie' | 'metal' | 'recolte' | 'voisin' | 'village' | 'eveil' | 'age' | 'variete' | 'sauvage' | 'echouage' | 'maree' | 'banc' | 'etoiles' | 'filon' | 'alliage' | 'natte' | 'forge' | 'tombe';
 
 export interface Plan {
   id: PlanId;
@@ -111,6 +111,7 @@ export interface Plan {
 export const PLANS: Plan[] = [
   { id: 'lance', name: 'Lance', roles: ['lame', 'manche', 'manche', 'lien'] },
   { id: 'coupecoupe', name: 'Coupe-coupe', roles: ['verre', 'verre', 'manche', 'lien'] },
+  { id: 'pic', name: 'Pic', roles: ['fonte', 'fonte', 'manche', 'lien'] },
   { id: 'houe', name: 'Houe', roles: ['lame', 'lame', 'manche', 'lien'] },
   { id: 'four', name: 'Four', roles: ['dur', 'dur', 'terre', 'terre'], structure: true },
   { id: 'puits', name: 'Puits', roles: ['dur', 'dur', 'manche', 'lien'], structure: true },
@@ -143,6 +144,7 @@ export const PLANS: Plan[] = [
   { id: 'salaison', name: 'Salaison', roles: ['vivre', 'vivre', 'cristal'], portions: 3 },
   { id: 'manteau', name: 'Manteau', roles: ['nappe', 'nappe', 'lien'] },
   { id: 'foyer', name: 'Foyer', roles: ['dur', 'dur', 'terre'], structure: true },
+  { id: 'soufflet', name: 'Soufflet', roles: ['nappe', 'nappe', 'claie'] },
   { id: 'fanal', name: 'Lanterne', roles: ['claie', 'nappe', 'poix'] },
   { id: 'fumoir', name: 'Fumoir', roles: ['claie', 'toit'], structure: true },
   { id: 'toitepais', name: 'Toit épais', roles: ['toit', 'nappe'], structure: true },
@@ -304,6 +306,7 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'muet', name: 'Le troc muet', after: ['braises'], hint: 'Une pierre plate, près du foyer, et rien dessus. On dirait qu’elle attend.', aid: 'Pose quelque chose sur la pierre plate, puis éloigne-toi d’une dizaine de pas, sans courir, et attends.', note: 'Tu as posé, tu t’es écarté. On a pris, et laissé autre chose à la place. Personne n’a rien dit.' },
       { id: 'rencontre', name: 'Face à face', after: ['muet'], hint: 'Il vient quand tu t’éloignes. Un jour, peut-être, il ne repartira pas.', aid: 'Laisse encore de quoi sur la pierre plate. Ne cours pas vers eux, ne lance rien.', note: 'Ils sont trois. Ils ont levé la main, paume ouverte, et ils ont attendu.' },
       { id: 'echange', name: 'De la main à la main', after: ['rencontre'], hint: 'Leurs mains dessinent dans l’air ce qui leur manque.', aid: 'Mains vides, salue l’un d’eux et regarde son geste. Puis tends-lui ce qui y répond.', note: 'Pas un mot, et pourtant le compte y est. Chacun manque de ce que l’autre sait trouver.' },
+      { id: 'natte', name: 'La natte de passage', after: ['muet'], hint: 'Certains jours, une pirogue mouille au large sans accoster. Elle ne vient pas pour rien.', aid: 'Quand une pirogue est à l’ancre, longe la plage : une natte y est déroulée, avec trois choses dessus. Regarde celle qui te plaît, et propose en échange ce que tu tiens. Le travail des mains vaut plus que la matière.', note: 'Tu as posé, tu as pris. Au large, quelqu’un a hoché la tête. Il reviendra avec autre chose.' },
       { id: 'amitie', name: 'Une place au feu', after: ['echange'], hint: 'Ils te regardent encore du coin de l’œil. Cela se gagne à force.', aid: 'Échange encore, avec chacun des trois. Ce qui est beau et ne sert à rien les touche davantage.', note: 'L’ancienne a montré le cap, au bout de la plaine, puis sa poitrine, puis le ciel. Les pierres dressées ne sont pas mortes.' },
       { id: 'cratere', name: 'La montagne éteinte', after: ['terre'], hint: 'Une ancienne coulée ouvre le flanc de la montagne. On doit pouvoir la remonter.', aid: 'Dos au lagon, la montagne est devant toi, à gauche. Cherche l’ouverture dans sa pente, du côté de la rivière.', note: 'Le feu est parti depuis longtemps. Il a laissé du verre noir, plus tranchant que tout ce que tu connais.' },
       { id: 'pierres', name: 'Les pierres dressées', after: ['terre'], hint: 'Au bout de la plaine, sur le cap, quelque chose se dresse qui n’est pas un arbre.', aid: 'Du foyer, traverse la plaine en tournant le dos au lagon : le cap est tout au bout.', note: 'Quelqu’un a taillé ces pierres, il y a longtemps. Ce qui y est gravé bat au même rythme que l’algue.' },
@@ -337,6 +340,12 @@ export const BRANCHES: { name: string; items: Discovery[] }[] = [
       { id: 'coulee', name: 'Moule garni', after: ['moulecru', 'metal'], hint: 'Fondu, le métal prend la forme de ce qui le retient. Il en faudrait deux morceaux.', note: 'Un moule cuit, deux métaux. Remis au four, le métal fera le reste.' },
       { id: 'fonte', name: 'Lame de métal', after: ['coulee'], hint: 'Le moule est plein. Il lui manque la chaleur.', aid: 'Mets le moule garni dans un four allumé, puis attends la fin de la fournée.', note: 'Elle se tord plutôt que d’éclater. Le moule, lui, est prêt pour la suivante.' },
       { id: 'cognee', name: 'Cognée', after: ['fonte'], hint: 'Un tranchant qui ne s’ébrèche pas mérite un bras de levier.', note: 'Une lame de métal, une perche, un lien. Chaque coup fait tomber deux branches.' },
+      { id: 'pic', name: 'Pic', after: ['fonte'], hint: 'La roche use la pierre, et ne cède pas. Deux lames de métal opposées, au bout d’un manche, y entreraient comme un coin.', note: 'Deux lames de métal, une perche, un lien. Il ouvre ce que la roche garde pour elle.' },
+      { id: 'filon', name: 'Le filon', after: ['metal'], hint: 'Par endroits, la roche affleure et quelque chose y brille, en travers.', aid: 'Cherche un rocher rayé d’une veine de couleur ; il scintille de loin. Un pic l’entame, une masse à peine. Une fois vide, une autre veine s’ouvre ailleurs.', note: 'Verte, grise ou rouge : chaque veine a sa pierre, et aucune n’est jamais au même endroit deux fois.' },
+      { id: 'alliage', name: 'Le bronze', after: ['fonte'], hint: 'Un métal seul plie. Et deux, qui n’ont pas les mêmes défauts, dans le même moule ?', aid: 'Il existe un métal gris, si tendre que l’ongle le marque : il coule d’une pierre très lourde, ou vient de loin. Marie-le, dans un moule, à celui de la pierre verte.', note: 'Aucun des deux ne valait grand-chose. Ensemble, ils sonnent. Tout dépend de qui l’on marie : essaie d’autres mariages.' },
+      { id: 'soufflet', name: 'Soufflet', after: ['fonte'], hint: 'Quand on souffle sur la braise, elle blanchit. Deux poumons souples, serrés entre des lattes, souffleraient sans se fatiguer.', note: 'Deux nappes, une claie. Fixé à un four, il l’attise : certaines pierres ne cèdent qu’à cette chaleur-là.' },
+      { id: 'forge', name: 'Le fer', after: ['soufflet', 'filon'], hint: 'La pierre rouge sort du four comme elle y est entrée. Il lui faudrait un feu qui respire.', aid: 'Fixe un soufflet à un four, allume-le, et mets-y une pierre rouge. Pour l’arracher au filon, il faut un pic d’un métal plus dur que le cuivre.', note: 'Une éponge noire, pleine de scories. Une fois coulée, rien sur l’île ne lui résiste longtemps.' },
+      { id: 'tombe', name: 'Le métal tombé', after: ['forge', 'etoiles'], hint: 'La pierre du ciel est trop lourde pour une pierre.', aid: 'Mets une pierre tombée dans un four attisé par un soufflet.', note: 'Il a coulé en silence, et il vibre encore, même froid. Les autres métaux changent quand on les marie à lui.' },
     ],
   },
   {
