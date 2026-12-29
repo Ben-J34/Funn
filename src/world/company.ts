@@ -446,7 +446,7 @@ export abstract class Company<S extends Anyone> {
   }
 
   /** Peine déjà prise pendant cette image, en places examinées. */
-  private toil = 0;
+  protected toil = 0;
   private readonly thoughts: Generator<void, void>[] = [];
   /** Réfléchit à une chose longue, un peu à chaque image. `now` : sans attendre, si c'est vite fait. */
   protected ponder(thought: Generator<void, void>, now = false): void {

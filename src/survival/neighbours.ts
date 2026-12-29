@@ -32,8 +32,11 @@ export const townSeed = (seed: number, id: string): number => {
   return n ? (seed + n * 7919) >>> 0 : seed;
 };
 
-/** Qui s'installe sur l'île de rang `n`, découverte le jour `since` ; null si elle reste seule. */
-export function colonyOf(seed: number, n: number, since: number): Colony | null {
+/** Ce qu'un coup de main avance leurs ouvrages, en jours ; et combien de fois cela compte. */
+const LEAP = 0.9;
+export const HELPS = 40;
+/** Qui s'installe sur l'île de rang `n`, découverte le jour `since` ; null si elle reste seule. `help` : les fois où tu leur as donné ce qui manquait. */
+export function colonyOf(seed: number, n: number, since: number, help = 0): Colony | null {
   const roll = (k: number) => draw(seed, 5200 + n, k);
   // La première que l'on trouve finit toujours par attirer quelqu'un ; ensuite, deux sur trois.
   if (n > 1 && roll(0) > 0.67) return null;
@@ -41,6 +44,7 @@ export function colonyOf(seed: number, n: number, since: number): Colony | null 
   for (let k = 0; left.length; k++) stages.push({ day: stages.at(-1)!.day + PACE * (0.8 + 0.5 * roll(20 + k)), what: left.splice(Math.floor(roll(10 + k) * left.length), 1)[0] });
   for (let k = 0; k < ROUNDS; k++) for (const [i, what] of MORE.entries()) stages.push({ day: stages.at(-1)!.day + (1 + 0.45 * k) * (0.7 + 0.6 * roll(40 + k * 4 + i)), what });
   const { kin, ores } = farOf(seed, n);
+  for (const s of help ? stages : []) s.day = Math.max(from, s.day - LEAP * Math.min(HELPS, help));
   return { from, stages, goods: [...kin, ...[...new Set(ores)].map((id) => BASES[id])] };
 }
 

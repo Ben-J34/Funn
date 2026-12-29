@@ -6,13 +6,13 @@ import { kindOf, shelterBeds, shelterState, SIDES } from '../craft/shelter';
 import { isDread, isGift, type Sign } from '../survival/meeting';
 import { visitAt } from '../survival/ties';
 import { COSY, GUESTS, HAMLET, Hamlet, comforts, isShe, REACH, stores, type Guest, type Piece, type Site, type Village } from '../survival/village';
-import { isKin, lookalike, outing, rootOf, type KinId, type Relative } from '../survival/kin';
+import { isKin, lookalike, outing, rankOf, rootOf, type KinId, type Relative } from '../survival/kin';
 import { kindAt, missing, STAKES, DONE, TITLES, type WorkKind } from '../survival/works';
 import type { Role } from '../craft/plans';
 import { Landmarks, SPAN } from './landmarks';
 import type { Camp, Structure } from './camp';
 import type { Chore, Step } from './agenda';
-import { Company, type Anyone, type Mind, type Solid, type Visitor } from './company';
+import { Company, SQUAT, type Anyone, type Mind, type Solid, type Visitor } from './company';
 import type { Folk } from './folk';
 import type { Items } from './items';
 import type { Person } from './people';
@@ -20,6 +20,8 @@ import { JETTY } from './steading';
 import { PEN } from './homestead';
 import { LANDED, TRUSTED, thank } from '../survival/neighbours';
 import { lay } from './colony';
+import { SHUT, SIGHTED, SAIL, colourOf, envoy, isCaller, lackOf, thanks, weighed, type Call } from '../survival/callers';
+import { Ferry, OFFING, harbour, type Port } from './ferry';
 import { isle } from './isle';
 import { heightAt, slopeAt } from './terrain';
 import { between, dice, hello } from './whims';
@@ -36,7 +38,7 @@ const FAR = 62;
 const HURT = 80;
 
 /** Ce que le jeu doit savoir. */
-export type Word = 'voisin' | 'bourg' | 'village' | 'vient' | 'feu' | 'maison' | 'foule' | 'pose' | 'famille' | 'ouvrage' | 'traversee' | 'ailleurs';
+export type Word = 'voisin' | 'bourg' | 'village' | 'vient' | 'feu' | 'maison' | 'foule' | 'pose' | 'famille' | 'ouvrage' | 'traversee' | 'ailleurs' | 'visite';
 /** Quelqu'un du village, venu de lui-même ou à la suite d'un autre. */
 export type Villager = Guest | KinId;
 export interface Answer { text: string; taken: boolean; /** Ce qu'il met dans ta main en retour. */ back?: Matter }
@@ -64,12 +66,20 @@ export class Settlers extends Company<Anyone> {
   twin: ((of: Person<Anyone>, r: Relative) => Person<Anyone>) | null = null;
   /** Grands ouvrages, à l'image. */
   readonly marks: Landmarks;
+  /** La pirogue des voisins. */
+  readonly ferry: Ferry;
+  /** Ce qu'une pirogue doit éviter sur la plage : le radeau. */
+  moorings: () => readonly { x: number; z: number }[] = () => [];
+  /** On a donné à ceux de l'île de ce rang ce qui leur manquait. */
+  onAid: (n: number) => void = () => {};
 
   /** `summon` charge les personnes, seulement quand un village commence. */
   constructor(items: Items, solid: Solid, private readonly camp: Camp, private readonly summon: (who: readonly Guest[]) => Promise<Person<Anyone>[]>, village: Village | undefined, days: number, private readonly room = 2) {
     super(items, solid);
     this.rules = new Hamlet(village, days);
     this.marks = new Landmarks(camp);
+    this.ferry = new Ferry(items);
+    camp.asides.push(this.ferry.shell);
     this.rules.onWork = (turn, n) => {
       const { rules } = this, kind = kindAt(rules.seed, n), at = rules.yard ?? rules.works.find((w) => w.n === n);
       this.marks.show(rules.works, rules.yard, rules.seed);
@@ -288,35 +298,41 @@ export class Settlers extends Company<Anyone> {
       void this.prepare();
       this.survey(friend);
       this.marks.show(this.rules.works, this.rules.yard, this.rules.seed);
-      if (!this.heart) {
+      if (this.heart) this.tend(v, days, trip);
+      else {
         // Plus de grenier : chacun rentre chez soi.
-        this.minds.forEach((m) => this.hide(m));
-        return this.exchange(v, -1);
+        for (const m of this.minds) if (m !== this.sail?.m) this.hide(m);
+        this.exchange(v, -1);
       }
-      // Au retour d'une traversée, des jours ont passé sans toi.
-      this.rules.advance(this.site!, days, !this.fresh || this.rules.late(days) < 1);
-      this.fresh = false;
-      if (trip && !this.rules.trip) {
-        this.onSee('Une voile au ponton. Le passeur est rentré, et sa coque n’est pas vide.', '');
-        this.onWord('traversee');
-      }
-      this.stroll(days);
-      if (!this.more && this.rules.folk.length >= HAMLET && this.crew.length) {
-        this.more = true;
-        void this.fetch(GUESTS.slice(HAMLET));
-      }
-      if (this.rules.folk.length && comforts(this.site!, days).length >= COSY) this.onWord('bourg');
-      this.invite(v, days);
     }
-    if (!this.heart) return;
+    this.welcome(dt, v, days);
+    if (!this.heart) return this.animate(dt, v);
     this.wet = v.rain ?? 0;
     this.turnDay(v.night);
     const away = Math.hypot(v.eye.x - this.heart.x, v.eye.z - this.heart.z) > FAR;
-    for (const m of this.minds) if (away || (!m.visit && !this.rules.has(m.person.who as Villager))) this.hide(m);
+    for (const m of this.minds) if (m === this.sail?.m && this.sail.stage !== 'terre') continue;
+    else if (away || (!m.visit && !this.rules.has(m.person.who as Villager))) this.hide(m);
     else if (this.absent(m, v)) continue;
     else this.dwell(m, v);
     this.animate(dt, v);
     this.exchange(v, days);
+  }
+  /** Une fois par seconde : le travail fait depuis, et qui vient. */
+  private tend(v: Visitor, days: number, trip: Hamlet['trip']): void {
+    // Au retour d'une traversée, des jours ont passé sans toi.
+    this.rules.advance(this.site!, days, !this.fresh || this.rules.late(days) < 1);
+    this.fresh = false;
+    if (trip && !this.rules.trip) {
+      this.onSee('Une voile au ponton. Le passeur est rentré, et sa coque n’est pas vide.', '');
+      this.onWord('traversee');
+    }
+    this.stroll(days);
+    if (!this.more && this.rules.folk.length >= HAMLET && this.crew.length) {
+      this.more = true;
+      void this.fetch(GUESTS.slice(HAMLET));
+    }
+    if (this.rules.folk.length && comforts(this.site!, days).length >= COSY) this.onWord('bourg');
+    this.invite(v, days);
   }
   private wet = 0;
   private days = 0;
@@ -325,7 +341,7 @@ export class Settlers extends Company<Anyone> {
   private out = new Set<Anyone>();
   private stroll(days: number): void {
     const { kin } = this.rules, fresh = kin.filter((k) => days - k.since < 0.6).map((k) => k.id), out = outing(kin, Math.floor(days), this.room);
-    this.out = new Set([...fresh, ...out].slice(0, this.room));
+    this.out = new Set([...fresh, ...out].slice(0, this.room - (this.sail?.m ? 1 : 0)));
     for (const id of this.out) this.body(id as KinId);
   }
   /** Son corps, façonné la première fois qu'on le croise ; null si celui de sa famille manque. */
@@ -362,7 +378,7 @@ export class Settlers extends Company<Anyone> {
     if (!friends?.present) return;
     const visit = this.site?.friend && friends.welcome ? visitAt(days, this.rules.folk.filter((f) => !this.rules.abroad(f.who))) : null;
     for (const host of [this, friends]) for (const m of host.visitors) {
-      if (visit?.who === m.person.who) continue;
+      if (visit?.who === m.person.who || m === this.sail?.m) continue;
       if (host.leave(m, v, null)) host.move(m, host === this ? friends : this, null);
     }
     if (!visit) return;
@@ -370,6 +386,174 @@ export class Settlers extends Company<Anyone> {
     if (m && from.leave(m, v, visit.gift)) from.move(m, to, visit);
   }
 
+  /** La voile du moment : elle vient, on descend, on reste, on remonte, elle s'en va. `m` : qui la mène, s'il doit débarquer. */
+  private sail: { call: Call; stage: 'vient' | 'descend' | 'terre' | 'retour' | 'monte' | 'part'; m: Mind<Anyone> | null; pace: number; wait: number; shut: boolean } | null = null;
+  /** Le jour dont la voile est passée, et ce que l'on sait de la plage ce jour-là. */
+  private past = -1;
+  private haven: { day: number; port: Port | null; busy: boolean } = { day: -1, port: null, busy: false };
+
+  /** Les voisins : voir venir leur voile, les faire débarquer, les laisser repartir. */
+  private welcome(dt: number, v: Visitor, days: number): void {
+    const s = this.sail ?? this.sighted(v, days);
+    if (!s) return;
+    const { ferry } = this, { m, call } = s, near = Math.hypot(ferry.group.position.x - v.eye.x, ferry.group.position.z - v.eye.z);
+    if (!m) {
+      // Au large : elle s'approche, ralentit, regarde, et reprend sa route.
+      const k = (days - call.omen) / (2 * SAIL);
+      ferry.move(dt, 62 + (OFFING - 62) * Math.abs(1 - 2 * k) ** 1.4, k > 0.5, (k - 0.5) * 60);
+      if (s.shut && k > 0.45) {
+        s.shut = false;
+        if (near < 150) this.onSee(SHUT, '');
+      }
+      if (k >= 1 || k < 0) this.farewell();
+      return;
+    }
+    const p = m.person;
+    switch (s.stage) {
+      case 'vient': {
+        const k = (call.from - days) / SAIL;
+        ferry.move(dt, offAt(k), false);
+        this.ride(m, near);
+        if (near < 30 && !s.wait) (s.wait = 1), p.play('salut');
+        if (!ferry.beached) return;
+        p.squat = 0;
+        m.load = call.gift;
+        this.bear(m);
+        s.wait = this.time + 1.4;
+        s.stage = 'descend';
+        return;
+      }
+      case 'descend':
+        ferry.move(dt, 0, false);
+        if (this.time < s.wait || (near < FAR && !this.climb(m, ferry.step, dt))) return;
+        this.bring(m);
+        s.stage = 'terre';
+        return;
+      case 'terre':
+        ferry.move(dt, 0, false);
+        if (p.group.visible && Math.hypot(p.at.x - v.eye.x, p.at.z - v.eye.z) < 12) this.onWord('visite');
+        if ((this.heart && days < call.until && days > call.day) || m.patience || m.whim) return;
+        this.part(m);
+        this.drop(m);
+        m.leaving = true;
+        m.next = 0;
+        s.wait = this.time + 90;
+        s.stage = 'retour';
+        return;
+      case 'retour': {
+        // On retourne à la pirogue à pied ; hors de vue, le chemin ne compte pas.
+        ferry.move(dt, 0, false);
+        const { x, z } = ferry.step, gap = Math.hypot(p.at.x - x, p.at.z - z);
+        if (!p.group.visible || near > FAR || (this.time > s.wait && !this.seen(v, p.at.x, p.at.z) && !this.seen(v, x, z))) s.stage = 'part';
+        else if (gap < 0.6) s.stage = 'monte';
+        else if (!p.route.walking && this.time > m.next) {
+          this.gait(m, 1.1);
+          this.go(p, x, z);
+          m.next = this.time + 4;
+        }
+        if (s.stage !== 'retour') p.route.stop();
+        return;
+      }
+      case 'monte':
+        ferry.move(dt, 0, false);
+        if (!this.climb(m, ferry.seat, dt)) return;
+        p.play('salut');
+        s.stage = 'part';
+        return;
+      default:
+        s.pace = Math.min(2.6, s.pace + dt * 0.35);
+        ferry.move(dt, ferry.off + s.pace * dt, true);
+        this.ride(m, near);
+        if (ferry.off > OFFING) this.farewell();
+    }
+  }
+  /** Une voile paraît-elle ? On cherche d'abord où elle pourrait toucher terre, un peu à chaque image. */
+  private sighted(v: Visitor, days: number): Settlers['sail'] {
+    const call = this.rules.call(days), { ferry, haven } = this, { seed } = this.rules;
+    if (!call || call.day === this.past || days < call.omen - 0.03 || days > call.until) return null;
+    if (haven.day !== call.day) return this.scoutHaven(call.day), null;
+    if (haven.busy || days < call.omen) return null;
+    const { port } = haven, late = days >= call.from, welcome = !!this.heart && !!this.rules.people, m = port && call.lands && welcome ? this.passenger(call) : null;
+    if (!port || (late && !m)) {
+      this.past = call.day;
+      return null;
+    }
+    ferry.sight(port, colourOf(seed, call.n).rgb, m ? offAt((call.from - days) / SAIL) : OFFING);
+    if (m) {
+      m.visit = { day: call.day, who: m.person.who as Guest, to: 'village', from: call.from, until: call.until, gift: call.gift };
+      m.leaving = false;
+    }
+    if (!late && Math.hypot(port.x - v.eye.x, port.z - v.eye.z) < 150) this.onSee(SIGHTED(seed, call), '');
+    return (this.sail = { call, stage: late ? 'terre' : 'vient', m, pace: 0, wait: 0, shut: call.lands && !welcome });
+  }
+  private scoutHaven(day: number): void {
+    const from = this.heart ?? this.camp.built.find((s) => s.matter.plan === 'foyer') ?? this.camp.built[0], haven: Settlers['haven'] = (this.haven = { day, port: null, busy: !!from });
+    if (!from) return;
+    const moored = this.moorings(), free = (x: number, z: number) => !this.camp.closed(x, z, 1.2) && moored.every((r) => Math.hypot(r.x - x, r.z - z) > 6) && !this.camp.built.some((s) => s.matter.plan === 'ponton' && Math.hypot(s.x - x, s.z - z) < JETTY.long);
+    const scout = function* (this: Settlers): Generator<void, void> {
+      const search = harbour(from.x, from.z, free);
+      let step = search.next();
+      while (!step.done) {
+        this.toil += step.value;
+        yield;
+        step = search.next();
+      }
+      const all = step.value;
+      // Encore faut-il pouvoir marcher de là jusqu'au grenier.
+      for (const port of all.slice(0, 5)) {
+        const p = this.heart && this.porch(1);
+        if (p && !(yield* this.path(port.ax, port.az, p.x, p.z, 2400))) continue;
+        haven.port = port;
+        break;
+      }
+      haven.busy = false;
+    };
+    this.ponder(scout.call(this));
+  }
+  /** Qui mène la pirogue : quelqu'un de là-bas, dont le corps est déjà chargé ici. */
+  private passenger(call: Call): Mind<Anyone> | null {
+    const { seed } = this.rules;
+    for (let i = 0; i < 12; i++) {
+      const { id, like } = envoy(seed, call.n, 1 + ((call.day + i) % 6));
+      if (this.crew.some((p) => p.who === like)) return this.body(id);
+    }
+    return null;
+  }
+  /** À bord, accroupi à l'arrière : il suit la coque. */
+  private ride(m: Mind<Anyone>, near: number): void {
+    const p = m.person, { x, z, yaw } = this.ferry.seat;
+    p.stand(x, z, yaw);
+    p.squat = SQUAT;
+    p.group.visible = near < 2 * FAR;
+  }
+  /** Enjambe le plat-bord, d'un côté ou de l'autre. Vrai une fois arrivé. */
+  private climb(m: Mind<Anyone>, to: { x: number; z: number }, dt: number): boolean {
+    const { at } = m.person, dx = to.x - at.x, dz = to.z - at.z, d = Math.hypot(dx, dz), step = Math.min(d, 1.05 * dt), turn = Math.atan2(dx, dz) - at.yaw;
+    m.person.route.stop();
+    at.x += (dx / (d || 1)) * step;
+    at.z += (dz / (d || 1)) * step;
+    if (d > 0.3) at.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 5);
+    return d < 0.06;
+  }
+  /** Celui qui vient de loin pose d'abord ce qu'il apporte. */
+  private bring(m: Mind<Anyone>): void {
+    m.load = m.visit!.gift;
+    this.bear(m);
+    m.chore = begun(task('offrande', { ouvrage: 1 }, { ...this.porch(1), long: 5, acts: ['ramasser'], take: null }));
+    m.wants.compagnie = 1;
+  }
+  /** La voile a disparu : plus personne d'ailleurs ici. */
+  private farewell(): void {
+    const { sail } = this;
+    if (!sail) return;
+    this.past = sail.call.day;
+    this.sail = null;
+    this.ferry.gone();
+    if (!sail.m) return;
+    sail.m.visit = null;
+    sail.m.leaving = false;
+    this.hide(sail.m);
+  }
 
   /** Le prochain, s'il a une raison de venir : il arrive à pied, d'où l'on ne regarde pas. */
   private invite(v: Visitor, days: number): void {
@@ -574,11 +758,7 @@ export class Settlers extends Company<Anyone> {
       this.enter(m, from ?? [home.x, home.z]);
       m.next = this.time + between(0.2, 5);
       if (m.visit) {
-        // Celui qui vient de loin pose d'abord ce qu'il apporte.
-        m.load = m.visit.gift;
-        this.bear(m);
-        m.chore = begun(task('offrande', { ouvrage: 1 }, { ...this.porch(1), long: 5, acts: ['ramasser'], take: null }));
-        m.wants.compagnie = 1;
+        this.bring(m);
       }
     }
     const gap = Math.hypot(at.x - v.eye.x, at.z - v.eye.z);
@@ -619,13 +799,33 @@ export class Settlers extends Company<Anyone> {
   greet(who: Villager): string {
     const m = this.mind(who);
     if (this.time < this.sulk) return this.shyly(who);
-    const { sign, text } = this.rules.mime(who, this.site!);
+    const { sign, text } = this.plea(who) ?? this.rules.mime(who, this.site!);
     m.host.answer(m, hello(true, false), sign);
     return text;
   }
 
+  /** Ce que montre quelqu'un d'une autre île : ce qui manque chez lui ; null si c'est quelqu'un d'ici. */
+  private plea(who: Villager): { sign: Sign; text: string } | null {
+    const call = this.sail?.call;
+    if (!isKin(who) || !isCaller(rankOf(who)) || !call) return null;
+    const { seed, towns, aided } = this.rules, he = isShe(who) ? 'Elle' : 'Il', lack = lackOf(seed, call, towns);
+    return aided === call.day ? { sign: 'coeur', text: `${he} pose la paume sur son cœur, puis montre la proue de sa pirogue. Là-bas, on saura.` } : { sign: lack.sign, text: `${he} montre l’horizon, ${lack.text}.` };
+  }
+  /** Tendre une chose à qui vient d'ailleurs : il ne prend que ce qui manque chez lui, et ne repart pas sans rien rendre. */
+  private oblige(who: Villager, matter: Matter): Answer {
+    const m = this.mind(who), he = isShe(who) ? 'Elle' : 'Il', { rules } = this, { call } = this.sail!, lack = lackOf(rules.seed, call, rules.towns), all = weighed(matter, lack), done = rules.aided === call.day;
+    const say = (sign: Sign, text: string, back?: Matter): Answer => (m.host.answer(m, sign), { text, taken: !!back, back });
+    if (all === 'crainte') return say('recul', `${he} recule d’un pas. Cela bat encore.`);
+    if (done || all === 'non') return say(done ? 'coeur' : 'non', done ? `${he} referme tes doigts dessus : tu as déjà donné.` : `${he} repousse doucement ta main, montre l’horizon, ${lack.text}.`);
+    const back = thanks(call, rules.seed, rules.towns);
+    rules.aided = call.day;
+    if (all === 'manque') this.onAid(call.n);
+    return say('coeur', `${he} ${all === 'manque' ? `serre ton présent contre ${he === 'Il' ? 'lui' : 'elle'}, et montre sa pirogue` : 'met ta parure à son cou, tout de suite'}. Puis te met quelque chose dans la main : ${back.name.toLowerCase()}.`, back);
+  }
+
   /** Tendre une chose : elle va où elle sert au village, sinon elle revient. */
   give(who: Villager, matter: Matter): Answer {
+    if (this.time >= this.sulk && this.plea(who)) return this.oblige(who, matter);
     const a = this.accept(who, matter), { colony, ties, seed } = this.rules;
     if (!a.taken || !colony) return a;
     const back = thank(ties, colony, seed, this.days);
@@ -671,6 +871,8 @@ export class Settlers extends Company<Anyone> {
   }
 }
 
+/** Distance au rivage d'une voile qui arrive ; `k` : ce qu'il reste du trajet, de 1 à 0. */
+const offAt = (k: number): number => Math.max(0, OFFING * Math.max(0, k) ** 1.25 - 0.2);
 /** Ce que l'on porte au chantier, à défaut de mieux. */
 const LOADS: Partial<Record<Role, Matter>> = { manche: BASES.bois, lien: BASES.liane, nappe: BASES.fougere, dur: BASES.pierre, terre: BASES.argile, poix: BASES.resine };
 const task = (id: string, eases: Chore['eases'], ...steps: Step[]): Chore => ({ id, eases, steps });

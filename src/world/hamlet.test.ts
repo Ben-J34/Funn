@@ -7,7 +7,9 @@ import { PLOT } from '../survival/garden';
 import { FOLK, type Who } from '../survival/meeting';
 import { visitOf } from '../survival/ties';
 import { GUESTS, HAMLET, type Guest, type Village } from '../survival/village';
-import { isKin } from '../survival/kin';
+import { isKin, rankOf, type KinId, type Relative } from '../survival/kin';
+import { SAIL, SHUT, callOf, isCaller, lackOf, weighed } from '../survival/callers';
+import { colonyOf } from '../survival/neighbours';
 import { coursesOf, kindAt } from '../survival/works';
 import { Camp, type Structure } from './camp';
 import { Folk } from './folk';
@@ -338,4 +340,60 @@ it('un chantier se regarde de près, et chacun de ses états se dessine', () => 
   }
   marks.show([], null, 7);
   expect(count()).toBe(0);
+});
+
+it('voit venir les voisins : une voile accoste, on descend, on montre un manque, on repart', async () => {
+  const seed = 5, towns = [{ n: 1, since: 2, help: 0 }], first = Array.from({ length: 30 }, (_, i) => callOf(seed, i, towns)).find((c) => c?.lands)!;
+  const s = scene({ food: 40, days: first.omen - 0.02, village: { ...settled(...FIRST), seen: first.omen - 0.02 } }), { town } = s, { ferry, rules } = town, seen: string[] = [], helped: number[] = [];
+  Object.assign(rules, { seed, towns });
+  town.twin = ((_: unknown, r: Relative) => body(r.id as unknown as Guest)) as never;
+  town.onSee = (text) => void seen.push(text);
+  town.onAid = (n) => void helped.push(n);
+  s.live(1.2);
+  await Promise.resolve();
+  expect(ferry.out).toBe(false);
+  s.live(20, first.omen + 0.002 - s.clock.days);
+  expect(ferry.out).toBe(true);
+  expect(seen.join()).toMatch(/Une voile/);
+  const far = ferry.off;
+  s.live(40, first.from - 0.03 - s.clock.days);
+  expect(ferry.off).toBeLessThan(far);
+  const guest = town.guests.find((p) => isKin(p.who) && isCaller(rankOf(p.who)))! as unknown as ReturnType<typeof body>;
+  expect(Math.hypot(guest.at.x - ferry.group.position.x, guest.at.z - ferry.group.position.z)).toBeLessThan(1.5);
+  s.live(40, first.from + 0.01 - s.clock.days);
+  expect(ferry.beached).toBe(true);
+  s.live(90, 0.05);
+  const { x, z } = s.camp.built[0];
+  expect(Math.hypot(guest.at.x - x, guest.at.z - z)).toBeLessThan(16);
+  expect(s.words).toContain('visite');
+  // Il montre ce qui manque chez lui, ne prend que cela, et rend quelque chose.
+  const who = guest.who as unknown as KinId, lack = lackOf(seed, first, towns), good = [bois, liane, pierre, fougere, poisson, argile, make(BASES.silex, pierre), BASES.resine].find((m) => weighed(m, lack) === 'manque')!, bad = [bois, liane, pierre, fougere].find((m) => weighed(m, lack) === 'non')!;
+  expect(town.greet(who)).toContain(lack.text);
+  expect(town.give(who, bad).taken).toBe(false);
+  const got = town.give(who, good);
+  expect([got.taken, helped]).toEqual([true, [1]]);
+  expect(colonyOf(seed, 1, 2)!.goods.map((g) => g.key)).toContain(got.back!.key);
+  expect(town.give(who, good).taken).toBe(false);
+  // Le soir venu, il remonte à bord ; au large, plus rien.
+  s.live(20, first.until + 0.001 - s.clock.days);
+  s.live(150, 0.12);
+  expect(ferry.beached).toBe(false);
+  s.live(100, 0.08);
+  expect([ferry.out, guest.group.visible]).toEqual([false, false]);
+  expect(rules.toJSON().aided).toBe(first.day);
+  expect(rules.folk).toHaveLength(FIRST.length);
+});
+
+it('sans grenier, la voile passe et s’en va', async () => {
+  const seed = 5, towns = [{ n: 1, since: 2, help: 0 }], first = Array.from({ length: 30 }, (_, i) => callOf(seed, i, towns)).find((c) => c?.lands)!;
+  const s = scene({ days: first.omen - 0.02, without: ['grenier'] }), seen: string[] = [];
+  Object.assign(s.town.rules, { seed, towns });
+  s.town.onSee = (text) => void seen.push(text);
+  s.live(25, 0.022);
+  expect(s.town.ferry.out).toBe(true);
+  s.live(60, SAIL * 1.6);
+  expect(s.town.ferry.beached).toBe(false);
+  expect(seen).toContain(SHUT);
+  s.live(20, SAIL * 0.6);
+  expect(s.town.ferry.out).toBe(false);
 });

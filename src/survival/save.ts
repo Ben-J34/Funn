@@ -23,6 +23,8 @@ export interface Ground {
   met?: true;
   /** Le jour où l'on y a posé le pied : d'autres peuvent être venus depuis. */
   since?: number;
+  /** Combien de fois on a donné à ses gens ce qui leur manquait. */
+  help?: number;
   /** Ouvrages, tels que `Camp` les rend. */
   camp: { x: number; z: number }[];
   /** Objets laissés au sol. */
@@ -102,7 +104,7 @@ function ground(g: Partial<Ground> | undefined, isle: Place, seed = 0, days = DA
   return {
     camp: list(g?.camp, (s) => num(s.x, -1e3, 1e3) && num(s.z, -1e3, 1e3)),
     left: list(g?.left, (o: Ground['left'][number]) => Array.isArray(o) && isMatter(o[0]) && num(o[1], -1e3, 1e3) && num(o[2], -1e3, 1e3) && (o[3] === undefined || num(o[3], -1e3, 1e3))),
-    ...(g?.met && { met: true as const, since: num(g.since, 0, 1e6) ? g.since : days }), ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk), ...(village && { village }), ...(chart && { chart }), ...(wild && { wild }), ...(herd && num(g!.drove!.x, -1e3, 1e3) && num(g!.drove!.z, -1e3, 1e3) && { drove: { x: g!.drove!.x, z: g!.drove!.z, herd } }), ...(waking && { waking }), ...(Array.isArray(g?.lodes) && { lodes: readLodes(g.lodes, isle, seed) }), ...(found.length && { found }),
+    ...(g?.met && { met: true as const, since: num(g.since, 0, 1e6) ? g.since : days }), ...(num(g?.help, 1, 1e4) && { help: Math.floor(g!.help!) }), ...(spot(g?.wake) && { wake: spot(g!.wake) }), ...(spot(g?.at) && { at: spot(g!.at) }), ...bond(g?.folk), ...(village && { village }), ...(chart && { chart }), ...(wild && { wild }), ...(herd && num(g!.drove!.x, -1e3, 1e3) && num(g!.drove!.z, -1e3, 1e3) && { drove: { x: g!.drove!.x, z: g!.drove!.z, herd } }), ...(waking && { waking }), ...(Array.isArray(g?.lodes) && { lodes: readLodes(g.lodes, isle, seed) }), ...(found.length && { found }),
   };
 }
 

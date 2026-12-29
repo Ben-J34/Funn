@@ -63,8 +63,9 @@ import { HEARTH as HEARTHSIDE, SIGHTS } from './world/grande';
 import { isle, isleOf, type IsleId } from './world/isle';
 import { plan } from './world/large';
 import { layRelic } from './world/relics';
-import { RELIC_NOTES, farNumber, farOf, routes } from './survival/isles';
+import { RELIC_NOTES, farId, farNumber, farOf, routes } from './survival/isles';
 import { Wild } from './survival/wild';
+import { EASED, type Town } from './survival/callers';
 import { SMOKE, cargo, colonyOf, smoking, townSeed } from './survival/neighbours';
 import { settleTrees } from './world/plants';
 import type { Raft } from './world/raft';
@@ -485,6 +486,14 @@ export class Game {
       world.settlers.onSee = (text, tale) => {
         if (this.started) this.toast(text);
         if (tale) this.diary.note(this.climate.days, 'gens', tale);
+      };
+      world.settlers.moorings = () => [this.raft.group.position, { x: this.raft.home.x, z: this.raft.home.y }];
+      world.settlers.onAid = (n) => {
+        const id = farId(n), land = this.lands[id];
+        if (!land) return;
+        this.lands[id] = { ...land, help: (land.help ?? 0) + 1 };
+        this.diary.note(this.climate.days, 'gens', EASED(this.seed, n));
+        this.attune();
       };
       world.settlers.mat = () => (world.arrivals.stall.goods.some(Boolean) ? world.arrivals.stall.at : null);
       world.settlers.rules.onTale = (days, what) => this.diary.note(days, 'gens', what);
@@ -1792,11 +1801,15 @@ export class Game {
     });
   }
   /** Ce que les tours de main et l'époque changent autour de soi. */
+  /** Les îles lointaines où l'on a posé le pied : d'autres peuvent y vivre, et venir te voir. */
+  private towns(): Town[] {
+    return Object.entries(this.lands).flatMap(([id, g]) => (farNumber(id) && g?.since !== undefined ? [{ n: farNumber(id)!, since: g.since, help: g.help ?? 0 }] : [])).sort((a, b) => a.n - b.n);
+  }
   private attune(): void {
     const far = cargo(this.seed, this.lands, this.climate.days);
     const { folk, arrivals } = this.world, charm = 1 + 0.25 * this.skill('troc');
     if (folk) Object.assign(folk.meeting, { era: this.era, charm });
-    if (this.world.settlers) Object.assign(this.world.settlers.rules, { seed: townSeed(this.seed, isle.id), colony: isle.far ? colonyOf(this.seed, isle.far.n, this.landed) : null, cargo: far, era: this.era, known: this.seen.flatMap((id) => farNumber(id) || []) });
+    if (this.world.settlers) Object.assign(this.world.settlers.rules, { seed: townSeed(this.seed, isle.id), colony: isle.far ? colonyOf(this.seed, isle.far.n, this.landed, this.lands[isle.id]?.help) : null, towns: this.towns(), cargo: far, era: this.era, known: this.seen.flatMap((id) => farNumber(id) || []) });
     arrivals.trade = this.known.has('terre') ? { seed: this.seed, era: this.era, far } : null;
     this.camp.haste = 1 / (1 + 0.6 * this.skill('four'));
     this.vitals.hunger = 1 / (1 + 0.3 * this.skill('faim'));
@@ -3030,7 +3043,7 @@ export class Game {
       lands: {
         ...this.lands,
         [isle.id]: {
-          ...(isle.far && this.started && { met: true as const, since: this.landed }), lodes: this.world.veins.save(), ...(this.world.arrivals.found.size && { found: [...this.world.arrivals.found] }), ...(this.world.awakening && { waking: this.world.awakening.circle.toJSON() }), ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), ...((this.world.settlers?.rules.people || this.world.settlers?.rules.laid) && { village: this.world.settlers.rules.toJSON() }), chart: this.chart.save(), ...(this.wild.save(this.climate.days) && { wild: this.wild.save(this.climate.days) }), ...(this.drove && { drove: { x: +this.drove.x.toFixed(2), z: +this.drove.z.toFixed(2), herd: this.drove.herd } }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
+          ...(isle.far && this.started && { met: true as const, since: this.landed }), ...(this.lands[isle.id]?.help && { help: this.lands[isle.id]!.help }), lodes: this.world.veins.save(), ...(this.world.arrivals.found.size && { found: [...this.world.arrivals.found] }), ...(this.world.awakening && { waking: this.world.awakening.circle.toJSON() }), ...(this.world.folk && { folk: this.world.folk.meeting.toJSON() }), ...((this.world.settlers?.rules.people || this.world.settlers?.rules.laid) && { village: this.world.settlers.rules.toJSON() }), chart: this.chart.save(), ...(this.wild.save(this.climate.days) && { wild: this.wild.save(this.climate.days) }), ...(this.drove && { drove: { x: +this.drove.x.toFixed(2), z: +this.drove.z.toFixed(2), herd: this.drove.herd } }), camp: this.camp.built, wake: this.wake.toArray(), at: [+this.foot.x.toFixed(2), +this.foot.y.toFixed(2)],
           // Ce qui vole ou flotte encore est gardé là où il finira.
           left: [...this.items.pickups.filter((p) => !p.natural && !p.tag).map(({ matter, home }) => [matter, home.x, home.z, this.camp.floorAt(home.x, home.z, home.y, 0.05, true) === null ? undefined : home.y] as const), ...this.thrown.map((t) => [t.matter, ...this.ashore(t.object.position.x, t.object.position.z)] as const)]
             .slice(-MAX_LEFT).map(([m, x, z, y]) => [m, +x.toFixed(2), +z.toFixed(2), ...(y === undefined ? [] : [+y.toFixed(2)])] as [Matter, number, number, number?]),

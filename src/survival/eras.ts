@@ -48,7 +48,7 @@ export const ERAS: Era[] = [
   {
     name: 'L’âge du ciel', dawn: 'Tu as fondu une étoile. Ceux qui viendront ne le croiront pas.',
     scent: 'Il tombe parfois du ciel une pierre qui pèse trop.', key: 'tombe', need: 1,
-    ways: ['etoiles', 'village', 'foule', 'famille', 'traversee', 'ailleurs', 'age', 'sauvage', 'variete'],
+    ways: ['etoiles', 'village', 'foule', 'famille', 'traversee', 'ailleurs', 'visite', 'age', 'sauvage', 'variete'],
   },
 ];
 

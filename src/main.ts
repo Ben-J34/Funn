@@ -208,7 +208,6 @@ async function boot(): Promise<void> {
   // Ceux qui vivent ici. Si leurs fichiers manquent, l'île se joue sans eux.
   const people = await folkFiles, solid = (x: number, z: number, reach: number) => forest.near(x, z, reach) || dead.near(x, z, reach) || camp.closed(x, z, reach), folk = people && new Folk(people, items, solid, load()?.lands.grande?.folk);
   if (people) scene.add(...people.map((p) => p.group));
-  Person.floor = (x, z) => camp.deckAt(x, z) ?? camp.stepAt(x, z) ?? heightAt(x, z);
   // Ceux qui viendront peut-être : chargés seulement quand un grenier est debout.
   let ready = false;
   const settlers = !home && !isle.far ? null : new Settlers(items, solid, camp, async (who) => {
@@ -219,8 +218,9 @@ async function boot(): Promise<void> {
     }
     return guests;
   }, load()?.lands[isle.id]?.village, load()?.days ?? climate.days, isle.far ? Math.max(3, q.kin) : q.kin);
+  Person.floor = (x, z) => settlers?.ferry.deckAt(x, z) ?? camp.deckAt(x, z) ?? camp.stepAt(x, z) ?? heightAt(x, z);
   if (settlers) {
-    scene.add(settlers.marks.group);
+    scene.add(settlers.marks.group, settlers.ferry.group);
     settlers.twin = (of, r) => {
       const p = of.twin(r);
       scene.add(p.group);
@@ -241,6 +241,7 @@ async function boot(): Promise<void> {
     for (const a of animals.list) if (a.object.visible && !a.fly && a.species !== 'sarcelle') yield { x: a.object.position.x, z: a.object.position.z, w: a.kind.radius * 0.75, d: a.kind.radius * 0.95, yaw: a.yaw };
     yield* camp.feet();
     if (settlers) yield* settlers.marks.feet();
+    if (settlers) yield* settlers.ferry.feet();
     yield* items.feet();
     yield* arrivals.feet();
     yield* veins.feet();
@@ -285,7 +286,7 @@ async function boot(): Promise<void> {
   scene.updateMatrixWorld(true);
   ocean.update(renderer, camera, camera.getWorldPosition(eye), 0);
   finishAll(scene, [...Object.values(items.looks), ...Object.values(items.works).map((mat) => ({ mat }))].map((l) => l.mat), tex);
-  warmUp(scene, items, camp.ghost.material, effects.samples(), [...(people ?? []), ...(settlers?.guests ?? [])].map((p) => p.group).concat(arrivals.shy as THREE.Group[]), () => view.render(scene, camera));
+  warmUp(scene, items, camp.ghost.material, effects.samples(), [...(people ?? []), ...(settlers?.guests ?? [])].map((p) => p.group).concat(arrivals.shy as THREE.Group[], settlers?.ferry.group ?? []), () => view.render(scene, camera));
   let frame = 0;
   const gaze = new THREE.Vector3();
   renderer.setAnimationLoop((t) => {

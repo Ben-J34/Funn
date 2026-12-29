@@ -36,7 +36,7 @@ function hull(): THREE.BufferGeometry {
   return g;
 }
 const pole = (a: THREE.Vector3, b: THREE.Vector3, r: number) => new THREE.TubeGeometry(new THREE.LineCurve3(a, b), 6, r, 7);
-const CANOE = mergeGeometries([hull(), ...[-0.9, 0.9].map((x) => pole(v(x, 0.42, -0.3), v(x, 0.34, 1.5), 0.028)), new THREE.CapsuleGeometry(0.09, 2.6, 4, 9).rotateZ(Math.PI / 2).translate(0, 0.16, 1.5)]);
+export const CANOE = mergeGeometries([hull(), ...[-0.9, 0.9].map((x) => pole(v(x, 0.42, -0.3), v(x, 0.34, 1.5), 0.028)), new THREE.CapsuleGeometry(0.09, 2.6, 4, 9).rotateZ(Math.PI / 2).translate(0, 0.16, 1.5)]);
 /** Assis, la couverture sur la tête : on ne voit pas de visage, et c'est voulu. */
 const SITTER = (() => {
   const line = [[0.36, 0], [0.34, 0.12], [0.27, 0.3], [0.235, 0.46], [0.2, 0.55], [0.125, 0.63], [0.135, 0.72], [0.12, 0.82], [0.06, 0.875], [0, 0.885]].map(([r, y]) => new THREE.Vector2(r, y));
