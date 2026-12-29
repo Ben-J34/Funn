@@ -32,7 +32,7 @@ Les fichiers sont préparés par `tools/matieres.py`, `tools/feuillage.py`, `too
 
 ## Style Dessin
 
-`peint/` : images tracées par `tools/peint.py`. Aucune ne reprend une photo, sauf le relief de `pierre`, tiré de `falaise` (CC0, ci-dessus).
+`peint/` : images tracées par `tools/peint.py`. Aucune ne reprend une photo.
 
 ## Bras du joueur
 

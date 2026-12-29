@@ -17,10 +17,11 @@ export class Contact {
   readonly mesh: THREE.InstancedMesh;
   private readonly at = new THREE.Matrix4();
 
-  constructor() {
+  constructor(drawn: boolean) {
     const quad = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    m.colorNode = vec3(0.05, 0.07, 0.14);
+    // Bleutée dans le style Dessin, couleur de terre sinon.
+    m.colorNode = drawn ? vec3(0.05, 0.07, 0.14) : vec3(0.03, 0.022, 0.015);
     m.opacityNode = (smoothstep(1, 0.25, (positionGeometry as N).xz.length()) as N).mul(0.42);
     this.mesh = new THREE.InstancedMesh(quad, m, ROOM);
     this.mesh.frustumCulled = false;

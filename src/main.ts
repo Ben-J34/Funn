@@ -202,7 +202,7 @@ async function boot(): Promise<void> {
   const arrivals = new Arrivals(q, tex, items, effects, camp, forest);
   scene.add(arrivals.group);
   // Sur téléphone, l'ombre qui attache chaque chose au sol ; sur PC, l'occlusion s'en charge.
-  const contact = q.post ? null : new Contact();
+  const contact = q.post ? null : new Contact(q.drawn);
   if (contact) scene.add(contact.mesh);
   const standing = function* (): Generator<Foot> {
     for (const p of [...(people ?? []), ...(settlers?.guests ?? [])]) if (p.group.visible) yield { x: p.group.position.x, z: p.group.position.z, w: 0.44, d: 0.44, yaw: 0, y: p.group.position.y };
