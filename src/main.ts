@@ -20,6 +20,7 @@ import { LANDFALL } from './survival/voyage';
 import { HEARTH } from './world/grande';
 import { isle } from './world/isle';
 import { Folk } from './world/folk';
+import { Contact, type Foot } from './world/contact';
 import { Person, loadPeople } from './world/people';
 import { FOLK } from './survival/meeting';
 import { CLEARED, createTraces, hearthSolids } from './world/traces';
@@ -200,6 +201,15 @@ async function boot(): Promise<void> {
   if (awakening) scene.add(awakening.group);
   const arrivals = new Arrivals(q, tex, items, effects, camp, forest);
   scene.add(arrivals.group);
+  // Sur téléphone, l'ombre qui attache chaque chose au sol ; sur PC, l'occlusion s'en charge.
+  const contact = q.post ? null : new Contact();
+  if (contact) scene.add(contact.mesh);
+  const standing = function* (): Generator<Foot> {
+    for (const p of [...(people ?? []), ...(settlers?.guests ?? [])]) if (p.group.visible) yield { x: p.group.position.x, z: p.group.position.z, w: 0.44, d: 0.44, yaw: 0, y: p.group.position.y };
+    for (const a of animals.list) if (a.object.visible) yield { x: a.object.position.x, z: a.object.position.z, w: a.kind.radius * 0.75, d: a.kind.radius * 0.95, yaw: a.yaw };
+    yield* camp.feet();
+    yield* items.feet();
+  };
   const thumbs = new Thumbs(renderer, items, view.backend === 'WebGL2');
   const hand = new Hand(tex, models, isTouch);
   hand.aspect = camera.aspect;
@@ -257,6 +267,7 @@ async function boot(): Promise<void> {
     if (q.shadowEvery > 1 && frame++ % q.shadowEvery === 0) sun.shadow.needsUpdate = true;
     zones.update(eye, 1, casting, camera);
     game.update(dt, clock.getElapsed());
+    contact?.update(eye, standing());
     forest.update(eye, camera, dt, casting);
     turnYear(climate.days, climate.soaked);
     cycle.update(climate, dt);

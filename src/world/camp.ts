@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import type { Foot } from './contact';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng } from '../core/noise';
 import { Bag, type Stack } from '../craft/bag';
@@ -460,6 +461,16 @@ export class Camp {
   around(x: number, z: number, reach = 0): Solid[] {
     const near = this.asides.flatMap((s) => (Math.hypot(s.x - x, s.z - z) < 6 ? s.solids : []));
     return [...near, ...[...this.built, ...this.fixtures].flatMap((s) => (Math.hypot(s.x - x, s.z - z) < (kindOf(s.matter) ? 2.6 : s.matter.plan && STEADS[s.matter.plan] ? 1.5 : 0.8) + reach ? this.solids(s) : []))];
+  }
+
+  /** Ce que chaque ouvrage couvre au sol, pour l'ombre qui l'y attache. */
+  *feet(): Generator<Foot> {
+    for (const s of this.built) {
+      const kind = kindOf(s.matter), big = s.matter.plan ? STEADS[s.matter.plan] : undefined;
+      if (s.crop || s.matter.plan === 'ponton' || s.matter.plan === 'parcelle') continue;
+      const [w, d] = kind ? [SIZE[kind][0] + 0.5, SIZE[kind][1] + 0.6] : big ? [big, big] : s.stash ? [0.62, 0.46] : s.matter.plan === 'four' ? [KILN + 0.25, KILN + 0.25] : [0.5, 0.5];
+      yield { x: s.x, z: s.z, w, d, yaw: s.yaw };
+    }
   }
 
   /** Repousse un corps debout hors des ouvrages. Modifie `p`. */

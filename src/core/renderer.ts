@@ -121,6 +121,40 @@ function inked(color: N, fine: number): N {
   return renderOutput(drawnFilm(held, (halo as N).rgb), THREE.NoToneMapping);
 }
 
+/**
+ * Occlusion ambiante, lissée : profondeur et normales des seuls objets opaques, à demi-résolution. Une seule matière pour tous, sans texture
+ * ni éclairage : seules la forme et la normale comptent.
+ */
+function hollows(scene: THREE.Scene, camera: THREE.PerspectiveCamera): N {
+  const pre = pass(scene, camera, { samples: 0 });
+  pre.transparent = false;
+  pre.setResolutionScale(0.5);
+  pre.setMRT(mrt({ output: normalView }));
+  pre.overrideMaterial = new THREE.MeshNormalNodeMaterial({ side: THREE.DoubleSide });
+  pre.setLayers(new THREE.Layers());
+  const shade: N = ao(pre.getTextureNode('depth'), pre.getTextureNode(), camera);
+  // Le creux sous un objet, le pied d'un mur : à portée de main, pas plus.
+  shade.radius.value = 0.6;
+  shade.scale.value = 1.35;
+  // Ce qui est plus d'un empan devant ne compte pas : sinon une personne assombrit le décor autour d'elle.
+  shade.thickness.value = 0.35;
+  shade.resolutionScale = 0.5;
+  // Son grain se répète tous les cinq points : la moyenne d'un carré de cinq l'efface. Seuls comptent les voisins de même profondeur.
+  const raw: N = shade.getTextureNode(), deep: N = pre.getTextureNode('depth'), { near, far } = camera;
+  const range = (uv: N): N => float(near * far).div(float(far).sub(deep.sample(uv).r.mul(far - near)));
+  const smooth: N = rtt(Fn(() => {
+    const here: N = range(screenUV).toVar(), sum: N = float(0).toVar(), all: N = float(0).toVar();
+    for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) {
+      const uv: N = screenUV.add(vec2(x, y).div(screenSize)), w: N = exp(range(uv).sub(here).abs().div(here).mul(-14));
+      sum.addAssign(raw.sample(uv).r.mul(w));
+      all.addAssign(w);
+    }
+    return vec4(vec3(sum.div(all)), 1);
+  })());
+  smooth.setResolutionScale(0.5);
+  return smooth;
+}
+
 export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise<View> {
   const forceWebGL = new URLSearchParams(location.search).has('gl');
   const renderer = new THREE.WebGPURenderer({
@@ -179,42 +213,17 @@ export async function createView(canvas: HTMLCanvasElement, q: Quality): Promise
         if (!pipeline) {
           pipeline = new THREE.RenderPipeline(renderer);
           pipeline.outputColorTransform = false;
-          pipeline.outputNode = fxaa(inked(pass(scene, camera).getTextureNode('output'), 0.5)) as N;
+          const main = pass(scene, camera);
+          // Dans les creux, `DrawnLight` retient la clarté du ciel : une ombre bleue et douce, jamais un trait noir.
+          main.contextNode = builtinAOContext(hollows(scene, camera).sample(screenUV).r);
+          pipeline.outputNode = fxaa(inked(main.getTextureNode('output'), 0.5)) as N;
         }
         pipeline.render();
         return;
       }
       if (!pipeline) {
         pipeline = new THREE.RenderPipeline(renderer);
-        // Occlusion ambiante : profondeur et normales des seuls objets opaques, à demi-résolution.
-        const pre = pass(scene, camera, { samples: 0 });
-        pre.transparent = false;
-        pre.setResolutionScale(0.5);
-        pre.setMRT(mrt({ output: normalView }));
-        // Une seule matière pour tous, sans texture ni éclairage : seules la forme et la normale comptent.
-        pre.overrideMaterial = new THREE.MeshNormalNodeMaterial({ side: THREE.DoubleSide });
-        pre.setLayers(new THREE.Layers());
-        const shade: N = ao(pre.getTextureNode('depth'), pre.getTextureNode(), camera);
-        // Le creux sous un objet, le pied d'un mur : à portée de main, pas plus.
-        shade.radius.value = 0.6;
-        shade.scale.value = 1.35;
-        // Ce qui est plus d'un empan devant ne compte pas : sinon une personne assombrit le décor autour d'elle.
-        shade.thickness.value = 0.35;
-        shade.resolutionScale = 0.5;
-        // Son grain se répète tous les cinq points : la moyenne d'un carré de cinq l'efface. Seuls comptent les voisins de même profondeur.
-        const raw: N = shade.getTextureNode(), deep: N = pre.getTextureNode('depth'), { near, far } = camera;
-        const range = (uv: N): N => float(near * far).div(float(far).sub(deep.sample(uv).r.mul(far - near)));
-        const smooth: N = rtt(Fn(() => {
-          const here: N = range(screenUV).toVar(), sum: N = float(0).toVar(), all: N = float(0).toVar();
-          for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) {
-            const uv: N = screenUV.add(vec2(x, y).div(screenSize)), w: N = exp(range(uv).sub(here).abs().div(here).mul(-14));
-            sum.addAssign(raw.sample(uv).r.mul(w));
-            all.addAssign(w);
-          }
-          return vec4(vec3(sum.div(all)), 1);
-        })());
-        smooth.setResolutionScale(0.5);
-
+        const smooth = hollows(scene, camera), { near, far } = camera;
         const main = pass(scene, camera);
         // Elle n'assombrit que la lumière indirecte : le soleil direct a déjà ses ombres.
         main.contextNode = builtinAOContext(smooth.sample(screenUV).r);

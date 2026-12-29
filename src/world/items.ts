@@ -1,5 +1,6 @@
 import { plainKey } from '../craft/wear';
 import * as THREE from 'three/webgpu';
+import type { Foot } from './contact';
 import { float, materialColor, materialEmissive, mix, normalMap, normalView, positionGeometry, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
@@ -374,6 +375,7 @@ const POCKET = new THREE.Vector3(), LENS = new THREE.Matrix4();
 export class Items {
   readonly group = new THREE.Group();
   readonly pickups: Pickup[] = [];
+  private readonly spans = new WeakMap<THREE.Object3D, THREE.Vector3>();
   readonly looks: Record<BaseId, Look>;
   /** Matières nées du feu et de la houe. */
   readonly works: Record<Work, THREE.MeshStandardNodeMaterial>;
@@ -1000,6 +1002,16 @@ export class Items {
     this.group.remove(p.object);
     this.group.add(object);
     Object.assign(p, { matter: now, object, dim: false });
+  }
+
+  /** L'emprise au sol de ce qui y est posé, pour l'ombre qui l'y attache. */
+  *feet(): Generator<Foot> {
+    for (const p of this.pickups) {
+      if (p.away > 0 || p.dim || p.afloat || !p.object.visible) continue;
+      let size = this.spans.get(p.object);
+      if (!size) this.spans.set(p.object, (size = new THREE.Box3().setFromObject(p.object).getSize(new THREE.Vector3())));
+      yield { x: p.object.position.x, z: p.object.position.z, w: size.x * 0.5 + 0.07, d: size.z * 0.5 + 0.07, yaw: 0, y: p.home.y, soft: p.grow * (1 - Math.min(1, p.lift / 2)) };
+    }
   }
 
   update(dt: number, eye: THREE.Vector3, target: Pickup | null, now: number, sea: (x: number, z: number) => number): void {

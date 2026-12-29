@@ -117,7 +117,7 @@ class DrawnLight extends Base {
   indirect({ context: { ambientOcclusion, reflectedLight } }: Around): void {
     // Le sol renvoie toujours un peu de sa chaleur : une ombre toute au ciel vire au gris.
     const up: N = (normalWorld as N).y.mul(0.34).add(0.42);
-    reflectedLight.indirectDiffuse.addAssign(mix(PAINT.earth, PAINT.sky, up).mul(fill).mul(mix(float(1), ambientOcclusion, 0.55)).mul(matte(this.how === 'chair' ? this.tone.mul(vec3(1.18, 0.98, 0.96)) : this.tone)));
+    reflectedLight.indirectDiffuse.addAssign(mix(PAINT.earth, PAINT.sky, up).mul(fill).mul(mix(vec3(0.5, 0.56, 0.7), vec3(1), smoothstep(0.35, 0.95, ambientOcclusion))).mul(matte(this.how === 'chair' ? this.tone.mul(vec3(1.18, 0.98, 0.96)) : this.tone)));
   }
 }
 

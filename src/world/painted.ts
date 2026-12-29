@@ -84,14 +84,32 @@ export function paintedGround(tex: Textures): THREE.MeshStandardNodeMaterial {
     ground.assign(mix(ground, floor, deep));
     if (ash) ground.assign(mix(ground, mix(vec3(0.15, 0.14, 0.19), vec3(0.26, 0.22, 0.25), a).mul(ash.tone.mul(2)), ash.much.mul(smoothstep(0.35, 0.8, plan.g).mul(-0.75).add(1))));
     ground.assign(rime(ground, a, smoothstep(0.2, 0.5, edge)));
-    face.assign(n);
+    // Modelé : de près, le sable se ride et le sous-bois se couvre de petites touches. L'herbe a ses brins.
+    const near: N = smoothstep(15, 4, p.sub(cameraPosition).length()).mul(n.y.greaterThan(0.86).select(1, 0)).toVar(), lean: N = vec2(0).toVar();
+    If(near.greaterThan(0.01), () => {
+      const bare: N = smoothstep(0.3, 0.1, edge).mul(near).toVar();
+      If(bare.greaterThan(0.01), () => {
+        // Rides du vent : un côté clair, un côté d'ombre, par plaques, et jamais là où la mer lisse tout.
+        const wave: N = p.x.mul(3.1).add(p.z.mul(10.2)).add(a.mul(9)).add(b.mul(2.6)).toVar(), much: N = bare.mul(smoothstep(0.2, 0.6, a.mul(0.5).add(k.oneMinus().mul(0.5)))).mul(smoothstep(0.3, 0.75, p.y)).toVar();
+        const swell: N = wave.sin().add(wave.mul(2).add(1).sin().mul(0.28)).toVar();
+        ground.mulAssign(swell.mul(much).mul(0.12).add(1));
+        lean.addAssign(vec2(0.29, 0.957).mul(wave.cos().mul(much).mul(0.2)));
+      });
+      const wood: N = deep.mul(near).toVar();
+      If(wood.greaterThan(0.01), () => {
+        const dab: N = (texture(tex.paint!.stone, p.xz.mul(1.7).add(a.mul(0.3))) as N).toVar();
+        ground.mulAssign(mix(float(1), smoothstep(0.3, 0.85, dab.g).mul(0.5).add(0.74), wood));
+        lean.addAssign(vec2(dab.r.sub(0.5), float(0.5).sub(dab.b)).mul(wood).mul(1.5));
+      });
+    });
+    face.assign(vec3(n.x.sub(lean.x), n.y, n.z.sub(lean.y)).normalize());
     // La roche perce dès que le sol penche.
     If(n.y.lessThan(0.94), () => {
       const { tone: bare, stroke, normal } = stone(tex, p, n), steep: N = smoothstep(0.86, 0.78, n.y.add(stroke.sub(1).mul(0.1)).add(b.sub(0.5).mul(0.08))).mul(smoothstep(0.94, 0.9, n.y)).toVar();
       const moss: N = smoothstep(0.56, 0.7, n.y.add(stroke.sub(1).mul(0.38)).add(a.sub(0.5).mul(0.35))).mul(smoothstep(1.6, 3, p.y)).mul(ash ? ash.much.mul(-0.85).add(1) : 1);
       const tone: N = ash ? mix(bare, bare.mul(ash.tone).mul(1.5), ash.much) : bare;
       ground.assign(mix(ground, mix(tone, mossOf(stroke), moss.mul(0.92)), steep));
-      face.assign((mix(n, normal, steep) as N).normalize());
+      face.assign((mix(face, normal, steep) as N).normalize());
     });
     glow.assign(ash ? stirred(p, tex, smoothstep(0.86, 0.78, n.y), ash.much) : vec3(0));
     return ground.mul(mix(vec3(1), vec3(0.5, 0.58, 0.68), plan.b.mul(0.75))).mul(submerged(p, tex).mul(0.5).add(1));
