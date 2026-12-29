@@ -6,7 +6,7 @@ import type { Textures } from './textures';
 import type { N } from './tsl';
 import { wind } from './wind';
 
-export type Puff = 'copeau' | 'etincelle' | 'embrun' | 'sable' | 'poussiere' | 'motte' | 'fumee' | 'escarbille' | 'feuille' | 'rousse';
+export type Puff = 'copeau' | 'etincelle' | 'embrun' | 'sable' | 'poussiere' | 'motte' | 'fumee' | 'escarbille' | 'feuille' | 'rousse' | 'jet';
 
 interface Recipe {
   color: [number, number, number];
@@ -35,6 +35,8 @@ const RECIPES: Record<Puff, Recipe> = {
   copeau: { color: [0.42, 0.3, 0.17], vary: 0.4, size: 0.016, grow: 0, life: 0.8, speed: 1.5, up: 1.6, gravity: 9, drag: 0.6, alpha: 1, spin: 14 },
   etincelle: { color: [3.2, 1.5, 0.45], vary: 0.3, size: 0.007, grow: 0, life: 0.45, speed: 2.2, up: 1.4, gravity: 6, drag: 1.5, alpha: 1, glow: true, streak: 0.028 },
   embrun: { color: [0.62, 0.68, 0.7], vary: 0.15, size: 0.022, grow: 0.02, life: 0.7, speed: 1.1, up: 2.1, gravity: 8, drag: 0.5, alpha: 0.75, spin: 3 },
+  // Le souffle d'une baleine : une colonne de buée, vue de loin.
+  jet: { color: [0.8, 0.85, 0.87], vary: 0.08, size: 0.32, grow: 0.75, life: 2.6, speed: 0.5, up: 5.2, gravity: 4.2, drag: 0.9, alpha: 0.42, spin: 0.6 },
   sable: { color: [0.42, 0.36, 0.28], vary: 0.2, size: 0.05, grow: 0.22, life: 0.6, speed: 0.6, up: 0.35, gravity: 0.6, drag: 3, alpha: 0.22, sail: 0.35, spin: 0.8 },
   poussiere: { color: [0.36, 0.31, 0.24], vary: 0.25, size: 0.06, grow: 0.2, life: 1.9, speed: 0.38, up: 0.3, gravity: 0.12, drag: 2.2, alpha: 0.2, sail: 0.6, spin: 0.7 },
   motte: { color: [0.16, 0.105, 0.065], vary: 0.4, size: 0.022, grow: 0, life: 0.75, speed: 1.1, up: 1.9, gravity: 9, drag: 0.5, alpha: 1, spin: 9 },

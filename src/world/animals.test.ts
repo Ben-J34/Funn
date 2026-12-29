@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { GAME } from '../survival/hunt';
+import * as fauna from './fauna';
 import * as shapes from './beasts';
 import { setIsle } from './isle';
 import type { Forest } from './forest';
@@ -28,11 +29,11 @@ async function wild(seed = 1) {
 }
 
 it('les corps sont fermés, regardent dehors et posent leurs pieds au sol', () => {
-  for (const make of [shapes.boar, shapes.goat, shapes.turtle, shapes.dolphin, shapes.teal, shapes.heron]) {
+  for (const make of [shapes.boar, shapes.goat, shapes.turtle, shapes.dolphin, shapes.teal, shapes.heron, fauna.deer, fauna.fox, fauna.pheasant, fauna.macaw, fauna.iguana, fauna.seal, fauna.hermit, fauna.whale]) {
     const g = make(), p = g.attributes.position, n = g.attributes.normal, box = new THREE.Box3().setFromBufferAttribute(p as THREE.BufferAttribute);
     expect(p.count, make.name).toBeLessThan(9000);
     for (let i = 0; i < p.count; i++) expect(Number.isFinite(p.getX(i) + n.getX(i)), make.name).toBe(true);
-    if (make === shapes.boar || make === shapes.goat) expect(Math.abs(box.min.y)).toBeLessThan(0.02);
+    if ([shapes.boar, shapes.goat, fauna.deer, fauna.fox].includes(make as never)) expect(Math.abs(box.min.y)).toBeLessThan(0.02);
     // Les faces du dos regardent en l'air.
     let up = 0, all = 0;
     const idx = g.index!, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
@@ -85,6 +86,53 @@ it('le sanglier blessé fonce, bouscule une fois, puis s’en va ; la tortue ne 
   const slow = a.list.find((x) => x.species === 'tortue')!;
   for (let i = 0; i < 5; i++) expect(a.hurt(slow, 9)).toBe(false);
   expect(a.within(slow.object.position.clone().add(new THREE.Vector3(1, 0, 0)), new THREE.Vector3(-1, 0, 0), 2.6)?.species).not.toBe('tortue');
+}, 20000);
+
+it('le renard poursuit les lapins sans jamais les prendre', async () => {
+  const { a, eye, live } = await wild(), fox = a.list.find((x) => x.species === 'renard')!, hare = a.list.find((x) => x.species === 'lapin')!, p = fox.object.position;
+  p.copy(hare.object.position).x += 9;
+  fox.home.set(p.x, p.z);
+  fox.tired = 0;
+  // Le joueur regarde de loin : trop près, le renard aurait mieux à faire.
+  eye.set(p.x + 30, 20, p.z + 30);
+  let ran = 0, closest = 99;
+  for (let i = 0; i < 400; i++) {
+    live(0.05);
+    if (fox.pace > 3) ran++;
+    for (const h of a.list) if (h.species === 'lapin') closest = Math.min(closest, h.object.position.distanceTo(p));
+  }
+  expect(ran).toBeGreaterThan(5);
+  expect(closest).toBeGreaterThan(0.6);
+  expect(hare.hp).toBe(hare.kind.hp);
+}, 20000);
+
+it('le phoque dérangé descend à la mer et y disparaît', async () => {
+  const { a, eye, live } = await wild(), seal = a.list.find((x) => x.species === 'phoque')!, p = seal.object.position, heard: string[] = [];
+  a.onCall = (_, what) => void heard.push(what);
+  eye.set(p.x, p.y + 1.6, p.z - 2.5);
+  for (let i = 0; i < 300 && seal.gone <= 0; i++) live(0.1);
+  expect(seal.gone).toBeGreaterThan(0);
+  expect(heard).toContain('plonge');
+}, 20000);
+
+it('une baleine passe parfois au grand large, souffle, et se voit du rivage', async () => {
+  const { shoreZ } = await import('./terrain');
+  for (const id of ['grande', 'epave'] as const) {
+    setIsle(id);
+    const { a, eye, live } = await wild(), w = a as unknown as { roam: { wait: number }; giant: THREE.Mesh };
+    eye.set(0, 2, shoreZ(0) - 1);
+    w.roam.wait = 0;
+    const blows: boolean[] = [];
+    let near = Infinity;
+    a.onBlow = (_, dive) => blows.push(dive);
+    for (let i = 0; i < 420; i++) {
+      live(0.1);
+      if (w.giant.visible) near = Math.min(near, w.giant.position.distanceTo(eye));
+    }
+    expect(blows, id).toEqual([false, false, false, true]);
+    expect(near, id).toBeLessThan(id === 'grande' ? 130 : 75);
+  }
+  setIsle('grande');
 }, 20000);
 
 it('par beau temps, les dauphins longent la côte assez près pour qu’on les voie sauter', async () => {

@@ -8,6 +8,7 @@ import { ASTIR } from '../survival/seasons';
 import { isStock, room, STOCK, type Herd, type Stock } from '../survival/herd';
 import { PEN } from './homestead';
 import { HERON_LEGS, bat, beastPose, boar, butterfly, crab, crabPose, dolphin, firefly, frog, goat, gull, gullPose, heron, lizard, lizardPose, rabbit, rabbitPose, rail, swimPose, teal, turtle, turtlePose } from './beasts';
+import { IGUANA, PHEASANT_LEGS, WHALE, deer, fox, hermit, iguana, macaw, pheasant, seal, whale } from './fauna';
 import type { Items } from './items';
 import type { Forest, Trunk } from './forest';
 import { LAGOON, PLAIN } from './grande';
@@ -32,7 +33,17 @@ const LIVES: Record<Species, (x: number, z: number) => boolean> = {
   tortue: (x, z) => { const h = heightAt(x, z); return h > -0.45 && h < 1.5 && beachMask(x, z) > 0.4; },
   heron: (x, z) => { const h = heightAt(x, z) - seaAt(x, z); return h > -0.3 && h < (isle.id === 'grande' ? 0.12 : 0.25) && (isle.id === 'epave' || still(x, z)); },
   grenouille: (x, z) => { const h = heightAt(x, z); return h > 0.12 && h < (isle.id === 'grande' ? 2.2 : 5) && slopeAt(x, z) < 0.7; },
+  cerf: (x, z) => { const h = heightAt(x, z); return h > 1.6 && h < 14 && slopeAt(x, z) < 0.65 && jungle(x, z, h) < 0.75; },
+  faisan: onLand(1.4, 12, 0.6),
+  iguane: (x, z) => { const h = heightAt(x, z); return h > 1.2 && h < 26 && slopeAt(x, z) < 0.95 && jungle(x, z, h) < 0.3; },
+  renard: onLand(1.2, 16, 0.75),
+  phoque: (x, z) => { const h = heightAt(x, z); return h > -0.95 && h < 1.1 && beachMask(x, z) > 0.35; },
+  bernard: (x, z) => { const h = heightAt(x, z); return h > 0.3 && h < 1.6 && beachMask(x, z) > 0.5; },
 };
+/** Celles que le renard poursuit, sans jamais les prendre. */
+const HARES: readonly Species[] = ['lapin', 'faisan', 'rale'];
+/** Hauteur du corps au-dessus du sol, pour celles dont l'origine est au milieu. */
+const LEGS: Partial<Record<Species, number>> = { heron: HERON_LEGS, faisan: PHEASANT_LEGS };
 const KINDS = Object.fromEntries(GAME.map((s) => [s, { ...NATURE[s], lives: LIVES[s] }])) as Record<Species, Kind>;
 
 export interface Animal {
@@ -71,6 +82,10 @@ export interface Animal {
   /** Bête d'un enclos : elle n'en sort pas, et rien ne l'effraie. `size` : un petit grandit. */
   pen?: Pen;
   size?: number;
+  /** Une biche n'a pas de bois. */
+  doe?: boolean;
+  /** Secondes de course du renard derrière sa proie. */
+  chase?: number;
   /** Bond par-dessus la clôture. */
   leap?: { from: THREE.Vector3; to: THREE.Vector3; t: number };
 }
@@ -82,7 +97,7 @@ const RETURN = 150;
 export const FALL = 0.65;
 
 /** Petite volée qui vit dans la canopée : elle s'envole d'un arbre à l'autre quand on approche. */
-interface Flock { birds: THREE.Mesh[]; tree: number; from: THREE.Vector3; to: THREE.Vector3; /** Avancement du vol, 1 une fois posée. */ t: number; rest: number }
+interface Flock { birds: THREE.Mesh[]; tree: number; from: THREE.Vector3; to: THREE.Vector3; /** Avancement du vol, 1 une fois posée. */ t: number; rest: number; /** Un couple d'aras, et non une volée de passereaux. */ ara?: boolean }
 const FLOCK_WARY = 9;
 /** Hauteur des perchoirs, selon l'arbre. */
 const PERCH = { geant: 7.6, palmier: 6.3 } as const;
@@ -108,7 +123,7 @@ export class Animals {
   /** Humeur des bêtes : jamais deux fois la même, contrairement à leur place. */
   private readonly whim = Math.random;
   /** Une volée part : l'oreille l'apprend avant l'œil. */
-  onFlush: (at: THREE.Vector3) => void = () => {};
+  onFlush: (at: THREE.Vector3, ara: boolean) => void = () => {};
 
   /** L'heure de l'île : à chaque saison ses bêtes. */
   private days = 0;
@@ -134,18 +149,19 @@ export class Animals {
     plate.positionNode = turtlePose;
     wet.positionNode = swimPose;
     const bird = gull(), finch = gull(0x46603a, 0x35503a, 0x1b2a2c);
-    const shapes = { lapin: rabbit(), crabe: crab(), rale: rail(), lezard: lizard(), sanglier: boar(), chevre: goat(), sarcelle: teal(), tortue: turtle(), heron: heron(), grenouille: frog() };
-    const skins = { lapin: skin, crabe: shell, rale: skin, lezard: scales, sanglier: coat, chevre: coat, sarcelle: feather, tortue: plate, heron: feather, grenouille: skin };
+    const shapes = { lapin: rabbit(), crabe: crab(), rale: rail(), lezard: lizard(), sanglier: boar(), chevre: goat(), sarcelle: teal(), tortue: turtle(), heron: heron(), grenouille: frog(), cerf: deer(), faisan: pheasant(), iguane: iguana(), renard: fox(), phoque: seal(), bernard: hermit() }, hind = deer(false);
+    const skins = { lapin: skin, crabe: shell, rale: skin, lezard: scales, sanglier: coat, chevre: coat, sarcelle: feather, tortue: plate, heron: feather, grenouille: skin, cerf: coat, faisan: feather, iguane: scales, renard: coat, phoque: wet, bernard: shell };
     this.body = (species) => posed(shapes[species], skins[species]);
+    const SIZES: Partial<Record<Species, number>> = { iguane: IGUANA, bernard: 0.62 };
     const spawn = (species: Species, n: number, spot: () => [number, number]) => {
       for (let i = 0, tries = 0; i < n && tries < 600; tries++) {
         const [x, z] = spot();
         if (!KINDS[species].lives(x, z) || this.rock(x, z)) continue;
-        const object = posed(shapes[species], skins[species]);
+        const doe = species === 'cerf' && i > 0, object = posed(doe ? hind : shapes[species], skins[species]);
         object.castShadow = !KINDS[species].tiny;
         object.position.set(x, heightAt(x, z), z);
         this.group.add(object);
-        this.list.push({ rank: (i + 0.5) / n, species, kind: KINDS[species], object, home: new THREE.Vector2(x, z), yaw: this.rand() * 6.28, heading: 0, pace: 0, alert: 0, falling: 0, hp: KINDS[species].hp, mood: this.rand() * 4, nerve: 0.7 + this.whim() * 0.65, state: 'repos', stride: 0, gone: 0, dash: 1, fly: null });
+        this.list.push({ rank: (i + 0.5) / n, species, kind: KINDS[species], object, home: new THREE.Vector2(x, z), yaw: this.rand() * 6.28, heading: 0, pace: 0, alert: 0, falling: 0, hp: KINDS[species].hp, mood: this.rand() * 4, nerve: 0.7 + this.whim() * 0.65, state: 'repos', stride: 0, gone: 0, dash: 1, fly: null, size: SIZES[species], doe });
         i++;
       }
     };
@@ -184,9 +200,21 @@ export class Animals {
       band('grenouille', 5, 12, under);
     }
     spawn('tortue', 2, () => { const x = (this.rand() - 0.5) * 60; return [x, shoreZ(x) + 0.4 + this.rand()]; });
+    // Les derniers venus : tirés après les autres, ils ne déplacent personne.
+    const meadow = (): [number, number] => (isle.id === 'grande' ? [PLAIN.x + (this.rand() - 0.5) * 100, PLAIN.z + (this.rand() - 0.5) * 90] : (() => { const x = (this.rand() - 0.5) * 54; return [x, shoreZ(x) - 12 - this.rand() * 26]; })());
+    const strand = (): [number, number] => { const x = (this.rand() - 0.5) * 70; return [x, shoreZ(x) - this.rand() * 5 + 1]; };
+    if (isle.id === 'grande') {
+      band('cerf', 4, 12, meadow);
+      band('cerf', 3, 12);
+      spawn('renard', 2, meadow);
+    }
+    spawn('faisan', isle.id === 'grande' ? 7 : 4, meadow);
+    spawn('iguane', isle.id === 'grande' ? 6 : 3, anywhere);
+    band('phoque', 3, 7, () => { const [x, z] = strand(); return heightAt(x, z + 9) < -0.75 ? [x, z] : [0, 9e3]; });
+    spawn('bernard', 7, strand);
     // Où se poser après l'envol.
-    for (const s of ['sarcelle', 'heron'] as const) for (let i = 0; i < 1400 && this.haunts[s].length < 40; i++) {
-      const [x, z] = s === 'heron' && isle.id === 'epave' ? (() => { const x = (this.rand() - 0.5) * 70; return [x, shoreZ(x) + this.rand() - 0.5]; })() : anywhere();
+    for (const s of ['sarcelle', 'heron', 'faisan'] as const) for (let i = 0; i < 1400 && this.haunts[s].length < 40; i++) {
+      const [x, z] = s === 'heron' && isle.id === 'epave' ? (() => { const x = (this.rand() - 0.5) * 70; return [x, shoreZ(x) + this.rand() - 0.5]; })() : s === 'faisan' ? meadow() : anywhere();
       if (KINDS[s].lives(x, z) && !this.rock(x, z)) this.haunts[s].push([x, z]);
     }
     const back = dolphin();
@@ -197,6 +225,10 @@ export class Animals {
       this.group.add(object);
       this.pod.push(object);
     }
+    this.giant = posed(whale(), wet);
+    this.giant.visible = false;
+    this.giant.scale.setScalar(WHALE);
+    this.group.add(this.giant);
     const perches = forest.trunks.flatMap((t, i) => (canPerch(t) ? [i] : []));
     for (let f = 0; f < 4 && perches.length > 4; f++) {
       const tree = perches[Math.floor(((f + 0.5) / 4) * perches.length)], at = this.perch(tree);
@@ -213,6 +245,16 @@ export class Animals {
       this.group.add(object);
       const radius = 14 + i * 5, height = 13 + i * 2.5, x = (i - 2) * 12, z = (isle.id === 'grande' ? 84 : 52) + i * 9;
       this.gulls.push({ object, phase: i * 1.7, radius, height, x, z, ring: [x, z, radius, height], turn: i * 1.7 });
+    }
+    const tops = forest.trunks.flatMap((t, i) => (t.species === 'geant' ? [i] : [])), parrot = macaw();
+    for (let f = 0; f < (isle.id === 'grande' ? 2 : 1) && tops.length > 3; f++) {
+      const tree = tops[Math.floor(this.rand() * tops.length)], at = this.perch(tree), birds = [0, 1].map(() => {
+        const object = posed(parrot, feather);
+        object.scale.setScalar(0.72);
+        this.group.add(object);
+        return object;
+      });
+      this.flocks.push({ birds, tree, from: at.clone(), to: at, t: 1, rest: 8 + this.rand() * 20, ara: true });
     }
   }
 
@@ -300,14 +342,18 @@ export class Animals {
     return d > 7 ? a.kind.flee * 0.85 : d > 2.3 ? Math.max(1.5, d * 0.62) : 0;
   }
 
-  private readonly haunts: Record<'sarcelle' | 'heron', [number, number][]> = { sarcelle: [], heron: [] };
+  private readonly haunts: Record<'sarcelle' | 'heron' | 'faisan', [number, number][]> = { sarcelle: [], heron: [], faisan: [] };
+  private readonly giant: THREE.Mesh;
+  private roam = { wait: 200 + Math.random() * 320, x: 0, z: 0, dx: 1, t: -1, blown: 0 };
+  /** La baleine souffle ; une dernière fois, elle plonge. */
+  onBlow: (at: THREE.Vector3, dive: boolean) => void = () => {};
   private readonly pod: THREE.Mesh[] = [];
   /** Passage des dauphins : attente, départ, direction, temps écoulé. */
   private pass = { wait: 60 + Math.random() * 120, x: 0, z: 0, dx: 1, dz: 0, t: -1, leapt: [0, 0, 0] };
   /** Ils percent la surface : de l'écume et un souffle. */
   onSplash: (at: THREE.Vector3) => void = () => {};
   /** Elle prévient, bouscule, bêle. */
-  onCall: (a: Animal, what: 'grogne' | 'bouscule' | 'bele' | 'envol') => void = () => {};
+  onCall: (a: Animal, what: 'grogne' | 'bouscule' | 'bele' | 'envol' | 'plonge') => void = () => {};
   /** Ceux qui vivent ici : les bêtes s'en méfient un peu moins que de toi. */
   folk: () => Iterable<{ x: number; z: number }> = () => [];
 
@@ -346,9 +392,37 @@ export class Animals {
     if (done) s.t = -1;
   }
 
+  /** Bien plus rare : une baleine passe au grand large, souffle quatre fois, puis lève la queue et s'enfonce. */
+  private breach(dt: number, now: number, eye: THREE.Vector3, fair: boolean): void {
+    const s = this.roam, w = this.giant, BREATH = 9;
+    if (s.t < 0) {
+      if (!fair || (s.wait -= dt) > 0) return;
+      const way = this.whim() < 0.5 ? 1 : -1, x = eye.x - way * 44;
+      s.wait = 420 + this.whim() * 500;
+      for (let z = shoreZ(eye.x) + 44; z < shoreZ(eye.x) + 135; z += 5) {
+        if (![0, 22, 44, 66, 88].every((d) => heightAt(x + way * d, z) < -2.7)) continue;
+        Object.assign(s, { x, z, dx: way, t: 0, blown: -1 });
+        break;
+      }
+      if (s.t < 0) return;
+    }
+    s.t += dt;
+    const n = Math.floor(s.t / BREATH), k = s.t / BREATH - n, last = n === 3, x = s.x + s.dx * s.t * 2.1, sea = seaAt(x, s.z), up = Math.sin(Math.min(1, k / 0.62) * Math.PI) ** 1.3;
+    const dive = last ? Math.max(0, Math.min(1, (k - 0.3) / 0.3)) : 0, sunk = last ? Math.max(0, (k - 0.62) / 0.38) : 0;
+    w.position.set(x, sea - 3 + up * 2.3 + dive * 0.5 - sunk * 9, s.z);
+    w.rotation.set((k < 0.62 ? -Math.cos((k / 0.62) * Math.PI) * 0.16 : 0.16 * (1 - (k - 0.62) / 0.38)) + dive * 0.62, s.dx > 0 ? Math.PI / 2 : -Math.PI / 2, 0, 'YXZ');
+    w.userData.pose.set(now * 1.3, 0.45, 0, 0);
+    w.visible = n < 4;
+    if (w.visible && s.blown < n && k > 0.17) {
+      s.blown = n;
+      this.onBlow(LOOK.set(x + s.dx * 3, sea + 0.4, s.z).clone(), last);
+    }
+    if (n >= 4) s.t = -1;
+  }
+
   /** Prend l'air, seul ou avec toute la bande, et se repose plus loin. */
   private takeOff(a: Animal, eye: THREE.Vector3): void {
-    const spots = this.haunts[a.species as 'sarcelle' | 'heron'], p = a.object.position;
+    const spots = this.haunts[a.species as 'sarcelle' | 'heron' | 'faisan'], p = a.object.position;
     let to: [number, number] | null = null, top = -Infinity;
     for (let k = 0; k < 12 && spots.length; k++) {
       const q = spots[Math.floor(this.whim() * spots.length)], far = Math.hypot(q[0] - eye.x, q[1] - eye.z), long = Math.hypot(q[0] - p.x, q[1] - p.z);
@@ -379,7 +453,7 @@ export class Animals {
   /** Hauteur à laquelle elle se tient : au sol, ou posée sur l'eau. */
   private level(a: Animal, x: number, z: number): number {
     const ground = heightAt(x, z);
-    return a.species === 'sarcelle' ? Math.max(ground, seaAt(x, z)) + 0.035 : a.species === 'heron' ? Math.max(ground, seaAt(x, z) - 0.3) + HERON_LEGS : ground;
+    return a.species === 'faisan' ? ground + PHEASANT_LEGS : a.species === 'phoque' ? Math.max(ground, seaAt(x, z) - 0.16) : a.species === 'sarcelle' ? Math.max(ground, seaAt(x, z)) + 0.035 : a.species === 'heron' ? Math.max(ground, seaAt(x, z) - 0.3) + HERON_LEGS : ground;
   }
 
   private rock(x: number, z: number): boolean {
@@ -401,7 +475,7 @@ export class Animals {
         let next = f.tree, best = -1;
         for (let k = 0; k < 24; k++) {
           const i = Math.floor(this.rand() * trunks.length), t = trunks[i], d = Math.hypot(t.x - f.to.x, t.z - f.to.z);
-          if (!canPerch(t) || d < 12 || d > 45) continue;
+          if (!canPerch(t) || (f.ara && t.species !== 'geant') || d < 12 || d > 45) continue;
           const score = Math.hypot(t.x - eye.x, t.z - eye.z) - d * 0.3 + this.rand() * 8;
           if (score > best) [best, next] = [score, i];
         }
@@ -411,7 +485,7 @@ export class Animals {
         f.from.copy(f.to);
         f.to = this.perch(next);
         f.t = 0;
-        if (scared) this.onFlush(f.from);
+        if (scared || f.ara) this.onFlush(f.from, !!f.ara);
       }
     } else f.t = Math.min(1, f.t + (dt * 7.5) / Math.max(10, f.from.distanceTo(f.to)));
     f.birds.forEach((b, i) => {
@@ -419,10 +493,10 @@ export class Animals {
       const t = Math.max(0, Math.min(1, f.t * 1.25 - i * 0.05)), fly = t > 0 && t < 1 ? 1 : 0, ease = t * t * (3 - 2 * t), a = i * 2.4, arc = Math.sin(t * Math.PI);
       const hop = fly ? 0 : Math.max(0, Math.sin(now * 1.1 + i * 2.7) - 0.96) * 2.5;
       b.position.lerpVectors(f.from, f.to, ease).add(new THREE.Vector3(Math.cos(a) * (0.9 + arc * 1.4), 0.25 * Math.sin(a * 3) + arc * (3.5 + i * 0.3) + hop, Math.sin(a) * (0.9 + arc * 1.4)));
-      const dir = Math.atan2(f.to.x - f.from.x, f.to.z - f.from.z), beat = Math.sin(now * 23 + i * 1.7);
+      const dir = Math.atan2(f.to.x - f.from.x, f.to.z - f.from.z), rate = f.ara ? 13 : 23, beat = Math.sin(now * rate + i * 1.7);
       b.rotation.set(fly ? -0.25 * Math.cos(t * Math.PI) : -0.35, fly ? dir : a + Math.sin(now * 0.3 + i) * 0.8, 0, 'YXZ');
-      b.userData.pose.set(fly * (beat * 0.75 + 0.1), fly * Math.sin(now * 23 + i * 1.7 - 1) * 0.6, 1 - fly, 0);
-      b.visible = Math.hypot(b.position.x - eye.x, b.position.z - eye.z) < this.range * lean.life * 1.2;
+      b.userData.pose.set(fly * (beat * 0.75 + 0.1), fly * Math.sin(now * rate + i * 1.7 - 1) * 0.6, 1 - fly, 0);
+      b.visible = Math.hypot(b.position.x - eye.x, b.position.z - eye.z) < this.range * lean.life * (f.ara ? 1.7 : 1.2);
     });
   }
 
@@ -441,7 +515,7 @@ export class Animals {
 
   /** Animal touché par un projectile en `p`. */
   hitBy(p: THREE.Vector3): Animal | null {
-    return this.list.find((a) => a.gone <= 0 && !a.pen && !a.kind.tiny && Math.hypot(a.object.position.x - p.x, a.object.position.y + (a.kind.large && !a.kind.wings ? 0.45 : 0.14) - p.y, a.object.position.z - p.z) < a.kind.radius) ?? null;
+    return this.list.find((a) => a.gone <= 0 && !a.pen && !a.kind.tiny && Math.hypot(a.object.position.x - p.x, a.object.position.y + (a.kind.heart ?? 0.14) - p.y, a.object.position.z - p.z) < a.kind.radius) ?? null;
   }
 
   /** Renvoie vrai si la bête tombe. */
@@ -478,19 +552,22 @@ export class Animals {
     for (const a of this.list) if (a.gone <= 0 && a.object.visible && sees(a.object.position, a.kind.tiny ? 4 : a.kind.large ? 16 : a.kind.wings ? 12 : 8)) out.add(a.species);
     if (this.pod.some((d) => d.visible && d.position.y > seaAt(d.position.x, d.position.z) - 0.4 && sees(d.position, 55))) out.add('dauphin');
     if (this.gulls.some((g) => g.object.visible && sees(g.object.position, 26))) out.add('mouette');
-    if (this.flocks.some((f) => f.birds.some((b) => b.visible && sees(b.position, 11)))) out.add('passereau');
+    if (this.giant.visible && this.giant.position.y > seaAt(this.giant.position.x, this.giant.position.z) - 1.8 && sees(this.giant.position, 135)) out.add('baleine');
+    for (const f of this.flocks) if (f.birds.some((b) => b.visible && sees(b.position, f.ara ? 20 : 11))) out.add(f.ara ? 'ara' : 'passereau');
     return [...out];
   }
 
   /** Une bête immobile, pour son portrait. */
   portrait(id: BeastId): THREE.Object3D | null {
-    const like = id === 'mouette' ? this.gulls[0]?.object : id === 'passereau' ? this.flocks[0]?.birds[0] : id === 'dauphin' ? this.pod[0] : this.list.find((a) => a.species === id)?.object as THREE.Mesh | undefined;
+    const like = id === 'mouette' ? this.gulls[0]?.object : id === 'passereau' ? this.flocks.find((f) => !f.ara)?.birds[0] : id === 'ara' ? this.flocks.find((f) => f.ara)?.birds[0] : id === 'dauphin' ? this.pod[0] : id === 'baleine' ? this.giant : this.list.find((a) => a.species === id)?.object as THREE.Mesh | undefined;
     if (like) {
       const m = posed(like.geometry, like.material as THREE.Material);
-      if (id === 'heron' || id === 'sarcelle') m.userData.pose.z = 1;
+      if (id === 'heron' || id === 'sarcelle' || id === 'faisan' || id === 'ara') m.userData.pose.z = 1;
       return m;
     }
-    const shape = { papillon: butterfly, luciole: firefly, chauvesouris: bat }[id as string];
+    // Celles d'une autre île n'ont pas de bête ici, mais gardent leur portrait.
+    if ((GAME as readonly string[]).includes(id)) return this.body(id as Species);
+    const shape = { papillon: butterfly, luciole: firefly, chauvesouris: bat, ara: macaw }[id as string];
     return shape ? posed(shape(), this.feather) : null;
   }
   private readonly feather: THREE.Material;
@@ -499,6 +576,8 @@ export class Animals {
   readonly about: THREE.Vector3[] = [];
   /** Distance à laquelle elles s'alarment, selon la façon de marcher du joueur. */
   hush = 1;
+  /** Ce que le vent leur porte de toi, selon l'endroit où elles sont : au-dessus de 1, elles te sentent. */
+  scent: (dx: number, dz: number) => number = () => 1;
   /** Banc qui attire les mouettes, s'il y en a un. */
   lure: { x: number; z: number } | null = null;
 
@@ -508,6 +587,7 @@ export class Animals {
     this.days = days;
     this.night = sunAt(days)[1] < -0.02;
     this.cruise(dt, now, eye, gullsOut);
+    this.breach(dt, now, eye, gullsOut);
     this.about.length = 0;
     this.muster(dt);
     for (const a of this.list) {
@@ -551,12 +631,37 @@ export class Animals {
     if (f.t >= 1) a.fly = null;
   }
 
+  /** Le renard piste, se tapit, bondit, manque, et se couche. Rend son allure, ou rien s'il n'a pas de proie. */
+  private prowl(a: Animal, dt: number): number | null {
+    if ((a.tired = (a.tired ?? 5) - dt) > 0) return null;
+    const p = a.object.position;
+    let prey: Animal | null = null, near = 22;
+    for (const q of this.list) {
+      const g = HARES.includes(q.species) && q.gone <= 0 && !q.pen && !q.fly ? q.object.position.distanceTo(p) : 99;
+      if (g < near) [near, prey] = [g, q];
+    }
+    if (!prey) {
+      a.tired = 5;
+      return null;
+    }
+    a.yaw = Math.atan2(prey.object.position.x - p.x, prey.object.position.z - p.z);
+    a.state = 'marche';
+    a.mood = 1;
+    if (near > 5.2 && !a.chase) return near > 9 ? 1.5 : 0.5;
+    if ((a.chase = (a.chase ?? 0) + dt) < 2.4) return 4.6;
+    a.chase = 0;
+    a.tired = 25 + this.whim() * 40;
+    a.state = 'repos';
+    a.mood = 6;
+    return 0;
+  }
+
   private live(a: Animal, dt: number, now: number, eye: THREE.Vector3, running: boolean): void {
     const p = a.object.position, k = a.kind;
     if (a.falling > 0) {
       a.falling -= dt;
       const t = 1 - Math.max(0, a.falling) / FALL, over = Math.min(1, t * 1.9);
-      p.y = Math.max(this.level(a, p.x, p.z) - (a.species === 'heron' ? HERON_LEGS : 0) + Math.sin(over * Math.PI) * 0.1 + 0.03 * over, a.fly ? p.y - dt * 7 : -9);
+      p.y = Math.max(this.level(a, p.x, p.z) - (LEGS[a.species] ?? 0) + Math.sin(over * Math.PI) * 0.1 + 0.03 * over, a.fly ? p.y - dt * 7 : -9);
       a.object.rotation.set(0, a.heading + (a.species === 'crabe' ? Math.PI / 2 : 0), over * over * (a.species === 'crabe' || a.species === 'sarcelle' ? 2.9 : 1.45), 'YXZ');
       a.object.userData.pose.multiplyScalar(Math.exp(-dt * 6));
       a.object.visible = a.falling > 0;
@@ -598,9 +703,15 @@ export class Animals {
       const g = Math.hypot(p.x - q.x, p.z - q.z) * 1.8;
       if (g < gap) [tx, tz, gap, ease] = [p.x - q.x, p.z - q.z, g, 0.6];
     }
+    // Le renard aussi : on le laisse venir, mais pas trop.
+    if (HARES.includes(a.species) && !a.pen) for (const q of this.list) {
+      if (q.species !== 'renard' || q.gone > 0) continue;
+      const g = Math.hypot(p.x - q.object.position.x, p.z - q.object.position.z) * 1.35;
+      if (g < gap) [tx, tz, gap, ease] = [p.x - q.object.position.x, p.z - q.object.position.z, g, 0.6];
+    }
     // Une plante tendue par qui marche doucement : la faim l'emporte sur la peur.
     const lured = this.bait && ease === 1 && isStock(a.species), own = !!a.pen || !!a.tame;
-    const wary = own ? 0 : k.wary * a.nerve * this.hush * (running && ease === 1 ? 2 : 1) * (lured ? 0.22 : 1) * (a.bites ? 0.6 : 1), hunted = ease === 1 && charges(k, a.hp, d / wary, a.nerve) && eye.y - p.y < 3.4;
+    const wary = own ? 0 : k.wary * a.nerve * (ease === 1 ? this.hush * this.scent(dx, dz) : 1) * (running && ease === 1 ? 2 : 1) * (lured ? 0.22 : 1) * (a.bites ? 0.6 : 1), hunted = ease === 1 && charges(k, a.hp, d / wary, a.nerve) && eye.y - p.y < 3.4;
     // Il a entendu quelque chose : il se fige avant de détaler.
     const busy = a.state === 'fuite' || a.state === 'charge', wake = !busy && gap < wary * 1.7;
     if (wake && a.alert < 0.05 && k.fierce && a.object.visible) this.onCall(a, 'grogne');
@@ -648,7 +759,23 @@ export class Animals {
         a.mood = a.state === 'repos' ? 2 + this.whim() * 5 : 12 + this.whim() * 20;
       }
     }
-    const led = a.tame ? this.follow(a, dx, dz, d) : null;
+    // Le phoque ne connaît qu'un refuge : il descend la pente, et la mer le prend.
+    if (a.species === 'phoque' && a.state === 'fuite') {
+      let low = Infinity;
+      for (let k = 0; k < 10; k++) {
+        const way = k * 0.628, h = heightAt(p.x + Math.sin(way) * 4, p.z + Math.cos(way) * 4);
+        if (h < low) [low, a.yaw] = [h, way];
+      }
+      a.mood = 1;
+      if (heightAt(p.x, p.z) < seaAt(p.x, p.z) - 0.6) {
+        if (a.object.visible) this.onCall(a, 'plonge');
+        a.gone = 45 + this.whim() * 60;
+        a.object.visible = false;
+        a.state = 'repos';
+        return;
+      }
+    }
+    const led = a.tame ? this.follow(a, dx, dz, d) : a.species === 'renard' && !wake && !busy ? this.prowl(a, dt) : null;
     if (a.gone > 0) return;
     const wanted = led !== null ? led : a.state === 'repos' || (wake && a.state === 'marche') ? 0 : a.state === 'marche' ? k.walk * a.dash : k.flee * (0.85 + a.nerve * 0.2) * (a.state === 'charge' ? 1.05 : 1);
     a.pace += (wanted - a.pace) * (1 - Math.exp(-dt * (busy ? 9 : 5)));
@@ -674,14 +801,14 @@ export class Animals {
     const ground = this.level(a, p.x, p.z), limbs: THREE.Vector4 = a.object.userData.pose;
     // Chaque bête à son rythme.
     const beat = now + a.home.x * 3.7;
-    if (a.species === 'sanglier' || a.species === 'chevre') {
-      const goat = a.species === 'chevre', run = Math.min(1, Math.max(0, speed - 1.4) / 2), going = Math.min(1, speed * 2.4), phase = a.stride * (goat ? 5.6 : 6.4) * (1 - run * 0.52);
+    if (a.species === 'sanglier' || a.species === 'chevre' || a.species === 'cerf' || a.species === 'renard') {
+      const deer = a.species === 'cerf', sly = a.species === 'renard', goat = a.species === 'chevre' || deer, run = Math.min(1, Math.max(0, speed - 1.4) / 2), going = Math.min(1, speed * 2.4), phase = a.stride * (deer ? 3.9 : sly ? 8.6 : goat ? 5.6 : 6.4) * (1 - run * (sly ? 0.42 : 0.52));
       // Au repos, l'une broute et relève la tête, l'autre laboure du groin ; aux aguets, tête haute, ou basse s'il menace.
       const calm = (1 - going) * (1 - a.alert), feed = Math.max(0, Math.min(1, Math.sin(beat * 0.37) * 3 + 1)) * calm, chew = Math.sin(beat * (goat ? 7 : 4.6)) * 0.05 * feed;
-      p.y = ground + Math.abs(Math.sin(phase)) * going * (0.012 + 0.075 * run);
-      const e = 0.32, sx = Math.sin(a.heading) * e, sz = Math.cos(a.heading) * e, tilt = Math.atan2(heightAt(p.x + sx, p.z + sz) - heightAt(p.x - sx, p.z - sz), e * 2);
+      p.y = ground + Math.abs(Math.sin(phase)) * going * (0.012 + (deer ? 0.15 : 0.075) * run);
+      const e = deer ? 0.5 : 0.32, sx = Math.sin(a.heading) * e, sz = Math.cos(a.heading) * e, tilt = Math.atan2(heightAt(p.x + sx, p.z + sz) - heightAt(p.x - sx, p.z - sz), e * 2);
       a.object.rotation.set(-tilt * 0.8 - Math.sin(phase + 0.6) * 0.11 * run, a.heading, Math.sin(phase) * 0.025 * going * (1 - run), 'YXZ');
-      limbs.set((goat ? 1.25 : 0.42) * feed + chew + (goat ? -0.12 : 0.28) * a.alert + (goat ? 0.25 : a.state === 'charge' ? 0.36 : 0.08) * run + Math.sin(phase * 2) * 0.05 * going, phase, going * (0.34 + 0.4 * run), run);
+      limbs.set((deer ? 1.62 : goat ? 1.25 : sly ? 0.7 : 0.42) * feed + chew + (goat || sly ? -0.12 : 0.28) * a.alert + (sly && speed > 0.3 && speed < 0.9 ? 0.3 : 0) + (goat ? 0.25 : a.state === 'charge' ? 0.36 : 0.08) * run + Math.sin(phase * 2) * 0.05 * going, phase, going * (0.34 + 0.4 * run), run);
       if (a.alert > 0.6 && k.fierce) limbs.z = 0.22 * Math.max(0, Math.sin(beat * 6)); // Il gratte le sol.
     } else if (a.species === 'sarcelle') {
       const bob = Math.sin(beat * 1.5) * 0.012, dip = Math.max(0, Math.sin(beat * 0.31) - 0.82) * 5.5 * (1 - a.alert);
@@ -694,6 +821,24 @@ export class Animals {
       p.y = ground;
       a.object.rotation.set(0.1 * hunt, a.heading, Math.sin(a.stride * 9) * 0.03, 'YXZ');
       limbs.set(0, 0, 1, hunt * 0.55 + stab * 1.05 + Math.sin(a.stride * 9) * 0.09 - a.alert * 0.1);
+    } else if (a.species === 'faisan') {
+      // Il picore, trois coups et l'on regarde ; le cou suit chaque pas.
+      const going = Math.min(1, speed * 4), peck = Math.max(0, Math.sin(beat * 0.7)) * (0.55 + 0.45 * Math.sin(beat * 8)) * (1 - going) * (1 - a.alert);
+      p.y = ground + Math.abs(Math.sin(a.stride * 16)) * 0.012 * going;
+      a.object.rotation.set(peck * 0.42 - a.alert * 0.12, a.heading, Math.sin(a.stride * 16) * 0.05 * going, 'YXZ');
+      limbs.set(0, 0, 1, peck * 1.25 + Math.sin(a.stride * 32) * 0.12 * going - a.alert * 0.1);
+    } else if (a.species === 'phoque') {
+      // Il se hisse par à-coups ; couché, il souffle, se tourne à demi, lève la tête.
+      const going = Math.min(1, speed * 6), phase = a.stride * (speed > 0.6 ? 6 : 11), e = 0.6, sx = Math.sin(a.heading) * e, sz = Math.cos(a.heading) * e, lazy = Math.max(0, Math.sin(beat * 0.17)) ** 2 * (1 - a.alert) * (1 - going);
+      p.y = ground - 0.03 + Math.max(0, Math.sin(phase)) * 0.07 * going;
+      a.object.rotation.set(-Math.atan2(this.level(a, p.x + sx, p.z + sz) - this.level(a, p.x - sx, p.z - sz), e * 2) + Math.sin(phase + 0.8) * 0.09 * going, a.heading, lazy * 0.55 + Math.sin(beat * 1.1) * 0.01, 'YXZ');
+      limbs.set(phase, going * 0.7 + 0.12 * Math.sin(beat * 1.1), -0.5 * a.alert - going * 0.25 + lazy * 0.12, 0);
+    } else if (a.species === 'bernard') {
+      // Une ombre, et tout rentre dans la coquille.
+      const going = Math.min(1, speed * 9) * (1 - a.alert);
+      p.y = ground - a.alert * 0.022 + going * Math.abs(Math.sin(a.stride * 60)) * 0.004;
+      a.object.rotation.set(a.alert * 0.25, a.heading, going * Math.sin(a.stride * 60) * 0.07, 'YXZ');
+      limbs.set(a.stride * 75, going, 0, 0);
     } else if (a.species === 'tortue') {
       const going = Math.min(1, speed * 14), phase = a.stride * 17, e = 0.4, sx = Math.sin(a.heading) * e, sz = Math.cos(a.heading) * e;
       p.y = ground - 0.03 + Math.max(0, Math.sin(phase)) * 0.018 * going;
@@ -727,10 +872,11 @@ export class Animals {
       const calm = (1 - going) * (1 - a.alert), peck = Math.max(0, Math.sin(beat * 0.9)) * Math.max(0, Math.sin(beat * 6.5)) ** 2 * calm;
       a.object.rotation.set((a.state === 'fuite' ? 0.3 : 0) * going + peck * 0.55 - a.alert * (1 - going) * 0.2, a.heading, swing * 0.05, 'YXZ');
       limbs.set(peck * 1.1 + (a.state === 'fuite' ? -0.15 : Math.sin(phase * 2) * 0.16) * going, 0, swing * 0.85 - peck * 0.55, -swing * 0.85 - peck * 0.55);
-    } else if (a.species === 'lezard') {
+    } else if (a.species === 'lezard' || a.species === 'iguane') {
+      const rate = a.species === 'iguane' ? 9 : 34;
       p.y = ground;
       a.object.rotation.set(-Math.max(0, Math.sin(beat * 1.1) - 0.7) * 0.5 * (1 - Math.min(1, speed * 5)), a.heading, 0, 'YXZ');
-      limbs.set(a.stride * 34, Math.min(1, speed * 5), 0, 0);
+      limbs.set(a.stride * rate, Math.min(1, speed * 5), 0, 0);
     } else {
       // Le crabe file de côté, les pinces hautes s'il se sent menacé.
       const going = Math.min(1, speed * 4);

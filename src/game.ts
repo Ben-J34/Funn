@@ -437,7 +437,11 @@ export class Game {
       if (what === 'envol') {
         this.sound.flush(1 - Math.min(0.7, far / 30));
         if (a.species === 'sarcelle') this.effects.particles.burst('embrun', position, 12);
-      } else if (what === 'bele') this.sound.play('bele');
+      } else if (what === 'bele') this.sound.play(a.species === 'cerf' ? 'brame' : a.species === 'phoque' ? 'aboi' : 'bele');
+      else if (what === 'plonge') {
+        this.sound.play('plouf');
+        this.effects.particles.burst('embrun', position, 16);
+      }
       else if (what === 'grogne') {
         this.sound.play('grognement');
         this.effects.particles.burst('poussiere', position, 6);
@@ -457,7 +461,16 @@ export class Game {
       this.discover('betail');
     };
     this.camp.group.add(this.lantern);
-    this.animals.onFlush = (at) => this.started && this.sound.flush(1 - Math.min(0.7, at.distanceTo(this.eye) / 30));
+    this.animals.onFlush = (at, ara) => {
+      const far = at.distanceTo(this.eye);
+      if (!this.started || far > 45) return;
+      this.sound.flush(1 - Math.min(0.7, far / 30));
+      if (ara) this.sound.play('cri');
+    };
+    this.animals.onBlow = (at, dive) => {
+      this.effects.particles.burst('jet', at, dive ? 10 : 26);
+      if (this.started) this.sound.play(dive ? 'plouf' : 'souffle');
+    };
   }
 
   start(): void {
@@ -2231,10 +2244,10 @@ export class Game {
 
   /** Ce que laisse une bête abattue. */
   private carve(a: Animal): void {
-    this.quarter(a.species, a.object.position.x, a.object.position.z);
+    this.quarter(a.species, a.object.position.x, a.object.position.z, a.doe);
   }
-  private quarter(species: Animal['species'], x: number, z: number): void {
-    const blade = this.bag.list().some((s) => s.matter.plan === 'couteau' || usesOf(s.matter).trancher >= 0.4), all = spoils(species, blade);
+  private quarter(species: Animal['species'], x: number, z: number, doe = false): void {
+    const blade = this.bag.list().some((s) => s.matter.plan === 'couteau' || usesOf(s.matter).trancher >= 0.4), all = spoils(species, blade).filter((id) => !doe || id !== 'corne');
     this.beasts.take(species);
     // Tombée à l'eau, elle flotte : on la retrouve au bord.
     all.forEach((id, i) => {

@@ -59,6 +59,12 @@ export const ASTIR = {
   heron: blend({ claire: 1, rousse: 1, brumes: 0.6, pluies: 1 }),
   grenouille: blend({ claire: 0.6, rousse: 0.4, brumes: 0, pluies: 1 }),
   lezard: blend({ claire: 1, rousse: 0.6, brumes: 0, pluies: 0.7 }),
+  cerf: blend({ claire: 0.9, rousse: 1, brumes: 0.8, pluies: 0.9 }),
+  faisan: blend({ claire: 0.8, rousse: 1, brumes: 0.6, pluies: 0.8 }),
+  iguane: blend({ claire: 1, rousse: 0.6, brumes: 0, pluies: 0.6 }),
+  renard: blend({ claire: 0.9, rousse: 1, brumes: 1, pluies: 0.9 }),
+  phoque: blend({ claire: 0.7, rousse: 0.8, brumes: 1, pluies: 0.7 }),
+  bernard: blend({ claire: 1, rousse: 0.8, brumes: 0.4, pluies: 1 }),
 };
 
 /** Ce qu'on remarque en se levant, quand la saison a tourné. */

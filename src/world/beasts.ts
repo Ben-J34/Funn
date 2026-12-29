@@ -9,7 +9,7 @@ import type { N } from './tsl';
  * l'attitude de la bête tient en quatre nombres, `userData.pose`, lus par le vertex shader.
  * Une bête reste donc un seul maillage, un seul appel de dessin.
  */
-const BODY = 0, HEAD = 1, EAR = 2, FORE = 3, HIND = 4, LEG = 5, CLAW = 6, WING = 7, TAIL = 8;
+export const BODY = 0, HEAD = 1, EAR = 2, FORE = 3, HIND = 4, LEG = 5, CLAW = 6, WING = 7, TAIL = 8;
 /** Nuque du lapin : la tête et les oreilles tournent autour. */
 const NAPE: [number, number, number] = [0, 0.18, 0.075];
 
@@ -69,7 +69,7 @@ export const lizardPose: N = Fn(() => {
 })();
 
 /** Pièce de corps : une sphère étirée, teintée et légèrement tachetée. */
-function lump(color: number, sx: number, sy: number, sz: number, x: number, y: number, z: number, tilt = 0, detail = 12, joint: [number, number, number, number] = [0, 0, 0, BODY]): THREE.BufferGeometry {
+export function lump(color: number, sx: number, sy: number, sz: number, x: number, y: number, z: number, tilt = 0, detail = 12, joint: [number, number, number, number] = [0, 0, 0, BODY]): THREE.BufferGeometry {
   const g = new THREE.SphereGeometry(1, detail, Math.max(5, detail - 4)).scale(sx, sy, sz);
   if (tilt) g.rotateX(tilt);
   g.translate(x, y, z);
@@ -91,7 +91,7 @@ export function rabbit(): THREE.BufferGeometry {
     lump(fur, 0.075, 0.09, 0.09, 0, 0.125, -0.1),
     lump(fur, 0.05, 0.055, 0.07, 0, 0.225, 0.13, 0.2, 14, head),
     lump(pale, 0.032, 0.028, 0.03, 0, 0.205, 0.185, 0, 12, head),
-    lump(pale, 0.035, 0.035, 0.03, 0, 0.15, -0.195),
+    lump(0xe6dcc8, 0.04, 0.046, 0.032, 0, 0.168, -0.192),
     lump(pale, 0.055, 0.06, 0.06, 0, 0.12, 0.07),
   ];
   for (const s of [-1, 1]) {
@@ -196,21 +196,22 @@ export const turtlePose: N = Fn(() => {
   return p;
 })();
 
-/** Dauphin : pose = (phase, ampleur, -, -). Tout le corps ondule de haut en bas, la queue plus que la tête. */
+/** Dauphin, baleine, phoque : pose = (phase, ampleur, tête, -). Tout le corps ondule de haut en bas, la queue plus que la tête. */
 export const swimPose: N = Fn(() => {
-  const p: N = vec3(positionGeometry).toVar();
+  const j: N = attribute('joint', 'vec4'), p: N = vec3(positionGeometry).toVar();
+  p.assign(j.xyz.add(pitchYZ(p.sub(j.xyz), select(j.w.equal(HEAD), pose.z, float(0)))));
   p.y.addAssign(sin(pose.x.sub(p.z.mul(1.7))).mul(pose.y).mul(float(0.75).sub(p.z).max(0).mul(0.11)));
   return p;
 })();
 
-type Joint = [number, number, number, number];
+export type Joint = [number, number, number, number];
 /** Un anneau du corps : son centre, sa demi-largeur, sa demi-épaisseur. */
-type Ring = [x: number, y: number, z: number, wide: number, thick: number];
-type Tint = (up: number, along: number, x: number, y: number, z: number) => number;
+export type Ring = [x: number, y: number, z: number, wide: number, thick: number];
+export type Tint = (up: number, along: number, x: number, y: number, z: number) => number;
 const spline = (a: number, b: number, c: number, d: number, t: number) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
 
 /** Corps lisse tendu sur des anneaux : `tint` reçoit la hauteur sur l'anneau (-1 dessous, 1 dessus) et l'avancée (0 à 1). */
-function loft(rings: Ring[], tint: Tint, joint: Joint = [0, 0, 0, BODY], sides = 14, sub = 4): THREE.BufferGeometry {
+export function loft(rings: Ring[], tint: Tint, joint: Joint = [0, 0, 0, BODY], sides = 14, sub = 4): THREE.BufferGeometry {
   const path: number[][] = [], n = rings.length, get = (i: number) => rings[Math.max(0, Math.min(n - 1, i))];
   for (let i = 0; i < n - 1; i++) for (let k = 0; k < sub; k++) path.push([0, 1, 2, 3, 4].map((c) => {
     const v = spline(get(i - 1)[c], get(i)[c], get(i + 1)[c], get(i + 2)[c], k / sub);
@@ -252,7 +253,7 @@ function loft(rings: Ring[], tint: Tint, joint: Joint = [0, 0, 0, BODY], sides =
   g.setAttribute('joint', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 4).map((_, i) => joint[i % 4]), 4));
   return g;
 }
-const end = ([x, y, z]: Ring, dz: number, dy = 0): Ring => [x, y + dy, z + dz, 0.002, 0.002];
+export const end = ([x, y, z]: Ring, dz: number, dy = 0): Ring => [x, y + dy, z + dz, 0.002, 0.002];
 
 /** Sanglier : tout en épaules, une crête de crins, le groin au ras du sol. */
 export function boar(): THREE.BufferGeometry {
@@ -343,7 +344,7 @@ export function frog(): THREE.BufferGeometry {
 }
 
 /** Ailes communes aux oiseaux d'eau : bras puis main, qui plient séparément. */
-const wings = (arm: number, hand: number, tip: number, wide = 0.1): THREE.BufferGeometry[] => [-1, 1].flatMap((s) => {
+export const wings = (arm: number, hand: number, tip: number, wide = 0.1): THREE.BufferGeometry[] => [-1, 1].flatMap((s) => {
   const j: Joint = [0, 0, 0, WING];
   return [lump(arm, 0.22, 0.016, wide, s * 0.23, 0.02, 0, 0, 14, j), lump(hand, 0.22, 0.011, wide * 0.72, s * 0.55, 0.02, -0.045, 0, 14, j), lump(tip, 0.1, 0.008, wide * 0.42, s * 0.75, 0.02, -0.08, 0, 10, j)];
 });

@@ -5,7 +5,7 @@
 export type Ground = 'sable' | 'roche' | 'herbe' | 'eau' | 'bois';
 export type Cue =
   | 'prendre' | 'assembler' | 'entailler' | 'affuter' | 'frapper' | 'lancer' | 'manger' | 'batir' | 'allumer' | 'cuire'
-  | 'ere' | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'rame' | 'fouiller' | 'creuser' | 'defourner' | 'filer' | 'grincer' | 'casse' | 'reflux' | 'flot' | 'meteore' | 'pierre' | 'grognement' | 'bele' | 'carapace' | 'souffle';
+  | 'ere' | 'decouverte' | 'detonation' | 'resonance' | 'levitation' | 'croissance' | 'eau' | 'plouf' | 'fremit' | 'rame' | 'fouiller' | 'creuser' | 'defourner' | 'filer' | 'grincer' | 'casse' | 'reflux' | 'flot' | 'meteore' | 'pierre' | 'grognement' | 'bele' | 'brame' | 'cri' | 'aboi' | 'carapace' | 'souffle';
 
 export interface Ambience {
   /** Proximité de la mer, 0 à 1, et côté où elle se trouve (-1 gauche, 1 droite). */
@@ -261,6 +261,17 @@ export class Sound {
         break;
       case 'bele':
         for (let i = 0; i < 6; i++) n({ wave: 'sawtooth', freq: 520 - i * 14, to: 470 - i * 14, dur: 0.085, gain: 0.05, attack: 0.012, at: i * 0.075 });
+        break;
+      case 'brame':
+        // L'alarme du cerf : un aboiement rauque, une fois.
+        n({ wave: 'sawtooth', freq: 260, to: 150, dur: 0.2, gain: 0.07, attack: 0.012 });
+        b({ type: 'bandpass', freq: 700, to: 380, q: 1.2, dur: 0.22, gain: 0.16, attack: 0.01 });
+        break;
+      case 'cri':
+        for (let i = 0; i < 3; i++) n({ wave: 'sawtooth', freq: 980 - i * 90, to: 620 - i * 60, dur: 0.2, gain: 0.028, attack: 0.015, at: i * 0.27 });
+        break;
+      case 'aboi':
+        for (let i = 0; i < 2; i++) n({ wave: 'sawtooth', freq: 210, to: 130, dur: 0.24, gain: 0.05, attack: 0.03, at: i * 0.34 });
         break;
       case 'carapace':
         n({ freq: 410, to: 300, dur: 0.14, gain: 0.25 });
