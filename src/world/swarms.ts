@@ -56,7 +56,8 @@ export class Swarms {
       const y: N = land.r.add(mix(float(low), float(high), seed.z)).add(sin(t.mul(2.1)).mul(0.18));
       return { at: vec3(flat.x, y, flat.y).toVar(), wild: land.a };
     };
-    const near = (at: N): N => smoothstep(AREA * 0.5, AREA * 0.36, (at.xz as N).distance((cameraPosition as N).xz));
+    // Rien non plus au ras de l'œil : une aile y couvrirait un quart de l'image.
+    const near = (at: N): N => smoothstep(AREA * 0.5, AREA * 0.36, (at.xz as N).distance((cameraPosition as N).xz)).mul(smoothstep(0.4, 1.1, at.distance(cameraPosition)));
 
     // Papillons : deux ailes qui battent autour du corps.
     const wing = new THREE.BufferGeometry();
