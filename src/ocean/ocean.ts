@@ -52,6 +52,9 @@ export class Ocean {
   readonly mesh: THREE.Mesh;
   /** Position (xz) du radeau : les rouleaux s'aplatissent autour, sinon ils le traversent. */
   readonly calm: Node = uniform(new THREE.Vector2(1e4, 1e4));
+  /** Sa flottaison : demi-largeur, demi-longueur, cap (sinus, cosinus), et son allure : la mer écume contre lui et derrière lui. */
+  readonly wake: Node = uniform(new THREE.Vector4(1, 1, 0, 1));
+  readonly pace: Node = uniform(0);
   private readonly sim;
   private readonly probe: WaveProbe;
   private now = 0;
@@ -205,6 +208,14 @@ export class Ocean {
       const lace: Node = texture(tex.noise, xz.mul(0.13).add(vec2(time.mul(0.004), 0))).b.mul(0.4)
         .add(texture(tex.noise, xz.yx.mul(0.47)).b.mul(0.35)).add(texture(tex.noise, xz.mul(1.3)).g.mul(0.25));
       const foam: Node = smoothstep(float(0.98).sub(cover), float(1.42).sub(cover.mul(0.85)), lace).mul(smoothstep(0, 0.12, cover)).toVar();
+      // Contre la coque, un liseré ; derrière elle, un sillage qui s'ouvre et s'efface.
+      const off: Node = xz.sub(this.calm), { x: half, y: long, z: sine, w: cosine } = this.wake;
+      const beam: Node = off.x.mul(cosine).sub(off.y.mul(sine)).abs(), ahead: Node = off.x.mul(sine).add(off.y.mul(cosine));
+      const rim: Node = vec2(beam.div(half), ahead.div(long)).length().sub(1).mul(half);
+      const astern: Node = ahead.negate().sub(long.mul(0.8)), wide: Node = half.mul(0.55).add(astern.mul(0.13));
+      const trail: Node = smoothstep(wide, wide.mul(0.3), beam).mul(smoothstep(0, 0.6, astern)).mul(smoothstep(float(1.5).add(this.pace.mul(2)), 0.5, astern)).mul(smoothstep(0.4, 3, this.pace));
+      const lick: Node = smoothstep(float(0.2).add(this.pace.mul(0.08)), 0.02, rim), line: Node = smoothstep(float(0.05).add(lace.mul(0.14)), 0.02, rim).mul(0.8);
+      foam.assign(max(foam, max(max(lick, trail).mul(smoothstep(0.26, 0.5, lace)), line).mul(0.85)));
 
       if (q.drawn) {
         const { tone, alpha } = drawnWater(tex, sunDir, skyColor as (dir: Node) => Node, { xz, view: V, far: dist, depth, column, normal, foam, lee });

@@ -26,7 +26,7 @@ export class Raft {
   readonly home = new THREE.Vector2();
   /** La voie du large est ouverte : le courant ne ramène plus. */
   open = false;
-  private readonly velocity = new THREE.Vector2();
+  readonly velocity = new THREE.Vector2();
   private readonly helm = new THREE.Group();
   /** Les toiles, que le vent gonfle d'un côté ou de l'autre. */
   private cloths: { mesh: THREE.Mesh; aft: boolean }[] = [];
@@ -224,6 +224,12 @@ export class Raft {
     const ease = 1 - Math.exp(-dt * 5);
     this.group.rotation.x += (Math.atan2(n - s, 2 * e) - this.group.rotation.x) * ease;
     this.group.rotation.z += (Math.atan2(o - w, 2 * e) - this.group.rotation.z) * ease;
+  }
+
+  /** Demi-largeur et demi-longueur à la flottaison. */
+  get waterline(): [number, number] {
+    const { kind } = this.state;
+    return kind === 'radeau' ? [0.75, 1] : [HULLS[kind].half * 0.92, HULLS[kind].long * 0.93];
   }
 
   get depth(): number {

@@ -2234,7 +2234,7 @@ export class Game {
     this.quarter(a.species, a.object.position.x, a.object.position.z);
   }
   private quarter(species: Animal['species'], x: number, z: number): void {
-    const blade = this.bag.list().some((s) => usesOf(s.matter).trancher >= 0.4), all = spoils(species, blade);
+    const blade = this.bag.list().some((s) => s.matter.plan === 'couteau' || usesOf(s.matter).trancher >= 0.4), all = spoils(species, blade);
     this.beasts.take(species);
     // Tombée à l'eau, elle flotte : on la retrouve au bord.
     all.forEach((id, i) => {

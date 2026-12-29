@@ -288,7 +288,12 @@ async function boot(): Promise<void> {
     swarms.update(daylight.value, climate.rain, eye, ASTIR.lezard(climate.days));
     rain.update(climate.rain, eye, game.sheltered, dt);
     soaked.value = climate.soaked;
-    if (raft.exists) ocean.calm.value.set(raft.group.position.x, raft.group.position.z);
+    if (raft.exists) {
+      const [half, long] = raft.waterline, { y } = raft.group.rotation;
+      ocean.calm.value.set(raft.group.position.x, raft.group.position.z);
+      ocean.wake.value.set(half, long, Math.sin(y), Math.cos(y));
+      ocean.pace.value = raft.velocity.length();
+    }
     ocean.update(renderer, camera, eye, clock.getElapsed());
     view.render(scene, camera);
     thumbs.tick();
