@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { assemble, usesOf } from './assemble';
 import { BELT_SIZE, BELT_WIDE, Belt } from './belt';
-import { bake, filled } from './kiln';
+import { bake, filled, milked } from './kiln';
 import { BASES, type Matter } from './matter';
 import { PLANS, gather } from './plans';
 import { familyOf, isTool, sorted } from './sort';
@@ -102,15 +102,16 @@ describe('rangement', () => {
 });
 
 describe('refaire une création connue', () => {
+  const cotes = make(bois, bois, liane, liane), cloue = make(BASES.cuivre, bois, bois), fanal = make(make(bois, bois, liane), toile, resine);
   const claie = make(bois, bois, liane), toit = make(toile, bois, liane), epais = make(toit, toile), torchis = make(BASES.argile, toile);
-  const WORKS: [Matter, number][] = [[claie, 2], [toit, 1], [epais, 1], [torchis, 1]];
+  const WORKS: [Matter, number][] = [[claie, 3], [toit, 1], [epais, 1], [torchis, 1]];
   const bag = (...list: [Matter, number][]) => list.map(([matter, count]) => ({ matter, count }));
 
   it('réunit des pièces du sac qui redonnent bien le même plan', () => {
     const pot = filled(bake(make(BASES.argile, BASES.argile))!), moule = bake(make(BASES.argile, eclat))!;
     const stock = bag([hache, 1], [silex, 3], [pierre, 3], [bois, 6], [liane, 4], [toile, 4], [resine, 2], [algue, 2], [BASES.argile, 2], [eclat, 2], [make(eclat, BASES.os), 1], [make(bois, bois, bois, liane), 1],
       [BASES.bambou, 3], [BASES.obsidienne, 2], [BASES.nacre, 2], [BASES.sel, 1], [baies, 2], [BASES.loupe, 2],
-      [BASES.cuivre, 2], [pot, 1], [moule, 1], [bake(make(moule, BASES.cuivre, BASES.cuivre))!, 2], ...WORKS);
+      [BASES.cuivre, 2], [pot, 1], [moule, 1], [bake(make(moule, BASES.cuivre, BASES.cuivre))!, 2], [BASES.epis, 2], [milked(bake(make(BASES.argile, BASES.argile))!), 1], [cotes, 1], [cloue, 2], [fanal, 1], ...WORKS);
     for (const p of PLANS) {
       const parts = gather(p.id, stock, usesOf);
       expect(parts, p.name).not.toBeNull();

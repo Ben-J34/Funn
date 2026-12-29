@@ -191,13 +191,30 @@ export const PLANS: Plan[] = [
 const SERVED: Partial<Record<PlanId, number>> = { pain: 3, lait: 1 };
 export const servings = (plan: PlanId): number => PLANS.find((p) => p.id === plan)?.portions ?? SERVED[plan] ?? 0;
 
+const RECIPES = PLANS.flatMap((plan) => [plan.roles, plan.or].flatMap((r) => (r ? [{ plan, roles: r.map((x) => ROLES.indexOf(x)) }] : [])));
+/** Les rôles que chaque matière peut tenir, calculés une fois par matière : l'atelier et le carnet les redemandent sans cesse. */
+const known = new WeakMap<Matter, boolean[]>();
+function talents(m: Matter, usesOf: (m: Matter) => Uses): boolean[] {
+  let able = known.get(m);
+  if (!able) {
+    const uses = usesOf(m);
+    known.set(m, (able = ROLES.map((r) => fits(r, m, uses))));
+  }
+  return able;
+}
+
 /** Reconnaît le plan suivi, quel que soit l'ordre des pièces, et le rôle que chacune y tient. */
 export function castOf(parts: readonly Matter[], usesOf: (m: Matter) => Uses): { plan: Plan; seats: Role[] } | null {
-  const uses = parts.map(usesOf), seats: Role[] = [];
-  const fill = (roles: Role[], left: number[]): boolean =>
-    roles.length === 0 ? left.length === 0 : left.some((i) => fits(roles[0], parts[i], uses[i]) && fill(roles.slice(1), left.filter((k) => k !== i)) && ((seats[i] = roles[0]), true));
-  const all = parts.map((_, i) => i);
-  for (const plan of PLANS) for (const r of [plan.roles, plan.or]) if (r?.length === parts.length && fill(r, all)) return { plan, seats };
+  const n = parts.length, able = parts.map((m) => talents(m, usesOf)), seats: Role[] = [];
+  const fill = (roles: readonly number[], k: number, left: number): boolean => {
+    if (k === n) return true;
+    for (let i = 0; i < n; i++) if (left & (1 << i) && able[i][roles[k]] && fill(roles, k + 1, left & ~(1 << i))) {
+      seats[i] = ROLES[roles[k]];
+      return true;
+    }
+    return false;
+  };
+  for (const { plan, roles } of RECIPES) if (roles.length === n && fill(roles, 0, (1 << n) - 1)) return { plan, seats };
   return null;
 }
 export const planOf = (parts: readonly Matter[], usesOf: (m: Matter) => Uses): Plan | null => castOf(parts, usesOf)?.plan ?? null;
