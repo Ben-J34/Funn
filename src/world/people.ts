@@ -1,7 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cos, float, frontFacing, mix, normalMap, sin, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
+import { Fn, attribute, cos, float, frontFacing, mix, normalMap, positionView, sin, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { DETAIL } from '../core/renderer';
+import type { Garb } from '../survival/customs';
+import type { Matter } from '../craft/matter';
 import type { Who } from '../survival/meeting';
 import type { Guest } from '../survival/village';
 import { rootOf, type KinId, type Relative } from '../survival/kin';
@@ -9,6 +11,8 @@ import { HairMaterial, SkinMaterial, strandShift } from './flesh';
 import { gain } from './materials';
 import { HOLDING, SIGNS, armsAt, type Gesture } from './signs';
 import { paintedCloth, paintedEye, paintedHair, paintedSkin, redraw, type Paints } from './portrait';
+import { bangles, girths, planted, stowed, strapped, type Girths } from './finery';
+import type { Items } from './items';
 import { Route, wrap, type Blocked, type Walker } from './steer';
 import { Stride, type Pose } from './stride';
 import { Strand, type Limb, type Vec } from './sway';
@@ -58,9 +62,10 @@ const PAINTS: Record<Body, Paints> = {
   tisseuse: { skin: '#ecbc9c', dusk: '#a25e4c', blush: '#ea8c6e', lips: '#cc6862', hair: '#40292c', deep: '#24161e', gloss: '#9a6258', brow: [0.0027, 0.08], iris: '#7c4f26', dyes: ['#e6d2a4', '#4a62a0', '#4a62a0', '#5b3a2c'], trim: ['#4a62a0', '#f2e2b8'] },
 };
 
-/** Ce qui distingue un proche de celui dont il a le corps. Lu personne par personne sur les matières partagées : aucun matériau de plus. */
-interface Tinge { cloth: THREE.Vector3; hair: THREE.Vector3; skin: THREE.Vector3 }
-const PLAIN: Tinge = { cloth: new THREE.Vector3(1, 1, 1), hair: new THREE.Vector3(1, 1, 1), skin: new THREE.Vector3(1, 1, 1) };
+/** Ce qui distingue quelqu'un sur les matières partagées, lu personne par personne : aucun matériau de plus. Les trois premières pour les proches, les autres selon l'époque. */
+interface Tinge { cloth: THREE.Vector3; hair: THREE.Vector3; skin: THREE.Vector3; /** Teinture, fil du motif, et [part teinte, motif, 0]. */ dye: THREE.Vector3; thread: THREE.Vector3; weave: THREE.Vector3 }
+const plain = (): Tinge => ({ cloth: new THREE.Vector3(1, 1, 1), hair: new THREE.Vector3(1, 1, 1), skin: new THREE.Vector3(1, 1, 1), dye: new THREE.Vector3(), thread: new THREE.Vector3(), weave: new THREE.Vector3() });
+const PLAIN = plain();
 const tinged = (k: keyof Tinge): N => (uniform(new THREE.Vector3(1, 1, 1)) as N).onObjectUpdate(({ object }: { object: THREE.Object3D }) => ((object.userData.tinge as Tinge | undefined) ?? PLAIN)[k]);
 /** `spare` : ce que la teinte doit épargner, de 0 à 1. */
 function tinge(m: THREE.MeshStandardNodeMaterial, k: keyof Tinge, spare: N | null = null): THREE.MeshStandardNodeMaterial {
@@ -155,6 +160,22 @@ function eyeOf(tex: Textures, look: Look): THREE.MeshStandardNodeMaterial {
   return m;
 }
 
+/** Teinture et motif de l'époque, par-dessus la toile brute. `at` : en mètres, en travers puis vers le bas ; `deep` assombrit la teinture ; `free` : ce qui n'est pas une corde. */
+export function woven(tone: N, at: N, free: N, deep: number): N {
+  const weave: N = tinged('weave').toVar(), wave = (v: N): N => v.fract().sub(0.5).abs().mul(2), x: N = at.x, y: N = at.y;
+  const is = (n: number): N => smoothstep(0.5, 0.4, weave.y.sub(n).abs()), line = (v: N, a: number): N => smoothstep(a - 0.08, a + 0.08, v);
+  // Rayures et chevrons vont par bandes ; carreaux et semis couvrent tout.
+  const band: N = line(wave(y.div(0.26)), 0.42), eye: N = wave(x.div(0.085)).add(wave(y.div(0.12))).toVar(), row: N = y.div(0.055).floor();
+  const dot: N = vec2(wave(x.div(0.06).add(row.mul(0.5))).oneMinus(), wave(y.div(0.055)).oneMinus()).length();
+  const lines: N = is(1).mul(line(wave(y.div(0.045)), 0.55)).mul(band)
+    .add(is(2).mul(line(wave(y.div(0.062).add(wave(x.div(0.07)).mul(0.5))), 0.56)).mul(band))
+    .add(is(3).mul(smoothstep(0.26, 0.14, eye.sub(1).abs())).mul(line(wave(y.div(0.24)), 0.3)))
+    .add(is(4).mul(line(wave(x.div(0.1)), 0.72).max(line(wave(y.div(0.1)), 0.72)).mul(0.6)))
+    .add(is(5).mul(smoothstep(0.5, 0.36, dot)));
+  const near: N = smoothstep(24, 9, (positionView as N).z.negate());
+  return mix(tone, mix(tinged('dye').mul(deep), tinged('thread').mul(deep), lines.mul(near.mul(0.65).add(0.2))), weave.x.mul(free));
+}
+
 /** Tissu filé et tissé à la main : grosse trame, teinture inégale, bandes tissées, bords usés. */
 function clothOf(tex: Textures, look: Look): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, alphaTest: 0.5 }), k: N = mask().toVar(), at: N = uv(), kind: N = k.x.mul(4);
@@ -163,9 +184,10 @@ function clothOf(tex: Textures, look: Look): THREE.MeshStandardNodeMaterial {
   const [a, b, c, d] = look.dyes.map((t) => vec3(...t) as N);
   const wear: N = (texture(tex.noise, at.mul(3.7)) as N).toVar();
   // Fils inégaux, teinte passée par endroits, taches anciennes.
-  let tone: N = pick(a, b, c, d).mul(noise.r.mul(0.75).add(0.55)).mul(mix(vec3(0.86, 0.83, 0.78), vec3(1.1, 1.08, 1.04), wear.g));
+  const rope: N = smoothstep(2.5, 2.6, kind).toVar();
+  let tone: N = woven(pick(a, b, c, d), at, rope.oneMinus(), 0.62).mul(noise.r.mul(0.75).add(0.55)).mul(mix(vec3(0.86, 0.83, 0.78), vec3(1.1, 1.08, 1.04), wear.g));
   tone = mix(tone, tone.mul(vec3(0.6, 0.53, 0.44)), smoothstep(0.35, 0.95, wear.r.add(noise.b.sub(0.5))).mul(0.6));
-  const rope: N = smoothstep(2.5, 2.6, kind).toVar(), twist: N = sin(at.x.mul(900).add(at.y.mul(1200)));
+  const twist: N = sin(at.x.mul(900).add(at.y.mul(1200)));
   // L'ourlet s'est effiloché : des fils clairs, de plus en plus rares vers le bout.
   const loose: N = float(1).sub(k.z).mul(float(1).sub(rope)).toVar(), thread: N = (texture(tex.noise, vec2(at.x.mul(9), at.y.mul(0.35))) as N).g;
   tone = mix(tone, tone.mul(1.5), smoothstep(0.35, 0.8, loose));
@@ -196,6 +218,37 @@ function coarse(g: THREE.BufferGeometry, tool: Simplifier, [share, error]: reado
   low.setIndex(new THREE.BufferAttribute(tool.simplify(index, at, 3, Math.floor((index.length * share) / 3) * 3, error)[0], 1));
   low.boundingSphere = g.boundingSphere;
   return low;
+}
+const ARM = /^(lowerarm|wrist|finger)/;
+/** Au repos, les mains touchent les hanches : le lien de la ceinture s'y est accroché, et les bracelets tiennent un peu au bassin. Chaque pièce rejoint le corps qui la porte. */
+function untangle(mesh: THREE.SkinnedMesh): void {
+  const { position: p, skinIndex: bone, skinWeight: weight } = mesh.geometry.attributes, order = mesh.geometry.index!.array, names = mesh.skeleton.bones.map((b) => b.name), root = names.indexOf('root');
+  const up = Array.from({ length: p.count }, (_, i) => i), top = (i: number): number => {
+    while (up[i] !== i) i = up[i] = up[up[i]];
+    return i;
+  };
+  const same = new Map<string, number>();
+  for (let i = 0; i < p.count; i++) {
+    const k = `${p.getX(i).toFixed(4)} ${p.getY(i).toFixed(4)} ${p.getZ(i).toFixed(4)}`, was = same.get(k);
+    if (was === undefined) same.set(k, i);
+    else up[top(i)] = top(was);
+  }
+  for (let i = 0; i < order.length; i += 3) for (const j of [1, 2]) up[top(order[i + j])] = top(order[i]);
+  // Par pièce : ce que tiennent l'avant-bras gauche, le droit, et le haut du bras (un châle).
+  const held = new Map<number, [number, number, number, number]>(), each = (f: (i: number, k: number, name: string, w: number) => void) => {
+    for (let i = 0; i < p.count; i++) for (let k = 0; k < 4; k++) if (weight.getComponent(i, k) > 0) f(i, k, names[bone.getComponent(i, k)], weight.getComponent(i, k));
+  };
+  each((i, _, name, w) => {
+    const t = top(i), h = held.get(t) ?? [0, 0, 0, 0];
+    h[ARM.test(name) ? (name.endsWith('L') ? 0 : 1) : name.startsWith('upperarm') ? 2 : 3] += w;
+    held.set(t, h);
+  });
+  each((i, k, name) => {
+    const [left, right, sleeve, body] = held.get(top(i))!, arm = left + right, mine = ARM.test(name);
+    if (sleeve > 1) return;
+    if (mine && arm < body) bone.setComponent(i, k, root);
+    else if (!mine && arm > body) bone.setComponent(i, k, names.indexOf(left > right ? 'lowerarm02L' : 'lowerarm02R'));
+  });
 }
 /** Part des triangles gardée de loin, et écart permis. */
 const FEWER: Record<string, readonly [number, number]> = { peau: [0.25, 0.01], tissu: [0.25, 0.01], cheveux: [0.35, 0.03] };
@@ -231,6 +284,9 @@ export class Person<S extends Soul = Soul> {
 
   /** Le corps au repos, déjà habillé : ses proches en sont tirés. */
   private readonly mould: THREE.Object3D;
+  /** Tour du cou, des poignets et de la tête : de quoi y passer un bijou. */
+  private readonly fit: Girths;
+  private readonly own = plain();
   /** Taille, rapportée à celle du fichier. */
   private readonly tall: number;
 
@@ -243,7 +299,10 @@ export class Person<S extends Soul = Soul> {
     this.time = seed * 7;
     this.tall = kin?.tall ?? 1;
     if (dress instanceof Person) {
-      const { cloth, hair, skin } = kin!, own: Tinge = { cloth: new THREE.Vector3(...cloth), hair: new THREE.Vector3(...hair), skin: new THREE.Vector3(skin, skin, skin) };
+      const { cloth, hair, skin } = kin!, { own } = this;
+      own.cloth.set(...cloth);
+      own.hair.set(...hair);
+      own.skin.setScalar(skin);
       scene.scale.multiplyScalar(this.tall);
       scene.updateMatrixWorld(true);
       scene.traverse((o) => {
@@ -253,8 +312,10 @@ export class Person<S extends Soul = Soul> {
         if (like) this.levels.push({ mesh, fine: like.fine, low: like.low });
       });
       this.mould = dress.mould;
+      this.fit = dress.fit;
     } else {
       this.clothe(scene, dress);
+      this.fit = girths(scene, this.bones);
       this.mould = clone(scene);
     }
     this.group.add(scene);
@@ -271,13 +332,15 @@ export class Person<S extends Soul = Soul> {
     const who = this.who as Body, look = LOOKS[who], mats: Record<string, () => THREE.Material> = { peau: () => tinge(skinOf(tex, look, pics), 'skin'), cheveux: () => tinge(hairOf(tex, look, pics), 'hair', lashes()), oeil: () => eyeOf(tex, look), tissu: () => tinge(clothOf(tex, look), 'cloth') };
     if (tex.paint) {
       const p = PAINTS[who];
-      Object.assign(mats, { cheveux: () => tinge(paintedHair(p, pics.strands), 'hair', lashes()), oeil: () => paintedEye(p), tissu: () => tinge(paintedCloth(tex, p), 'cloth') });
+      Object.assign(mats, { cheveux: () => tinge(paintedHair(p, pics.strands), 'hair', lashes()), oeil: () => paintedEye(p), tissu: () => tinge(paintedCloth(tex, p, woven), 'cloth') });
     }
     scene.updateMatrixWorld(true);
     scene.traverse((o) => {
       if ((o as THREE.Bone).isBone) this.bones[o.name] = o as THREE.Bone;
       const mesh = o as THREE.SkinnedMesh;
       if (!mesh.isSkinnedMesh) return;
+      mesh.userData.tinge = this.own;
+      if (mesh.name === 'tissu') untangle(mesh);
       if (!tex.paint) mesh.material = mats[mesh.name]();
       else {
         const { bones, boneInverses } = mesh.skeleton, spot = (name: string) => new THREE.Vector3().setFromMatrixPosition(bones.find((b) => b.name === name)!.matrixWorld);
@@ -290,6 +353,44 @@ export class Person<S extends Soul = Soul> {
       // L'occlusion ne sait pas percer les mèches : elle les verrait comme des planches.
       if (mesh.name === 'cheveux' || mesh.name === 'oeil') mesh.layers.set(DETAIL);
     });
+  }
+
+  /** Époque de sa tenue ; nulle tant qu'il ne porte que la sienne. */
+  garb: string | null = null;
+  private readonly trinkets: THREE.Object3D[] = [];
+  /** L'habille comme on s'habille à cette époque : teinture, motif, bijoux, chapeau. */
+  dress(g: Garb, metal: Matter, items: Items): void {
+    const { own, bones } = this;
+    const rgb = (to: THREE.Vector3, hex: string) => to.setFromColor(TONE.set(hex));
+    rgb(own.dye, g.dye);
+    rgb(own.thread, g.thread);
+    own.weave.set(g.strength, g.motif, 0);
+    for (const o of this.trinkets.splice(0)) o.removeFromParent();
+    for (const { bone, mesh } of bangles(this.fit, g, metal, items)) {
+      bones[bone].add(mesh);
+      this.trinkets.push(mesh);
+    }
+  }
+
+  private gear: { matter: Matter; belt: THREE.Object3D; hand: THREE.Group } | null = null;
+  /** Son outil : à la ceinture ou dans le dos, et dans la main droite quand il s'en sert. */
+  equip(matter: Matter, items: Items): void {
+    if (this.gear?.matter === matter) return;
+    this.gear?.belt.removeFromParent();
+    this.gear?.hand.removeFromParent();
+    const [at, belt] = strapped(this.fit, matter, items);
+    this.gear = { matter, belt, hand: stowed(matter, items) };
+    this.bones[at].add(belt);
+    this.bones.wristR.add(this.gear.hand);
+  }
+  private using = false;
+  /** Prend son outil en main, ou le range. */
+  wield(on: boolean): void {
+    this.using = on;
+  }
+  /** Un signe se fait la main libre : l'outil retourne à la ceinture le temps de le faire. */
+  private get armed(): boolean {
+    return this.using && !!this.gear && (!this.sign || !!SIGNS[this.sign.kind].tool);
   }
 
   stand(x: number, z: number, yaw: number): this {
@@ -330,6 +431,10 @@ export class Person<S extends Soul = Soul> {
   private plain = false;
   /** De loin, un maillage allégé, et des cheveux sans ombre. */
   private detail(far: number): void {
+    // Bijoux et outils se perdent de vue bien après les détails du visage.
+    const lost = far > this.range * 2.4;
+    for (const o of this.trinkets) o.visible = !lost;
+    if (this.gear) [this.gear.belt.visible, this.gear.hand.visible] = [!lost && !this.armed, !lost && this.armed];
     const plain = far > this.range + (this.plain ? -0.5 : 0.5);
     if (plain === this.plain) return;
     this.plain = plain;
@@ -476,7 +581,7 @@ export class Person<S extends Soul = Soul> {
       turn(`lowerarm02${s}`, 0, wy * 0.6, 0);
       turn(`wrist${s}`, wx, wy * 0.4, wz);
       // Une main qui tient se referme ; un signe ouvre les doigts.
-      this.open[s] = ease(this.open[s], load ? -0.7 : mine ? (act!.open ?? 0) : 0, 9, dt);
+      this.open[s] = ease(this.open[s], load || (s === 'R' && this.armed) ? -0.7 : mine ? (act!.open ?? 0) : 0, 9, dt);
       for (const { bone, axis } of this.fingers[s]) bone.quaternion.setFromAxisAngle(axis, 0.42 * this.open[s]);
       turn(`eye${s}`, clamp(wantPitch - this.pitch, -0.35, 0.35), clamp(wantYaw - this.yaw, -0.55, 0.55), 0);
     }
@@ -484,6 +589,7 @@ export class Person<S extends Soul = Soul> {
     if (t > this.blink + 0.16) this.blink = t + (Math.sin(t * 77) > 0.75 ? 0.22 : 2.2 + Math.abs(Math.sin(t * 13.7)) * 3.2);
     const shut = Math.max(0, 1 - Math.abs(t - this.blink - 0.08) / 0.08), down = clamp(wantPitch - this.pitch, 0, 0.3) * 0.7;
     for (const s of ['L', 'R']) turn(`orbicularis03${s}`, Math.max(down, shut * LID), 0, 0);
+    if (this.gear && this.armed) planted(this.gear.hand, p.y, this.group.rotation.y, step);
     if (this.pole) {
       this.group.updateWorldMatrix(true, true);
       this.bones.wristL.localToWorld(this.pole.position.set(-0.03, -0.085, 0.015));
@@ -542,6 +648,7 @@ export class Person<S extends Soul = Soul> {
   }
 }
 
+const TONE = new THREE.Color();
 const CARRY = armsAt('oui', 0, HOLDING).left;
 /** Course de la paupière, en radians autour de l'œil. */
 const LID = 0.5;

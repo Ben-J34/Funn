@@ -5,6 +5,7 @@ import type { Who } from '../survival/meeting';
 import type { Visit } from '../survival/ties';
 import type { Guest } from '../survival/village';
 import type { KinId } from '../survival/kin';
+import { bladeOf, garbOf, toolOf } from '../survival/customs';
 import { choose, ease, fond, grow, wants, type Chore, type Step, type Wants } from './agenda';
 import type { Person } from './people';
 import type { Gesture } from './signs';
@@ -230,7 +231,16 @@ export abstract class Company<S extends Anyone> {
     m.load = null;
     m.person.squat = 0;
     m.person.hold(null);
+    m.person.wield(false);
     this.bear(m);
+  }
+  /** Le met à la mode de son époque, quand on ne regarde pas : on ne se change pas en public. `later` : attendre d'être hors de vue. */
+  protected attire(p: Person<S>, seed: number, era: number, later: boolean): void {
+    const key = `${seed},${era}`;
+    if (p.garb === key || (later && p.garb !== null)) return;
+    p.garb = key;
+    p.dress(garbOf(seed, p.who, era), bladeOf(era), this.items);
+    p.equip(toolOf(p.who, era), this.items);
   }
   /** Montre dans sa main ce que sa tâche lui fait porter. */
   protected bear(m: Mind<S>): void {
@@ -261,6 +271,7 @@ export abstract class Company<S extends Anyone> {
       c.since = 0;
       p.squat = 0;
       p.hold(null);
+      p.wield(false);
       this.go(p, step.x, step.z);
       return;
     }
@@ -270,6 +281,8 @@ export abstract class Company<S extends Anyone> {
       c.until = this.time + step.long * between(0.7, 1.35);
       m.next = this.time + between(0.6, 1.6);
       if (step.rod) p.hold(this.items.mesh(this.pole()));
+      if (step.tool) p.equip(step.tool, this.items);
+      p.wield(!!step.tool);
     }
     p.squat = (step.squat ?? 0) * SQUAT;
     if (this.time > c.until && !p.busy) return this.proceed(m, c, step);
@@ -281,6 +294,7 @@ export abstract class Company<S extends Anyone> {
   private proceed(m: Mind<S>, c: NonNullable<Mind<S>['chore']>, step: Step): void {
     m.person.squat = 0;
     if (step.rod) m.person.hold(null);
+    m.person.wield(false);
     if (step.take !== undefined) {
       m.load = step.take;
       this.bear(m);

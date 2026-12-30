@@ -349,7 +349,7 @@ async function boot(): Promise<void> {
     b.addEventListener('levelchange', () => weary());
   }).catch(() => {});
 
-  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, wind, awakening, arrivals, veins, people, folk, settlers, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view, rhythm } });
+  if (import.meta.env.DEV) Object.assign(window, { funn: { THREE, tex, wind, awakening, arrivals, veins, people, folk, settlers, swarms, zones, forest, hand, game, tackle, climate, cycle, sound, raft, animals, camp, items, effects, player, camera, scene, ocean, renderer, view, rhythm } });
 
   start.disabled = false;
   start.style.removeProperty('--p');

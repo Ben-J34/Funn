@@ -27,6 +27,8 @@ export interface Step {
   squat?: number;
   /** Canne en main. */
   rod?: boolean;
+  /** Outil dont il se sert ; il reste ensuite à sa ceinture. */
+  tool?: Matter;
   /** Ce qu'il emporte en partant ; `null` : il pose ce qu'il portait. */
   take?: Matter | null;
   /** Une fois l'étape faite. */

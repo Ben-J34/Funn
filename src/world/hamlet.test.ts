@@ -6,7 +6,7 @@ import { shelterState } from '../craft/shelter';
 import { PLOT } from '../survival/garden';
 import { FOLK, type Who } from '../survival/meeting';
 import { visitOf } from '../survival/ties';
-import { GUESTS, HAMLET, type Guest, type Village } from '../survival/village';
+import { GUESTS, HAMLET, pieceOf, type Guest, type Village } from '../survival/village';
 import { isKin, rankOf, type KinId, type Relative } from '../survival/kin';
 import { SAIL, SHUT, callOf, isCaller, lackOf, weighed } from '../survival/callers';
 import { colonyOf } from '../survival/neighbours';
@@ -67,7 +67,7 @@ function body<W extends Who | Guest>(who: W) {
   const at: Walker = { x: 0, z: 0, yaw: 0, speed: 0 }, route = new Route(), signs: string[] = [];
   const p = {
     who, at, route, signs, group: new THREE.Group(), pace: 1, face: null as number | null, busy: false, rod: false,
-    stand: (x: number, z: number, yaw: number) => void Object.assign(at, { x, z, yaw }), hold: (r: unknown) => void (p.rod = !!r), carry: () => {}, squat: 0, gaze: null as unknown,
+    stand: (x: number, z: number, yaw: number) => void Object.assign(at, { x, z, yaw }), hold: (r: unknown) => void (p.rod = !!r), carry: () => {}, squat: 0, garb: null, dress: () => {}, equip: () => {}, wield: () => {}, gaze: null as unknown,
     play: (s: string) => (signs.push(s), 1.5),
     update: (dt: number, _: unknown, blocked: (x: number, z: number) => boolean) => void route.update(at, dt, p.pace, blocked, p.face),
   };
@@ -253,6 +253,27 @@ it('une maison monte près du grenier, pièce après pièce, sur un sol libre', 
   // Une place par personne, une pour toi, une d'avance : pas une maison de plus.
   expect(s.camp.built.filter((o) => o.matter.plan === 'ossature').length).toBeLessThanOrEqual(3);
 }, 20000);
+
+it('une cabane finie suit les époques : toit, pierre, puis couleurs, et la partie s’en souvient', async () => {
+  const { town, camp, live, eye } = scene({ food: 80, days: 10, without: ['tente'], village: { folk: GUESTS.slice(0, 3).map((who) => ({ who, since: 5 })), seen: 10, vogue: { era: 4, from: 2, since: 5 } } as never });
+  camp.place({ matter: pieceOf('ossature'), x: X + 7, z: SEA - 11, yaw: 0 });
+  const house = camp.built.at(-1)!;
+  for (const p of ['toit', 'mur', 'mur', 'mur', 'litiere', 'porte', 'torchis', 'torchis', 'torchis'] as const) camp.fit(house, pieceOf(p));
+  town.rules.era = 4;
+  camp.built.find((s) => s.matter.plan === 'atelier')!.stash!.add(bois, 20);
+  eye.set(X, 0, SEA - 40);
+  await town.prepare();
+  for (let i = 0; i < 40 && house.livery?.era !== 4; i++) {
+    camp.built.find((s) => s.matter.plan === 'grenier')!.stash!.add(poisson, 6);
+    live(6, 0.25);
+  }
+  expect(house.livery).toMatchObject({ era: 4 });
+  expect(house.parts!.filter((p) => p.side !== undefined).map((p) => p.matter.plan)).toEqual(['moellon', 'moellon', 'moellon']);
+  expect(shelterState(house.matter, house.parts!)).toMatchObject({ roof: 1, closed: 1 });
+  const back = JSON.parse(JSON.stringify(house)) as Structure, other = scene().camp;
+  other.place(back);
+  expect(other.built.at(-1)!.livery).toEqual(house.livery);
+});
 
 it('à six, chacun trouve de quoi faire, et personne ne finit dans l’eau ni dans un mur', async () => {
   const s = scene({ at: [60, 12], food: 40, village: settled(...GUESTS), without: ['ponton'] });

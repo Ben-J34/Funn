@@ -18,6 +18,7 @@ import { plotGroup } from './plot';
 import { kilnGeometry } from './pottery';
 import { quayAt, quayFoot, quaySide, quayTaken, type Quay } from './quay';
 import { JETTY, SHOWN, STEADS, plankAt, pole as perch, steading, steadingSolids } from './steading';
+import { finery, type Livery } from './livery';
 import { board, moved, rod, shove, type Solid } from './solids';
 import { heightAt } from './terrain';
 import { seaAt } from './tide';
@@ -54,6 +55,8 @@ export interface Structure {
   y?: number;
   /** Bâti par d'autres, sur une île où ils vivent : on n'y prend rien, on ne le démonte pas. */
   theirs?: true;
+  /** Couleurs que le village y a accrochées : celles d'une époque. */
+  livery?: Livery;
 }
 
 /** Une construction libre n'est faite que de ses pièces : elle n'a pas de matière à elle. */
@@ -143,6 +146,7 @@ export class Camp {
       s.crop = readCrop(s.crop);
     }
     if (s.herd) s.herd = readHerd(s.herd);
+    if (s.livery && !Number.isFinite(s.livery.era)) delete s.livery;
     if (s.flow && !(Array.isArray(s.flow) && s.flow.length === 2 && s.flow.every((h) => Number.isFinite(h)))) delete s.flow;
     if (s.batch) s.batch = Array.isArray(s.batch) ? s.batch.filter((b) => b?.matter?.content && Number.isFinite(b.since)) : [];
     this.built.push(s);
@@ -719,6 +723,12 @@ export class Camp {
     return old?.matter ?? null;
   }
 
+  /** Accroche à une maison les couleurs de l'époque, à la place des anciennes. */
+  adorn(s: Structure, livery: Livery): void {
+    s.livery = livery;
+    this.raise(s);
+  }
+
   /** Reprend la pièce de rang `index`, ou l'ouvrage lui-même s'il est nu ; rend ce qui a été repris. */
   undo(s: Structure, index: number): Matter {
     const [part] = s.parts?.splice(index, 1) ?? [];
@@ -941,6 +951,7 @@ export class Camp {
         g.add(this.own(mergeGeometries([-d - 0.04, d + 0.04].map((z) => gable.clone().translate(0, 0, z))), this.pick(roof, ['toile', 'peau', 'fougere', 'plume'])));
       }
     }
+    if (kind === 'cabane' && roof && s.livery) g.add(finery(s.livery, w, d, h, RIDGE, this.items));
     g.add(this.own(mergeGeometries(poles), 'bois'));
 
     const places = sides(kind);

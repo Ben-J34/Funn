@@ -11,6 +11,7 @@ import { readToll, type Toll } from './wild';
 import { FOLK, type Bond } from './meeting';
 import { readWaking, type Waking } from './stones';
 import { readVillage, type Village } from './village';
+import { readVogue } from './customs';
 
 /**
  * La partie sauvegardée. Ce que porte le naufragé le suit partout ; ce qu'il a bâti ou posé reste sur son île.
@@ -94,9 +95,9 @@ function bond(b: Partial<Bond> | undefined): { folk?: Bond } {
     const v = (o as Record<string, unknown> | null)?.[w];
     return num(v, 0, high) ? [[w, v]] : [];
   }));
-  const turn = row(b.turn, 1e6);
+  const turn = row(b.turn, 1e6), vogue = readVogue(b.vogue);
   for (const w in turn) turn[w] = Math.floor(turn[w]);
-  return { folk: { trust: b.trust, credit: row(b.credit, 100), turn, ...(typeof b.last === 'string' && { last: b.last }) } };
+  return { folk: { trust: b.trust, credit: row(b.credit, 100), turn, ...(typeof b.last === 'string' && { last: b.last }), ...(vogue && { vogue }) } };
 }
 
 function ground(g: Partial<Ground> | undefined, isle: Place, seed = 0, days = DAWN): Ground {

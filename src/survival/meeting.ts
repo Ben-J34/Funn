@@ -3,6 +3,7 @@ import { BASES, pieceCount, type Matter } from '../craft/matter';
 import { fits, type Role } from '../craft/plans';
 import { bake } from '../craft/kiln';
 import { isTool } from '../craft/sort';
+import { manners, tide, type Vogue } from './customs';
 
 /**
  * La rencontre : confiance, manques de chacun et troc. Sans Three.js.
@@ -66,7 +67,7 @@ export interface Reply {
   taken: boolean;
   back: Matter | null;
 }
-export interface Bond { trust: number; credit: Partial<Record<Who, number>>; turn: Partial<Record<Who, number>>; /** Clé de la dernière chose rendue en silence. */ last?: string }
+export interface Bond { trust: number; credit: Partial<Record<Who, number>>; turn: Partial<Record<Who, number>>; /** Clé de la dernière chose rendue en silence. */ last?: string; /** L'époque qui gagne le foyer. */ vogue?: Vogue }
 
 const SHE = (who: Who) => who !== 'pecheur';
 const pronoun = (who: Who) => (SHE(who) ? 'Elle' : 'Il');
@@ -89,10 +90,20 @@ export class Meeting {
     this.credit = { ...bond?.credit };
     this.turn = { ...bond?.turn };
     this.lately = bond?.last ?? '';
+    this.vogue = bond?.vogue ?? null;
   }
 
   toJSON(): Bond {
-    return { trust: +this.trust.toFixed(3), credit: this.credit, turn: this.turn, ...(this.lately && { last: this.lately }) };
+    return { trust: +this.trust.toFixed(3), credit: this.credit, turn: this.turn, ...(this.lately && { last: this.lately }), ...(this.vogue && { vogue: this.vogue }) };
+  }
+
+  /** Ce qu'ils prennent de l'époque du joueur, une fois qu'il est des leurs. Ils partent de la pierre polie, et n'y viennent pas tous le même jour. */
+  vogue: Vogue | null = null;
+  follow(days: number): void {
+    this.vogue = tide(this.vogue ?? { era: 1, from: 1, since: days }, this.stage === 'amitie' ? this.era : 1, days);
+  }
+  mannersOf(seed: number, who: Who, days: number): number {
+    return this.vogue ? manners(seed, this.vogue, who, days) : 1;
   }
 
   get stage(): Stage {

@@ -258,11 +258,11 @@ export function paintedEye(paints: Paints): THREE.MeshStandardNodeMaterial {
 }
 
 /** Tissu peint : une teinte franche par pièce, des plis en deux tons, un galon au bord. */
-export function paintedCloth(tex: Textures, paints: Paints): THREE.MeshStandardNodeMaterial {
+export function paintedCloth(tex: Textures, paints: Paints, woven: (tone: N, at: N, free: N, deep: number) => N): THREE.MeshStandardNodeMaterial {
   const m = manner(new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, alphaTest: 0.5, roughness: 0.9 }), 'peint'), k: N = mask().toVar(), at: N = uv(), kind: N = k.x.mul(4).toVar();
   const pick = (v: N[]): N => mix(mix(mix(v[0], v[1], smoothstep(0.5, 0.6, kind)), v[2], smoothstep(1.5, 1.6, kind)), v[3], smoothstep(2.5, 2.6, kind));
   const rope: N = smoothstep(2.5, 2.6, kind).toVar(), broad: N = (texture(tex.noise, at.mul(0.8)) as N).r, loose: N = k.z.oneMinus().mul(rope.oneMinus()).toVar();
-  const tone: N = pick(paints.dyes.map(ink)).toVar();
+  const tone: N = woven(pick(paints.dyes.map(ink)), at, rope.oneMinus(), 1).toVar();
   let c: N = mix(tone, tone.mul(vec3(1.1, 1.07, 1)), smoothstep(0.4, 0.6, broad));
   const [band, thread] = paints.trim.map(ink), zig: N = at.x.mul(26).fract().sub(0.5).abs().mul(2);
   c = mix(c, mix(band, thread, cut(0.5, zig, 0.12)), cut(0.12, loose, 0.03).mul(cut(0.5, loose, 0.03).oneMinus()));

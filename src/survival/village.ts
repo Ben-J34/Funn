@@ -1,3 +1,4 @@
+import { ease, first, lend, manners, METAL, proud, boast, readVogue, SPREAD, tide, townEra, type Vogue } from './customs';
 import { colonyOf, readTies, type Colony, type Ties } from './neighbours';
 import { assemble, cook, usesOf } from '../craft/assemble';
 import { bake } from '../craft/kiln';
@@ -76,12 +77,22 @@ export interface Site {
 }
 
 /** Une maison, dans l'ordre où elle monte. */
-export type Piece = 'ossature' | 'toit' | 'mur' | 'litiere' | 'porte' | 'torchis';
+export type Piece = 'ossature' | 'toit' | 'mur' | 'litiere' | 'porte' | 'torchis' | Better;
+/** Ce que les époques ajoutent à une maison finie : on épaissit, on enduit, on bâtit en pierre, et l'on accroche ses couleurs. */
+export type Better = 'epais' | 'etanche' | 'pierre' | 'couleurs';
+/** Ce qu'il reste à faire à une maison close, à l'époque `era`. `worn` : l'époque dont elle porte les couleurs. */
+export function betterment(era: number, roof: number, stone: boolean, worn: number): Better | null {
+  if (era >= 2 && roof < 0.8) return 'epais';
+  if (era >= METAL && roof < 1) return 'etanche';
+  if (era >= METAL + 1 && !stone) return 'pierre';
+  return era >= 2 && worn < era ? 'couleurs' : null;
+}
+export const isBetter = (p: Piece | undefined): p is Better => p === 'epais' || p === 'etanche' || p === 'pierre' || p === 'couleurs';
 
 export interface Settled { who: Guest; since: number }
 /** Un proche venu les rejoindre. */
 export interface Joined { id: KinId; since: number }
-export interface Village { folk: Settled[]; kin?: Joined[]; /** Grands ouvrages debout, celui qui monte, et le jour où l'on pensera au suivant. */ works?: Landmark[]; yard?: Yard; /** Loin de chez toi : ouvrages déjà posés, et ce que l'on se doit. */ laid?: number; ties?: Ties; /** Jour de la dernière visite de voisins à qui l'on a donné ce qui manquait. */ aided?: number; /** Ouvrage démonté, en fagots, et le jour où il l'a été. */ bundle?: { n: number; since: number }; rest?: number; /** Le passeur, parti vers une autre île. */ trip?: Trip; /** Jour jusqu'où le travail est compté. */ seen: number; /** Travail commencé, par métier, et repas dus. */ done: Partial<Record<Guest | KinId, number>>; owed: number; turn: number }
+export interface Village { folk: Settled[]; kin?: Joined[]; /** L'époque qui gagne le village. */ vogue?: Vogue; /** Grands ouvrages debout, celui qui monte, et le jour où l'on pensera au suivant. */ works?: Landmark[]; yard?: Yard; /** Loin de chez toi : ouvrages déjà posés, et ce que l'on se doit. */ laid?: number; ties?: Ties; /** Jour de la dernière visite de voisins à qui l'on a donné ce qui manquait. */ aided?: number; /** Ouvrage démonté, en fagots, et le jour où il l'a été. */ bundle?: { n: number; since: number }; rest?: number; /** Le passeur, parti vers une autre île. */ trip?: Trip; /** Jour jusqu'où le travail est compté. */ seen: number; /** Travail commencé, par métier, et repas dus. */ done: Partial<Record<Guest | KinId, number>>; owed: number; turn: number }
 
 /** Ce qui fait venir chacun, et comment il le montre quand cela manque. */
 const CALLS: Record<Guest, (s: Site) => boolean> = {
@@ -140,6 +151,8 @@ export class Hamlet {
   /** Graine et époque de la partie : elles disent ce que les pirogues apportent. */
   seed = 0;
   era = 0;
+  /** L'époque qui gagne le village, de l'un à l'autre. */
+  vogue: Vogue | null = null;
   /** Ce qui se passe entre les gens, et que le journal retient. */
   onTale: (days: number, what: string) => void = () => {};
   /** Un grand ouvrage commence, monte d'une assise, ou s'achève. */
@@ -162,6 +175,7 @@ export class Hamlet {
     this.kin = v?.kin?.map((k) => ({ ...k })) ?? [];
     this.works = v?.works?.map((w) => ({ ...w })) ?? [];
     this.yard = v?.yard ? { ...v.yard, got: [...v.yard.got] } : null;
+    this.vogue = v?.vogue ? { ...v.vogue } : null;
     this.bundle = v?.bundle ?? null;
     this.laid = v?.laid ?? 0;
     this.aided = v?.aided ?? -1;
@@ -176,7 +190,7 @@ export class Hamlet {
 
   toJSON(): Village {
     const short = (n: number) => +n.toFixed(4);
-    return { folk: this.folk, ...(this.kin.length && { kin: this.kin }), ...(this.works.length && { works: this.works }), ...(this.yard && { yard: this.yard }), ...(this.bundle && { bundle: this.bundle }), ...(this.laid && { laid: this.laid }), ...(this.ties.warm && { ties: this.ties }), ...(this.aided >= 0 && { aided: this.aided }), ...(this.trip && { trip: this.trip }), ...(this.rest && { rest: short(this.rest) }), seen: short(this.seen), done: Object.fromEntries(Object.entries(this.done).map(([k, n]) => [k, short(n!)])), owed: short(this.owed), turn: this.turn };
+    return { folk: this.folk, ...(this.kin.length && { kin: this.kin }), ...(this.vogue && { vogue: this.vogue }), ...(this.works.length && { works: this.works }), ...(this.yard && { yard: this.yard }), ...(this.bundle && { bundle: this.bundle }), ...(this.laid && { laid: this.laid }), ...(this.ties.warm && { ties: this.ties }), ...(this.aided >= 0 && { aided: this.aided }), ...(this.trip && { trip: this.trip }), ...(this.rest && { rest: short(this.rest) }), seen: short(this.seen), done: Object.fromEntries(Object.entries(this.done).map(([k, n]) => [k, short(n!)])), owed: short(this.owed), turn: this.turn };
   }
 
   /** Jours écoulés depuis le dernier compte. */
@@ -219,6 +233,31 @@ export class Hamlet {
   /** Ceux qui peuvent encore venir : les trois premiers d'abord. */
   private next(): Guest[] {
     return GUESTS.filter((g, i) => !this.has(g) && (i < HAMLET || this.folk.length >= HAMLET));
+  }
+
+  /** L'époque où l'on vit ici : la tienne chez toi, la leur sur leur île. */
+  timesAt(days: number): number {
+    return this.colony ? townEra(this.colony, days) : this.era;
+  }
+  /** Un outil de métal, tendu à qui n'en a pas : il le garde pour lui. Vrai s'il change ses habitudes. */
+  lend(who: Guest | KinId, m: Matter, days: number): boolean {
+    const v = this.vogue && lend(this.seed, this.vogue, who, m, days);
+    if (v) this.vogue = v;
+    return !!v;
+  }
+  /** Celle de cette personne-ci, qui a pris le pli ou pas encore. */
+  mannersOf(who: Guest | KinId, days: number): number {
+    return this.vogue ? manners(this.seed, this.vogue, who, days) : this.timesAt(days);
+  }
+  /** Les temps ont-ils changé ? Personne ne s'y met le même jour. */
+  private follow(days: number): void {
+    if (!this.people) return;
+    const was = this.vogue;
+    this.vogue = tide(was ?? undefined, this.timesAt(days), days);
+    const lead = this.colony || !this.vogue || this.vogue.from >= this.vogue.era ? null : first(this.seed, this.folk.map((f) => f.who));
+    if (!lead || this.vogue.told === this.vogue.era || manners(this.seed, this.vogue, lead, days) < this.vogue.era) return;
+    this.vogue = { ...this.vogue, told: this.vogue.era };
+    if (this.vogue.era >= 2) this.onTale(days, SPREAD(TITLED[lead], this.vogue.era));
   }
 
   /** Celui qui viendrait maintenant. */
@@ -359,6 +398,7 @@ export class Hamlet {
   advance(s: Site, days: number, here: boolean): void {
     if (days < this.seen) this.seen = days;
     if (this.yard) this.yard = fitYard(this.seed, this.yard);
+    this.follow(days);
     while (this.seen + STEP <= days) {
       this.seen += STEP;
       if (!this.people || !s.store) continue;
@@ -419,7 +459,7 @@ export class Hamlet {
     const zeal = STEP * pace * (this.hungry ? 0.4 : 1 + (EASE * good) / COMFORTS.length + Math.min(0.3, 0.03 * this.works.filter((w) => kindAt(this.seed, w.n) === 'mat').length));
     for (const { who } of this.folk) {
       if (this.abroad(who)) continue;
-      const n = (this.done[who] ?? 0) + zeal;
+      const n = (this.done[who] ?? 0) + zeal * ease(this.mannersOf(who, now));
       this.done[who] = n % LONG[who];
       if (n >= LONG[who]) this.labour(who, s, now);
     }
@@ -428,7 +468,7 @@ export class Hamlet {
   }
   /** Un proche a deux métiers : l'un, l'autre, et de temps en temps ce que les deux ensemble permettent. */
   private twofold(id: KinId, s: Site, now: number, zeal: number): void {
-    const { trades } = this.face(id), was = this.done[id] ?? 0, turn = Math.floor(was) % ROUND, trade = trades[turn % 2], n = was + zeal / LONG[trade];
+    const { trades } = this.face(id), was = this.done[id] ?? 0, turn = Math.floor(was) % ROUND, trade = trades[turn % 2], n = was + (zeal * ease(this.mannersOf(id, now))) / LONG[trade];
     this.done[id] = n % ROUND;
     if (Math.floor(n) === Math.floor(was)) return;
     if (turn < ROUND - 1) return this.labour(trade, s, now);
@@ -551,6 +591,7 @@ export class Hamlet {
       const [need] = missing(this.seed, this.yard);
       return need ? { sign: 'dresse', text: `${he} montre le chantier, puis ${HOLDS[need[0]] ?? 'ses mains vides'}.` } : { sign: 'dresse', text: `${he} crache dans ses mains et te tend un bout de corde. Tout est là : il n’y a plus qu’à hisser.` };
     }
+    if (this.vogue && this.vogue.era >= 2 && proud(this.seed, this.vogue, who, days)) return { sign: 'coeur', text: boast(this.vogue.era, isShe(who)) };
     const yard = who === 'charpentier' && s.bench ? s.yard?.(want === 'toit') : null;
     if (yard) return { sign: 'dresse', text: YARD[yard] };
     const have = comforts(s, days), lack = COMFORTS.find((c) => !have.includes(c));
@@ -561,6 +602,8 @@ export class Hamlet {
   }
 }
 
+/** Comme on les nomme, dans le journal. */
+const TITLED: Record<Guest, string> = { passeur: 'le passeur', semeuse: 'la semeuse', charpentier: 'le charpentier', potiere: 'la potière', pisteur: 'le pisteur', tisseuse: 'la tisseuse' };
 /** Jours entre deux proches qui arrivent, places que donne la halle, part mangée quand un moulin tourne, repos entre deux grands ouvrages. */
 const FAMILY = 0.9, HALL = 4, MILL = 0.75, REST = 1.2;
 /** Un tour de travail d'un proche. */
@@ -583,14 +626,16 @@ let potItem: Matter | null = null, cordItem: Matter | null = null;
 const potOf = (): Matter => (potItem ??= bake(assemble([BASES.argile, BASES.argile]).item)!);
 
 /** De quoi faire chaque pièce, compté en matières brutes. */
-const { bois, liane, fougere, argile } = BASES;
-const RAW: Record<Piece, Matter[]> = { ossature: [bois, bois, bois, bois, liane, liane, liane], toit: [fougere, bois, liane], mur: [bois, bois, liane], litiere: [fougere, fougere], porte: [bois, bois, liane, fougere, bois, liane], torchis: [bois, bois, liane, argile, fougere] };
+const { bois, liane, fougere, argile, pierre, resine } = BASES;
+const RAW: Record<Piece, Matter[]> = { ossature: [bois, bois, bois, bois, liane, liane, liane], toit: [fougere, bois, liane], mur: [bois, bois, liane], litiere: [fougere, fougere], porte: [bois, bois, liane, fougere, bois, liane], torchis: [bois, bois, liane, argile, fougere], epais: [fougere, fougere, bois], etanche: [resine, resine], pierre: [pierre, pierre, argile], couleurs: [fougere, liane, bois] };
 const pieces: Partial<Record<Piece, Matter>> = {};
 export function pieceOf(p: Piece): Matter {
   const made = pieces[p];
   if (made) return made;
   const panel = assemble(RAW.mur).item;
-  const parts: Partial<Record<Piece, Matter[]>> = { ossature: [panel, panel, liane], porte: [panel, fougere, bois, liane], torchis: [panel, assemble([argile, fougere]).item] };
+  if (p === 'couleurs') return (pieces[p] = fougere);
+  const mud = assemble([argile, fougere]).item, roof = assemble(RAW.toit).item, thick = assemble([roof, fougere]).item;
+  const parts: Partial<Record<Piece, Matter[]>> = { ossature: [panel, panel, liane], porte: [panel, fougere, bois, liane], torchis: [panel, mud], epais: [roof, fougere], etanche: [thick, resine], pierre: [pierre, pierre, mud] };
   return (pieces[p] = p === 'mur' ? panel : assemble(parts[p] ?? RAW[p]).item);
 }
 /** Le chantier, dit par les mains du charpentier. */
@@ -601,6 +646,10 @@ const YARD: Record<Piece, string> = {
   litiere: 'Il joint les mains sous sa joue. Il ne manque plus que de quoi s’allonger.',
   porte: 'Il ouvre et referme une main devant son visage, comme un battant. Il lui faut une nappe et du bois.',
   torchis: 'Il montre le jour entre les claies, puis lisse l’air du plat de la main : de la terre, et cela ne passera plus.',
+  epais: 'Il montre un toit, pose une main sur l’autre, puis encore une : il le veut plus épais.',
+  etanche: 'Il frotte ses doigts, qui collent, et montre le faîte : plus une goutte ne passera.',
+  pierre: 'Il cogne un mur du poing, secoue la tête, puis cogne une pierre : oui. Celle-là restera.',
+  couleurs: 'Il tend une bande de fibres teintes devant un pignon, recule, penche la tête, et la remet droite.',
 };
 
 /** Ce qui se range au grenier : ce qui se mange, et ce qui se sème. */
@@ -612,7 +661,7 @@ export function readVillage(v: unknown): Village | undefined {
   if (!o || !Array.isArray(o.folk) || !ok(o.seen)) return undefined;
   const folk = o.folk.filter((f, i, all) => GUESTS.includes(f?.who) && ok(f.since) && all.findIndex((g) => g?.who === f.who) === i).map(({ who, since }) => ({ who, since }));
   const kin = (Array.isArray(o.kin) ? o.kin : []).filter((k, i, all) => typeof k?.id === 'string' && /^proche-[1-9]\d{0,5}-\w+$/.test(k.id) && isGuest(rootOf(k.id)) && ok(k.since) && all.findIndex((g) => g?.id === k.id) === i).map(({ id, since }) => ({ id, since }));
-  const works = readWorks(o.works), yard = readYard(o.yard), b = o.bundle, bundle = ok(b?.n) && Number.isInteger(b.n) && ok(b.since) && !works.some((w) => w.n === b.n) ? { n: b.n, since: b.since } : null, trip = readTrip(o.trip), ties = readTies(o.ties);
+  const works = readWorks(o.works), yard = readYard(o.yard), vogue = readVogue(o.vogue), b = o.bundle, bundle = ok(b?.n) && Number.isInteger(b.n) && ok(b.since) && !works.some((w) => w.n === b.n) ? { n: b.n, since: b.since } : null, trip = readTrip(o.trip), ties = readTies(o.ties);
   const done = [...GUESTS.map((g): [Guest | KinId, number] => [g, 1]), ...kin.map((k): [Guest | KinId, number] => [k.id, ROUND])].flatMap(([k, top]) => (ok(o.done?.[k]) ? [[k, Math.min(top, o.done![k]!)]] : []));
-  return { folk, ...(kin.length && { kin }), ...(works.length && { works }), ...(yard && !works.some((w) => w.n === yard.n) && { yard }), ...(bundle && { bundle }), ...(ok(o.laid) && o.laid && { laid: Math.floor(o.laid) }), ...(ties && { ties }), ...(ok(o.aided) && { aided: Math.floor(o.aided) }), ...(trip && { trip }), ...(ok(o.rest) && o.rest && { rest: o.rest }), seen: o.seen, done: Object.fromEntries(done), owed: ok(o.owed) ? Math.min(3, o.owed) : 0, turn: ok(o.turn) ? Math.floor(o.turn) : 0 };
+  return { folk, ...(kin.length && { kin }), ...(vogue && { vogue }), ...(works.length && { works }), ...(yard && !works.some((w) => w.n === yard.n) && { yard }), ...(bundle && { bundle }), ...(ok(o.laid) && o.laid && { laid: Math.floor(o.laid) }), ...(ties && { ties }), ...(ok(o.aided) && { aided: Math.floor(o.aided) }), ...(trip && { trip }), ...(ok(o.rest) && o.rest && { rest: o.rest }), seen: o.seen, done: Object.fromEntries(done), owed: ok(o.owed) ? Math.min(3, o.owed) : 0, turn: ok(o.turn) ? Math.floor(o.turn) : 0 };
 }

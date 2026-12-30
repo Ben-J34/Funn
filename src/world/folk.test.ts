@@ -36,7 +36,7 @@ function scene(bond?: Bond, solid: (x: number, z: number, r: number) => boolean 
     const p = {
       who, at, route, signs, group: new THREE.Group(), pace: 1, face: null as number | null, busy: false,
       stand: (x: number, z: number, yaw: number) => void Object.assign(at, { x, z, yaw }),
-      play: (s: string) => (signs.push(s), 1.5), carry: () => {}, hold: () => {}, squat: 0, gaze: null as unknown,
+      play: (s: string) => (signs.push(s), 1.5), carry: () => {}, hold: () => {}, garb: null, dress: () => {}, equip: () => {}, wield: () => {}, squat: 0, gaze: null as unknown,
       update: (dt: number, _: unknown, blocked: (x: number, z: number) => boolean) => void route.update(at, dt, p.pace, blocked, p.face),
     };
     return p;

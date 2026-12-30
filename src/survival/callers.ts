@@ -1,3 +1,4 @@
+import { townEra } from './customs';
 import type { Bag } from '../craft/bag';
 import type { Matter } from '../craft/matter';
 import { fits, type Role } from '../craft/plans';
@@ -67,13 +68,18 @@ const DYES: { name: string; rgb: [number, number, number] }[] = [
 export const colourOf = (seed: number, n: number): (typeof DYES)[number] => DYES[(Math.floor(draw(seed, 61500) * DYES.length) + (n - 1)) % DYES.length];
 
 /** Rang à partir duquel une personne n'est pas d'ici : île, puis place dans sa famille. */
-const AWAY = 100000;
+export const AWAY = 100000;
 export const isCaller = (n: number): boolean => n >= AWAY;
 /** Quelqu'un de cette île, le même là-bas et ici, vêtu de sa couleur. */
 export function envoy(seed: number, n: number, k: number): Relative {
   const r = relative(townSeed(seed, `ile-${n}`), k);
   return { ...r, id: `proche-${AWAY + n * 100 + k}-${r.like}`, n: AWAY + n * 100 + k, cloth: colourOf(seed, n).rgb };
 }
+/** L'époque de ceux qui viennent : celle de leur île. */
+export const eraThere = (seed: number, n: number, towns: readonly Town[], days: number): number => {
+  const t = towns.find((o) => o.n === n), c = t && colony(seed, t);
+  return c ? townEra(c, days) : 1;
+};
 export const faceOf = (seed: number, rank: number): Relative => envoy(seed, Math.floor((rank - AWAY) / 100), (rank - AWAY) % 100);
 
 /** Ce que demande chaque ouvrage de là-bas : un rôle, jamais une matière. */

@@ -41,6 +41,8 @@ export function slotOf(m: Matter): Slot | null {
 export const coverOf = (m: Matter): number => roofOf(m);
 const roofOf = (m: Matter): number => (m.plan && ROOFS[m.plan]) || 0;
 const wallOf = (m: Matter): number => (m.plan && WALLS[m.plan]) || 0;
+/** À froid égal, la pierre tient mieux que la terre : on la met à sa place. */
+const sturdy = (m: Matter): number => wallOf(m) + (m.plan === 'moellon' ? 0.1 : 0);
 const bestRoof = (base: Matter, parts: readonly Part[]) => Math.max(roofOf(base), ...parts.map((p) => roofOf(p.matter)));
 
 export interface ShelterState {
@@ -80,7 +82,7 @@ export function placeFor(base: Matter, parts: readonly Part[], m: Matter, faced?
     return index < 0 ? { index } : null;
   }
   const spots = Array.from({ length: SIDES[kind] }, (_, side) => ({ side, index: parts.findIndex((p) => p.side === side && wallOf(p.matter) > 0) }));
-  const gain = (s: Spot) => s.index < 0 || wallOf(parts[s.index].matter) < wallOf(m);
+  const gain = (s: Spot) => s.index < 0 || sturdy(parts[s.index].matter) < sturdy(m);
   return spots.find((s) => s.side === faced && gain(s)) ?? spots.find((s) => s.index < 0) ?? spots.find(gain) ?? null;
 }
 

@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { Matter } from '../craft/matter';
-import { Meeting, type Bond, type Reply, type Who } from '../survival/meeting';
+import { toolOf } from '../survival/customs';
+import { FOLK, Meeting, type Bond, type Reply, type Who } from '../survival/meeting';
 import type { Items, Pickup } from './items';
 import { HEARTH, RUINS, VOLCANO } from './grande';
 import type { Person } from './people';
@@ -174,10 +175,16 @@ export class Folk extends Company<Anyone> {
     this.go(m.person, ...post);
   }
 
-  update(dt: number, v: Visitor): void {
+  update(dt: number, v: Visitor, days = 0): void {
     if (!this.minds.length) return;
     this.time += dt;
     this.eye.copy(v.eye);
+    if (this.time > this.mirror) {
+      this.mirror = this.time + 1;
+      this.days = days;
+      this.meeting.follow(days);
+      for (const { person: p } of this.minds) if (FOLK.includes(p.who as Who)) this.attire(p, this.seed, this.eraOf(p.who as Who), p.group.visible && Math.hypot(p.at.x - v.eye.x, p.at.z - v.eye.z) < 18 && this.seen(v, p.at.x, p.at.z));
+    }
     const near = Math.hypot(v.eye.x - HEARTH.x, v.eye.z - HEARTH.z), away = near > FAR;
     if (away) {
       // Loin des yeux : chacun reprendra sa place.
@@ -309,6 +316,13 @@ export class Folk extends Company<Anyone> {
     }
   }
   private wet = 0;
+  /** Graine de la partie : elle choisit leurs teintes. */
+  seed = 0;
+  private days = 0;
+  private mirror = 0;
+  private eraOf(who: Who): number {
+    return this.meeting.mannersOf(this.seed, who, this.days);
+  }
 
   protected pole(): Matter {
     return rodItem();
@@ -387,7 +401,7 @@ export class Folk extends Company<Anyone> {
       add('filets', { ouvrage: 0.75 }, 1, with_(rack(), { long: 26, acts: ['noue', 'pince'] as Step['acts'] }));
     }
     if (who === 'vanniere') {
-      add('frondes', { ouvrage: 0.95 }, dry * 1.2, with_(edge(), { long: 12, acts: ['tranche', 'ramasser'] as Step['acts'], take: BASES.fougere }), { ...own, long: 34, squat: 1, acts: ['noue', 'etend'], take: null });
+      add('frondes', { ouvrage: 0.95 }, dry * 1.2, with_(edge(), { long: 12, acts: ['tranche'] as Step['acts'], tool: toolOf(who, this.eraOf(who)), take: BASES.fougere }), { ...own, long: 34, squat: 1, acts: ['noue', 'etend'], take: null });
       add('terre', { ouvrage: 0.75 }, 1, { ...own, long: 28, squat: 1, acts: ['petrit', 'essuie'] });
     }
     if (who === 'ancienne') {

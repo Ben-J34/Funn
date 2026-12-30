@@ -806,7 +806,7 @@ export class Game {
     this.fish(dt, now, free);
     this.animals.update(dt, now, this.eye, this.player.running, !this.climate.night && this.climate.rain < 0.3, this.climate.days);
     const visitor = { eye: this.eye, forward: this.forward, running: this.player.running, night: this.climate.night, rain: this.climate.rain, wild: this.animals.about };
-    this.world.folk?.update(dt, visitor);
+    this.world.folk?.update(dt, visitor, this.climate.days);
     this.world.awakening?.update(dt, this.climate.days, this.eye, this.held);
     if (this.started) this.world.settlers?.update(dt, { ...visitor, night: this.sky.night || visitor.night }, this.climate.days, this.world.folk?.meeting.stage === 'amitie');
     this.items.update(dt, this.eye, this.target, now, sea);
@@ -1838,6 +1838,7 @@ export class Game {
     const far = cargo(this.seed, this.lands, this.climate.days);
     const { folk, arrivals } = this.world, charm = 1 + 0.25 * this.skill('troc');
     if (folk) Object.assign(folk.meeting, { era: this.era, charm });
+    if (folk) folk.seed = this.seed;
     if (this.world.settlers) Object.assign(this.world.settlers.rules, { seed: townSeed(this.seed, isle.id), colony: isle.far ? colonyOf(this.seed, isle.far.n, this.landed, this.lands[isle.id]?.help) : null, towns: this.towns(), cargo: far, era: this.era, known: this.seen.flatMap((id) => farNumber(id) || []) });
     arrivals.trade = this.known.has('terre') ? { seed: this.seed, era: this.era, far } : null;
     this.camp.haste = 1 / (1 + 0.6 * this.skill('four'));
