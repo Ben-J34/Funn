@@ -120,3 +120,10 @@ it('garde les bêtes en chemin, et oublie celles qu’on ne sait plus lire', () 
   expect(land({ x: 'a', z: 5, herd })).toBeUndefined();
   expect(land({ x: 4, z: 5, herd: { ...herd, species: 'dragon' } })).toBeUndefined();
 });
+
+it('retient où l’on a laissé le bateau et vers où il pointait ; ailleurs, il cherche sa place', () => {
+  const s = parse(JSON.stringify({ ...JSON.parse(old), raft: { x: 5, z: 60, yaw: 1.2, parts: [float] } }))!;
+  expect([s.raft.x, s.raft.z, s.raft.yaw]).toEqual([5, 60, 1.2]);
+  expect(parse(old)!.raft.yaw).toBeUndefined();
+  expect(crossTo(s, 'grande').raft).toEqual({ parts: s.raft.parts });
+});

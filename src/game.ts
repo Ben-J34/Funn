@@ -53,6 +53,7 @@ import { lampLit, nightLit } from './world/finds';
 import { PEN, lampAt } from './world/homestead';
 import { EBB, cleanAt, ebb, mangroveAt, seaAt } from './world/tide';
 import type { Settlers } from './world/hamlet';
+import { landingOf, moorages, planksOf } from './world/moorage';
 import { JETTY } from './world/steading';
 import { isVillager, stores } from './survival/village';
 import { TITLES, gathered, tally, untouched } from './survival/works';
@@ -197,7 +198,8 @@ export const builtPlaces = (): { x: number; z: number }[] => load()?.lands[isle.
 /** Où l'on reprend : là où l'on s'était arrêté, ou sur la plage d'arrivée. */
 export function savedPlace(): { x: number; z: number; from?: IsleId } | null {
   const s = load(), at = s?.isle === isle.id ? s.lands[isle.id]?.at : undefined;
-  return s?.from ? { x: 0, z: shoreZ(0) - 4, from: s.from } : at && heightAt(...at) > 0.2 ? { x: at[0], z: at[1] } : null;
+  const dock = s?.from ? landingOf(s.lands[isle.id], s.raft.parts) : null;
+  return s?.from ? { x: dock?.foot[0] ?? 0, z: dock?.foot[1] ?? shoreZ(0) - 4, from: s.from } : at && heightAt(...at) > 0.2 ? { x: at[0], z: at[1] } : null;
 }
 
 /** Relie le joueur, le sac, l'atelier et le monde. */
@@ -584,7 +586,7 @@ export class Game {
     const greeted = this.landOn();
     this.player.setActive(true);
     if (isle.id === 'grande' && !this.known.has('terre')) this.discover('terre');
-    else if (!greeted) this.toast(isle.far && !this.lands[isle.id]?.met ? 'Personne en vue. Rien de ce qui pousse ici n’a tout à fait le goût d’ailleurs.' : this.from ? `Tu tires ${CRAFTS[this.raft.state.kind].the} au sec.` : this.known.size ? 'Tu reprends où tu en étais.' : 'Le froid gagne. Fouille la plage et les pins, puis ouvre l’atelier : deux choses dures, pour commencer.');
+    else if (!greeted) this.toast(isle.far && !this.lands[isle.id]?.met ? 'Personne en vue. Rien de ce qui pousse ici n’a tout à fait le goût d’ailleurs.' : this.from ? this.quayside() ? `Tu amarres ${CRAFTS[this.raft.state.kind].the} aux planches.` : `Tu tires ${CRAFTS[this.raft.state.kind].the} au sec.` : this.known.size ? 'Tu reprends où tu en étais.' : 'Le froid gagne. Fouille la plage et les pins, puis ouvre l’atelier : deux choses dures, pour commencer.');
     this.saveState();
   }
 
@@ -747,7 +749,7 @@ export class Game {
     document.getElementById('end')!.hidden = true;
     this.gone = this.raft.open = false;
     this.raft.goHome();
-    this.player.land(this.raft.home.x, this.raft.home.y);
+    this.alight();
     this.player.setActive(true);
     this.toast('Tu as fait demi-tour. L’île n’avait pas fini avec toi.');
     if (!this.touch) document.getElementById('view')!.requestPointerLock()?.catch?.(() => {});
@@ -976,7 +978,8 @@ export class Game {
       replay('faint');
       this.diary.note(this.climate.days, 'froid');
       this.climate.rest();
-      this.raft.goHome();
+      // Laissé quelque part, il y reste ; seul celui qu'on montait revient d'où l'on était parti.
+      if (this.player.aboard || this.player.perched) this.raft.goHome();
       this.player.land(this.wake.x, this.wake.y, this.camp.standAt(this.wake.x, this.wake.y) ?? undefined);
       this.toast('Le froid t’a pris. Tu reprends conscience, transi.');
     }
@@ -1103,7 +1106,7 @@ export class Game {
   }
   /** Les cartes à montrer : celle d'ici d'abord, puis celles des îles d'où l'on vient. */
   private sheets(): Sheet[] {
-    const here = this.snapshot().lands[isle.id]!, { home, parts } = this.raft;
+    const here = this.snapshot().lands[isle.id]!, { parts } = this.raft, home = this.raft.berth(false);
     // La carte s'arrête un peu au large : au-delà, il n'y a que de l'eau.
     const wide = (id: Place) => (id === 'epave' ? 0.88 : 0.7), others = (Object.keys(this.lands) as Place[]).filter((id) => id !== isle.id).map((id): Sheet => {
       const land = this.lands[id]!, { size, name } = isleOf(id, this.seed);
@@ -1115,7 +1118,7 @@ export class Game {
       return { id, name, size, view: size * wide(id), seed: this.seed, chart, signs: signsOf(id, this.seed, land, chart.notes) };
     });
     return [{
-      id: isle.id, name: isle.name, size: isle.size, view: isle.size * wide(isle.id), seed: this.seed, chart: this.chart, signs: signsOf(isle.id, this.seed, here, this.chart.notes, parts.length ? { x: home.x, z: home.y } : null),
+      id: isle.id, name: isle.name, size: isle.size, view: isle.size * wide(isle.id), seed: this.seed, chart: this.chart, signs: signsOf(isle.id, this.seed, here, this.chart.notes, parts.length ? { x: home.x, z: home.z } : null),
       here: { x: this.eye.x, z: this.eye.z, yaw: Math.atan2(this.forward.x, this.forward.z) },
     }, ...others];
   }
@@ -1983,12 +1986,17 @@ export class Game {
       return;
     }
     if (step.startsWith('Regagner')) return this.player.board(this.raft.group);
+    this.raft.keep();
     if (step === 'Embarquer') this.player.board(this.raft.group);
-    else {
-      const planks = this.quayside();
-      if (planks) this.player.land(...planks, this.camp.deckAt(...planks) ?? undefined);
-      else this.player.land(this.raft.group.position.x, this.raft.group.position.z);
-    }
+    else this.alight();
+    this.saveState();
+  }
+
+  /** Quitte le bateau, sur les planches s'il est à couple. */
+  private alight(): void {
+    const planks = this.quayside(), { x, z } = this.raft.group.position;
+    if (planks) this.player.land(...planks, this.camp.deckAt(...planks) ?? undefined);
+    else this.player.land(x, z);
   }
 
   private hold(matter: Matter | null): void {
@@ -3070,11 +3078,11 @@ export class Game {
 
   /** La partie telle qu'elle est : ce que l'on porte d'un côté, ce qui reste sur cette île de l'autre. */
   private snapshot(): Save {
-    const { warmth, food, water } = this.vitals, { home, parts } = this.raft;
+    const { warmth, food, water } = this.vitals, { parts } = this.raft;
     return {
       isle: isle.id, ...(!this.started && this.from && { from: this.from }),
       warmth, food, water, belt: this.belt.save(), held: this.held?.key ?? null, ...(this.strain.size && { strain: Object.fromEntries([...this.strain].map(([k, n]) => [k, +n.toFixed(3)])) }), oil: Math.round(this.oil), days: this.climate.days, seed: this.seed, ...(this.knacks.length && { knacks: this.knacks }), looted: [...this.looted], ...(this.beasts.pages.size && { beasts: this.beasts.toJSON() }), known: [...this.known], ...(this.diary.leaves.length && { diary: this.diary.leaves }), ...(this.pondered.size && { thoughts: Object.fromEntries(this.pondered) }),
-      raft: { x: home.x, z: home.y, parts },
+      raft: { ...this.raft.berth(this.gone || this.player.aboard || this.player.perched), parts },
       lands: {
         ...this.lands,
         [isle.id]: {
@@ -3123,8 +3131,13 @@ export class Game {
     if (land?.drove) this.drove = { ...land.drove, loose: true };
     if (land?.wake) this.wake.fromArray(land.wake);
     each(land?.left ?? [], ([m, x, z, y]) => this.items.drop(m, x, z, false, false, undefined, y));
-    const { x, z, parts } = s.raft, beach = [4, -6, 9, -11, 14].map((bx): [number, number] => [bx, shoreZ(bx) + 1]);
-    if (parts.length && [...(x !== undefined && z !== undefined && isle.id === s.isle ? [[x, z] as [number, number]] : []), ...beach].some((p) => this.raft.launch(...p))) this.raft.rebuild(parts);
+    const { x, z, yaw, parts } = s.raft, here = x !== undefined && z !== undefined && isle.id === s.isle, beach = [4, -6, 9, -11, 14].map((bx): [number, number] => [bx, shoreZ(bx) + 1]);
+    if (!parts.length) return;
+    this.raft.rebuild(parts);
+    // Là où on l'a laissé ; sinon le long d'un ponton ou du port ; sinon seulement, sur la plage.
+    if (here && yaw !== undefined && this.raft.settle(x, z, yaw)) return;
+    if (moorages(planksOf(land), craftOf(parts)).some((m) => this.raft.settle(m.x, m.z, m.yaw))) return;
+    if (![...(here ? [[x, z] as [number, number]] : []), ...beach].some((p) => this.raft.launch(...p))) this.raft.put(4, shoreZ(4) + 6);
   }
 
   private syncBag(): void {

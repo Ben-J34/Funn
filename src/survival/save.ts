@@ -78,7 +78,7 @@ export interface Save {
   /** Combien de fois on a réfléchi à chaque idée. */
   thoughts?: Record<string, number>;
   /** Le radeau suit le joueur ; sans place, il attend sur la plage d'arrivée. */
-  raft: { x?: number; z?: number; parts: Matter[] };
+  raft: { x?: number; z?: number; /** Son cap ; absent des parties où l'on ne gardait que le lieu de mise à l'eau. */ yaw?: number; parts: Matter[] };
   lands: Partial<Record<Place, Ground>>;
 }
 
@@ -132,7 +132,7 @@ export function parse(text: string | null): Save | null {
       known: list(s.known, (id) => typeof id === 'string'),
       ...(Array.isArray(s.diary) && { diary: s.diary }),
       ...(s.thoughts && typeof s.thoughts === 'object' && { thoughts: Object.fromEntries(Object.entries(s.thoughts).filter(([, n]) => num(n, 1, 20)).slice(0, 200)) }),
-      raft: { ...(num(s.raft?.x, -1e3, 1e3) && num(s.raft?.z, -1e3, 1e3) && { x: s.raft!.x, z: s.raft!.z }), parts: list(s.raft?.parts, isMatter) },
+      raft: { ...(num(s.raft?.x, -1e3, 1e3) && num(s.raft?.z, -1e3, 1e3) && { x: s.raft!.x, z: s.raft!.z }), ...(num(s.raft?.yaw, -7, 7) && { yaw: s.raft!.yaw }), parts: list(s.raft?.parts, isMatter) },
       lands: Object.fromEntries(Object.entries(lands).flatMap(([id, g]) => (isPlace(id) && g ? [[id, ground(g, id, seed, num(s.days, DAWN, 1e6) ? s.days : DAWN)]] : []))),
     };
   } catch {

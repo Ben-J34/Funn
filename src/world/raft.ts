@@ -5,6 +5,7 @@ import { FLOATS_NEEDED, isFloat, isHull, paceUnder, raftState, refloat, type Hul
 import { HULLS, arms, hull, lid, rig } from './hulls';
 import { isle } from './isle';
 import type { Items } from './items';
+import { beamOf } from './moorage';
 import { beachMask, heightAt } from './terrain';
 import { seaAt } from './tide';
 import { wind } from './wind';
@@ -22,8 +23,9 @@ export class Raft {
   readonly group = new THREE.Group();
   parts: Matter[] = [];
   state: RaftState = raftState([]);
-  /** Point de mise à l'eau, où le radeau revient s'il est perdu. */
+  /** Où on l'a pris ou laissé pour la dernière fois : il y revient s'il est perdu. */
   readonly home = new THREE.Vector2();
+  private heading = 0;
   /** La voie du large est ouverte : le courant ne ramène plus. */
   open = false;
   readonly velocity = new THREE.Vector2();
@@ -53,14 +55,38 @@ export class Raft {
       z -= (gz / l) * 0.4;
     }
     if (this.blocked(x, z) || beachMask(x, z) < 0.5) return false;
-    this.home.set(x, z);
-    this.goHome();
+    this.put(x, z);
     return true;
+  }
+
+  /** Le remet exactement où il était, si l'eau y est toujours ; la marée du moment n'y change rien. */
+  settle(x: number, z: number, yaw: number): boolean {
+    if (this.items.groundAt(x, z, 5) > -0.2 || this.scrapes(x, z, this.waterline[0] - 0.1)) return false;
+    this.put(x, z, yaw);
+    return true;
+  }
+
+  put(x: number, z: number, yaw = 0): void {
+    this.home.set(x, z);
+    this.heading = yaw;
+    this.goHome();
+  }
+
+  /** On le quitte ou on le prend ici : c'est ici qu'il reviendra. */
+  keep(): void {
+    this.home.set(this.group.position.x, this.group.position.z);
+    this.heading = this.group.rotation.y;
+  }
+
+  /** Ce qu'il faut garder de sa place : celle d'où l'on est parti, tant qu'on est dessus. */
+  berth(away: boolean): { x: number; z: number; yaw: number } {
+    const { position: p, rotation: r } = this.group, yaw = away ? this.heading : r.y;
+    return { x: +(away ? this.home.x : p.x).toFixed(2), z: +(away ? this.home.y : p.z).toFixed(2), yaw: +Math.atan2(Math.sin(yaw), Math.cos(yaw)).toFixed(3) };
   }
 
   goHome(): void {
     this.group.position.set(this.home.x, 0, this.home.y);
-    this.group.rotation.y = 0;
+    this.group.rotation.y = this.heading;
     this.velocity.set(0, 0);
   }
 
@@ -244,8 +270,7 @@ export class Raft {
 
   /** Demi-largeur et demi-longueur à la flottaison. */
   get waterline(): [number, number] {
-    const { kind } = this.state;
-    return kind === 'radeau' ? [0.75, 1] : [(HULLS[kind].twin + HULLS[kind].half) * 0.92, HULLS[kind].long * 0.93];
+    return beamOf(this.state.kind);
   }
 
   get depth(): number {
