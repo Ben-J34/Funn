@@ -46,3 +46,7 @@ export const seaLevel = (xz: N, shelter: N): N => {
   const held: N = shelter.mul(clean(xz).oneMinus());
   return ebb.negate().mul(float(1).sub(isle.id === 'grande' ? held.mul(smoothstep(MANGROVE.radius - 4, MANGROVE.radius + 4, xz.sub(vec2(MANGROVE.x, MANGROVE.z)).length())) : held));
 };
+
+/** Part du va-et-vient de la mer qui arrive jusqu'ici : la moitié au bord du lagon, à peine un frisson dans la rivière et les mares. */
+export const lapping = (xz: N, shelter: N): N => (layOf().sheltered ? shelter.mul(clean(xz).mul(-0.42).add(0.94)).oneMinus() : float(1));
+export const lappingAt = (x: number, z: number): number => 1 - calm(x, z) * (0.94 - 0.42 * cleanAt(x, z));

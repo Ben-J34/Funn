@@ -101,7 +101,8 @@ export function heightAt(x: number, z: number): number {
   if (q < 2) {
     const sea = z - LAGOON.z, bed = -1.7 * (1 - min(1, max(0, q)) ** 2.2) - 0.25;
     if (q < 1) h = lerp(bed, min(h, 0.4), smoothstep(0.86, 1, q));
-    else if (sea < 0 || h > 0) h = min(h, lerp(0, max(h, 0), smoothstep(1, 1.95, q)) + 0.25 * smoothstep(1, 1.1, q));
+    // Jamais plus bas que le bord de la cuvette : une rainure courrait le long de l'eau, et la mer y sourdrait au milieu du sable.
+    else if (sea < 0 || h > 0) h = min(h, max(0.4 + 0.3 * (q - 1), lerp(0, max(h, 0), smoothstep(1, 1.95, q)) + 0.25 * smoothstep(1, 1.1, q)));
     const pass = smoothstep(11, 6, abs(x - LAGOON.x - 6 + 5 * fbm(z * 0.05, 3, 34, 2))) * smoothstep(8, 16, sea);
     const bar = smoothstep(6, 16, sea) * smoothstep(0.86, 1.02, q) * smoothstep(1.55, 1.18, q);
     h = max(h, lerp(-3, 0.75 + 1.1 * fbm(x * 0.07, z * 0.07, 33, 3), bar));

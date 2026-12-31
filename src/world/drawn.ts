@@ -24,9 +24,9 @@ const PAGES: Page[] = [
   { at: -0.45, top: '#0a1c52', mid: '#17508f', low: '#3f9cc4', sun: '#b8e2ff', edge: '#3f7dff', sky: '#3f62d2', earth: '#2c3f8c', near: '#5ad8d2', mids: '#1f74aa', deep: '#103a7c', lit: '#9ccbf0', shade: '#2c559c', power: 1.75, fill: 1.12, daylight: 0.17, fog: 0.0017 },
   { at: -0.12, top: '#232f7c', mid: '#6a5fb8', low: '#e693aa', sun: '#ffb296', edge: '#e0609a', sky: '#6472dc', earth: '#5a529e', near: '#9fc8de', mids: '#5c7cbc', deep: '#2c4596', lit: '#f0b6c6', shade: '#6462ac', power: 0, fill: 1.6, daylight: 0.32, fog: 0.002,
     dawn: { top: '#2b4a94', mid: '#6f8fd0', low: '#f3b4bc', earth: '#5f6cae' } },
-  { at: -0.03, top: '#3a3f9c', mid: '#cf6f9c', low: '#ffae66', sun: '#ff8440', edge: '#ff3f5c', sky: '#8f86e6', earth: '#8a6fae', near: '#f6bf9a', mids: '#a97cb0', deep: '#4a4ca6', lit: '#ffc89a', shade: '#9a68ae', power: 1.3, fill: 2.25, daylight: 0.6, fog: 0.002,
+  { at: -0.03, top: '#3a3f9c', mid: '#cf6f9c', low: '#ffae66', sun: '#ff8440', edge: '#ff3f5c', sky: '#8f86e6', earth: '#8a6fae', near: '#dc9ab0', mids: '#a97cb0', deep: '#4a4ca6', lit: '#ffc89a', shade: '#9a68ae', power: 1.3, fill: 2.25, daylight: 0.6, fog: 0.002,
     dawn: { top: '#3f6fb8', mid: '#e09ab6', low: '#ffc8a0', sun: '#ffa27a', edge: '#ff6f8c', sky: '#8f9fe8', earth: '#8c86c0', deep: '#4668b4', lit: '#ffdccb', shade: '#a68cc4' } },
-  { at: 0.1, top: '#4a4fb4', mid: '#f0808a', low: '#ffc766', sun: '#ffa03e', edge: '#ff4f3c', sky: '#9a9af4', earth: '#c08cb4', near: '#ffd08c', mids: '#cf8a9e', deep: '#5653ae', lit: '#ffe2a6', shade: '#b873a4', power: 4.7, fill: 2.15, daylight: 0.85, fog: 0.0016,
+  { at: 0.1, top: '#4a4fb4', mid: '#f0808a', low: '#ffc766', sun: '#ffa03e', edge: '#ff4f3c', sky: '#9a9af4', earth: '#c08cb4', near: '#eeaa9c', mids: '#cf8a9e', deep: '#5653ae', lit: '#ffe2a6', shade: '#b873a4', power: 4.7, fill: 2.15, daylight: 0.85, fog: 0.0016,
     dawn: { top: '#4f94d8', mid: '#f3b2b4', low: '#ffe0b0', sun: '#ffbf80', edge: '#ff7a78', sky: '#98aef6', earth: '#a8a0cc', near: '#ffe0c0', mids: '#8fb4cc', deep: '#4a7cc4', lit: '#fff0dc', shade: '#b79ac8' } },
   { at: 0.31, top: '#2b7fdc', mid: '#74c4f4', low: '#ffedcc', sun: '#ffd886', edge: '#ff8f4a', sky: '#86a8fa', earth: '#a99cb4', near: '#98f3df', mids: '#42b9dc', deep: '#2a80cc', lit: '#fffbee', shade: '#92b8e2', power: 3.35, fill: 1.72, daylight: 1, fog: 0.0014 },
   { at: 0.5, top: '#0f5fd0', mid: '#3aa8f4', low: '#b8eefc', sun: '#ffedc0', edge: '#ffa04e', sky: '#7ea9ff', earth: '#939cae', near: '#93f5df', mids: '#25b1e2', deep: '#1670cc', lit: '#ffffff', shade: '#82bdec', power: 3.3, fill: 1.58, daylight: 1.12, fog: 0.001 },
@@ -210,9 +210,9 @@ export function drawnSky(tex: Textures, sunDir: N, overcast: N): (dir: N) => N {
 }
 
 /** Ce que la mer sait d'un point : position au repos, regard, distance, profondeur, colonne d'eau, normale, écume. */
-interface Water { xz: N; view: N; far: N; depth: N; column: N; normal: N; foam: N; lee: N }
+interface Water { xz: N; view: N; far: N; depth: N; column: N; normal: N; foam: N }
 /** Eau peinte : claire au bord, franche au large, miroir du ciel en vue rasante, touches de clapot, écume nette. */
-export function drawnWater(tex: Textures, sunDir: N, skyColor: (dir: N) => N, { xz, view, far, depth, column, normal, foam, lee }: Water): { tone: N; alpha: N } {
+export function drawnWater(tex: Textures, sunDir: N, skyColor: (dir: N) => N, { xz, view, far, depth, column, normal, foam }: Water): { tone: N; alpha: N } {
   const { near, mids, deep, lit, low, mid, sun } = PAINT, read = (at: N): N => spread((texture(tex.noise, at) as N).r);
   const n: N = read(xz.mul(0.07).add(vec2(time.mul(0.012), 0))).toVar(), q: N = depth.add(n.sub(0.5).mul(0.55)).toVar();
   const c: N = mix(near, mids, smoothstep(0.1, 1.7, q)).toVar();
@@ -224,7 +224,7 @@ export function drawnWater(tex: Textures, sunDir: N, skyColor: (dir: N) => N, { 
   const bounce: N = view.negate().reflect(tilt).toVar();
   bounce.y.assign(bounce.y.abs().add(0.02));
   const glaze: N = pow(view.y.max(0).oneMinus(), 4);
-  c.assign(mix(c, skyColor(normalize(bounce)).rgb.min(1.2), glaze.mul(0.78).add(0.1).min(0.82).mul(smoothstep(0.05, 0.9, depth))));
+  c.assign(mix(c, skyColor(normalize(bounce)).rgb.min(1.2), glaze.mul(0.78).add(0.1).min(0.82).mul(smoothstep(0, 0.35, column).mul(0.55).add(smoothstep(0.1, 0.9, depth).mul(0.45)))));
   c.assign(mix(c, mix(c, lit, 0.42), smoothstep(0.58, 0.74, r2.mul(0.6).add(r.mul(0.4))).mul(calm).mul(0.7)));
   c.assign(mix(c, deep, smoothstep(0.42, 0.22, r).mul(0.16).mul(calm).mul(smoothstep(0.4, 2, depth))));
   // Les faces des vagues tournées vers nous sont plus profondes : la houle se lit sans dégradé.
@@ -233,10 +233,10 @@ export function drawnWater(tex: Textures, sunDir: N, skyColor: (dir: N) => N, { 
   const h: N = normalize(view.add(sunDir)), road: N = pow(max(normalize(vec3(h.x.add(r2.sub(0.5).mul(0.12)), h.y, h.z)).y, 0), 110).toVar();
   const spark: N = smoothstep(0.62, 0.68, read(vec2(xz.x.mul(0.47), xz.y.mul(1.3)).add(vec2(time.mul(0.06), time.mul(0.09)))).mul(0.55).add(r2.mul(0.45)).add(road.mul(0.12))), wide: N = smoothstep(60, 240, far).toVar();
   c.addAssign(mix(sun, vec3(1), 0.6).mul(spark.mul(wide.oneMinus()).add(wide.mul(r2.mul(0.5).add(0.35)))).mul(smoothstep(0.12, 0.75, road)).mul(1.2).mul(starry.mul(-0.4).add(1)));
-  const lip: N = smoothstep(0.075, 0.05, column).mul(lee.mul(0.6).add(0.4)), froth: N = smoothstep(0.24, 0.42, foam).max(lip.mul(0.85)).toVar();
+  const froth: N = smoothstep(0.24, 0.42, foam).toVar();
   c.assign(mix(c, lit, froth.mul(0.92)));
   c.assign(mix(c, mix(low, mid, 0.2), smoothstep(150, 700, far).mul(0.6)));
-  return { tone: c, alpha: mix(float(0.42), float(1), froth.max(smoothstep(0.05, 0.8, depth))).mul(smoothstep(0, 0.05, column)) };
+  return { tone: c, alpha: mix(glaze.mul(0.4).add(0.12), float(1), froth.max(smoothstep(0.02, 0.85, column))).mul(smoothstep(0, 0.02, column)) };
 }
 
 /** Image finale : hautes lumières retenues, couleurs franches, ombres teintées, bords à peine plus sombres. `halo` : lueur des parties claires. */

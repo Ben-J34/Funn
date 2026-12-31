@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, attribute, cameraPosition, clamp, exp, float, fract, log2, max, mix, normalize, positionWorld, pow, reflect, sin, smoothstep,
+  Fn, If, attribute, cameraPosition, clamp, exp, float, fract, log2, max, mix, normalize, positionWorld, pow, reflect, smoothstep,
   texture, time, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import type { Quality } from '../core/quality';
@@ -9,9 +9,10 @@ import { force, hue } from '../world/awake';
 import { dark, daylight, hazeColor, sunColor, sunDir, zenith } from '../world/sky';
 import { drawnWater } from '../world/drawn';
 import { WORLD_SIZE, calm, heightAt, layOf } from '../world/terrain';
-import { clean, seaAt, seaLevel } from '../world/tide';
+import { clean, lapping, seaAt, seaLevel } from '../world/tide';
 import type { N as Node } from '../world/tsl';
 import { SHOAL_DEPTH, SHOAL_MIN, WaveProbe } from './probe';
+import { SHORE, ashore, driftAt, heave, lobes, sheetAt, surge } from './shore';
 import { cpuSimulation, gpuSimulation } from './simulation';
 import { hiddenByRelief } from '../world/sight';
 import { MAX_TILES, selectTiles, under } from './tiles';
@@ -42,9 +43,6 @@ function breaker(depth: Node, drift: Node): { phase: Node; height: Node } {
   const zone: Node = smoothstep(0.0, 0.7, depth).mul(smoothstep(5.5, 1.6, depth));
   return { phase, height: pow(crest, 1.6).mul(zone).mul(0.62) };
 }
-
-/** Va-et-vient de la nappe d'eau sur le sable. */
-const swash = (drift: Node): Node => sin(time.mul(0.15).add(drift).mul(Math.PI * 2)).mul(0.15).add(0.1);
 
 /** Ce qu'une eau abritée retire à la houle. */
 const LULL = 0.8;
@@ -134,7 +132,6 @@ export class Ocean {
   private material(q: Quality, tex: Textures, skyColor: Node): THREE.Material {
     const { cascades } = this.sim;
     const patch = q.oceanPatch, range = this.tileSize * RANGE;
-    const driftAt = (xz: Node): Node => (texture(tex.noise, xz.mul(0.006)) as Node).level(0).r.mul(2.6);
 
     // --- Sommets : position au repos (xz) puis déplacement par la houle.
     const rest: Node = varying(
@@ -158,17 +155,17 @@ export class Ocean {
     material.positionNode = Fn(() => {
       const xz: Node = rest.xy;
       const cover: Node = shelter(tex, xz).toVar(), level: Node = seaLevel(xz, cover).toVar();
-      const depth: Node = max(level.sub(seabed(tex, xz)), 0).toVar();
-      const drift: Node = driftAt(xz).toVar();
+      const above: Node = seabed(tex, xz).sub(level).toVar(), depth: Node = max(above.negate(), 0).toVar();
+      const drift: Node = driftAt(tex, xz).toVar();
       const move: Node = vec3(0).toVar();
       cascades.forEach((c, i) => {
         const lod: Node = log2(max(rest.z.mul(c.N / c.L), 1)).add(0.4);
         move.addAssign((texture(c.displacement, xz.div(c.L)) as Node).level(lod).xyz.mul(shoaling(depth, i)));
       });
       const lee: Node = float(1).sub(cover).toVar(), swell: Node = mix(float(1 - LULL), float(1), lee);
-      move.mulAssign(swell);
-      const shore: Node = smoothstep(3, 0.2, depth).mul(lee.mul(0.7).add(0.3));
-      const y: Node = move.y.add(breaker(depth, drift).height.mul(lee).mul(smoothstep(1.5, 4.5, xz.distance(this.calm)))).add(swash(drift).mul(shore)).add(level);
+      move.mulAssign(swell.mul(ashore(above)));
+      const shore: Node = smoothstep(3, 0.2, depth).mul(lapping(xz, cover));
+      const y: Node = move.y.add(breaker(depth, drift).height.mul(lee).mul(smoothstep(1.5, 4.5, xz.distance(this.calm)))).add(sheetAt(surge(drift), above).mul(shore)).add(level).add(heave(above));
       return vec3(xz.x.add(move.x), y, xz.y.add(move.z));
     })() as Node;
 
@@ -180,8 +177,8 @@ export class Ocean {
       const dist: Node = toEye.length().toVar();
       const V: Node = toEye.div(dist).toVar();
       const lee: Node = float(1).sub(shelter(tex, xz)).toVar(), level: Node = seaLevel(xz, lee.oneMinus()).toVar();
-      const depth: Node = max(level.sub(seabed(tex, xz)), 0).toVar();
-      const drift: Node = driftAt(xz).toVar();
+      const above: Node = seabed(tex, xz).sub(level).toVar(), depth: Node = max(above.negate(), 0).toVar();
+      const drift: Node = driftAt(tex, xz).toVar();
 
       const slope: Node = vec2(0).toVar();
       const jac: Node = vec3(0).toVar(); // dDx/dx, dDz/dz, dDx/dz
@@ -195,27 +192,39 @@ export class Ocean {
       const J: Node = jac.x.add(1).mul(jac.y.add(1)).sub(jac.z.mul(jac.z)).toVar();
       const sl: Node = slope.div(max(jac.xy.add(1), 0.25)).toVar();
 
-      // Pente des rouleaux : dérivée du profil selon la profondeur, le long du gradient du fond.
-      const e = 0.9;
-      const grad: Node = vec2(
-        seabed(tex, xz.sub(vec2(e, 0))).sub(seabed(tex, xz.add(vec2(e, 0)))),
-        seabed(tex, xz.sub(vec2(0, e))).sub(seabed(tex, xz.add(vec2(0, e)))),
-      ).div(2 * e);
-      const roll = breaker(depth, drift);
-      const rollSlope: Node = breaker(depth.add(0.03), drift).height.sub(breaker(max(depth.sub(0.03), 0), drift).height).div(0.06);
-      sl.addAssign(clamp(rollSlope, -4, 4).mul(grad).mul(lee));
-      const normal: Node = normalize(vec3(sl.x.negate(), 1, sl.y.negate())).toVar();
-
-      // --- Écume : crêtes qui se replient (jacobien), rouleaux, lisière.
-      const column: Node = p.y.sub(seabed(tex, p.xz)).toVar();
-      const crest: Node = clamp(float(0.74).sub(J).mul(1.6), 0, 1).mul(smoothstep(0.5, 3, depth));
-      const front: Node = smoothstep(0.5, 0.12, roll.phase).mul(smoothstep(0.02, 0.1, roll.phase)).mul(smoothstep(3.6, 1.3, depth)).mul(smoothstep(0.05, 0.4, depth)).mul(lee);
-      const wash: Node = smoothstep(1.3, 0.05, depth).mul(0.42).mul(lee);
-      const lip: Node = smoothstep(0.16, 0.03, column).mul(0.55).mul(lee.mul(0.8).add(0.2));
-      const cover: Node = clamp(max(max(crest, front.mul(0.95)), max(wash, lip)), 0, 1).toVar();
+      // --- Écume : crêtes qui se replient (jacobien), rouleaux, nappe du bord.
       const lace: Node = texture(tex.noise, xz.mul(0.13).add(vec2(time.mul(0.004), 0))).b.mul(0.4)
-        .add(texture(tex.noise, xz.yx.mul(0.47)).b.mul(0.35)).add(texture(tex.noise, xz.mul(1.3)).g.mul(0.25));
-      const foam: Node = smoothstep(float(0.98).sub(cover), float(1.42).sub(cover.mul(0.85)), lace).mul(smoothstep(0, 0.12, cover)).toVar();
+        .add(texture(tex.noise, xz.yx.mul(0.47)).b.mul(0.35)).add(texture(tex.noise, xz.mul(1.3)).g.mul(0.25)).toVar();
+      const column: Node = p.y.sub(heave(above)).sub(seabed(tex, p.xz)).toVar();
+      const cover: Node = clamp(float(0.74).sub(J).mul(1.6), 0, 1).mul(smoothstep(0.5, 3, depth)).toVar(), edging: Node = float(0).toVar();
+      // Au large, rien de tout cela : ni rouleau, ni nappe.
+      If(depth.lessThan(5.5), () => {
+        // Pente des rouleaux : dérivée du profil selon la profondeur, le long du gradient du fond.
+        const e = 0.9;
+        const grad: Node = vec2(
+          seabed(tex, xz.sub(vec2(e, 0))).sub(seabed(tex, xz.add(vec2(e, 0)))),
+          seabed(tex, xz.sub(vec2(0, e))).sub(seabed(tex, xz.add(vec2(0, e)))),
+        ).div(2 * e);
+        const { phase } = breaker(depth, drift);
+        const rollSlope: Node = breaker(depth.add(0.03), drift).height.sub(breaker(max(depth.sub(0.03), 0), drift).height).div(0.06);
+        sl.addAssign(clamp(rollSlope, -4, 4).mul(grad).mul(lee));
+        // Le rouleau écume à l'avant, d'un trait net, et traîne derrière lui une dentelle ; par endroits il ne casse pas.
+        const { rank: wave, turn, run } = surge(drift), rank: Node = depth.mul(0.55).add(time.mul(SHORE.beat)).add(drift).floor();
+        const breaks: Node = smoothstep(0.32, 0.56, (texture(tex.noise, xz.mul(0.019).add(rank.mul(0.37))) as Node).level(1).r).mul(0.6).add(0.4);
+        const front: Node = smoothstep(0.03, 0.09, phase).mul(smoothstep(0.62, 0.1, phase)).mul(smoothstep(3.6, 1.3, depth)).mul(smoothstep(0.03, 0.25, depth)).mul(breaks);
+        // La vague qui vient de casser laisse l'eau du bord blanche, puis tout se défait jusqu'à la suivante.
+        const churn: Node = smoothstep(1, 0.1, depth).mul(mix(float(0.62), float(0.22), smoothstep(0.1, 0.75, turn)));
+        const share: Node = lapping(xz, lee.oneMinus()).toVar();
+        column.subAssign(lobes(tex, xz, wave).mul(share).mul(smoothstep(-0.3, 0, above)));
+        const rising: Node = smoothstep(SHORE.rise * 1.3, SHORE.rise * 0.6, turn).toVar(), ragged: Node = column.add(lace.sub(0.45).mul(0.05)).toVar();
+        // Un ourlet blanc au bord, plein tant que l'eau monte ; derrière lui, l'écume est déjà trouée.
+        const hem: Node = smoothstep(0.02, 0.011, ragged).mul(mix(smoothstep(0.38, 0.5, lace).mul(run.mul(0.5).add(0.25)), float(0.95), rising));
+        const torn: Node = smoothstep(0.075, 0.02, ragged).mul(smoothstep(0.4, 0.54, lace)).mul(rising).mul(0.85);
+        edging.assign(max(hem, torn).mul(share.mul(0.7).add(0.3)));
+        cover.assign(max(cover, max(front, churn).mul(lee)).clamp(0, 1));
+      });
+      const normal: Node = normalize(vec3(sl.x.negate(), 1, sl.y.negate())).toVar();
+      const foam: Node = max(smoothstep(float(0.98).sub(cover), float(1.42).sub(cover.mul(0.85)), lace).mul(smoothstep(0, 0.12, cover)), edging).toVar();
       // Contre la coque, un liseré ; derrière elle, un sillage qui s'ouvre et s'efface.
       const off: Node = xz.sub(this.calm), { x: half, y: long, z: sine, w: cosine } = this.wake;
       const beam: Node = off.x.mul(cosine).sub(off.y.mul(sine)).abs(), ahead: Node = off.x.mul(sine).add(off.y.mul(cosine));
@@ -226,7 +235,7 @@ export class Ocean {
       foam.assign(max(foam, max(max(lick, trail).mul(smoothstep(0.26, 0.5, lace)), line).mul(0.85)));
 
       if (q.drawn) {
-        const { tone, alpha } = drawnWater(tex, sunDir, skyColor as (dir: Node) => Node, { xz, view: V, far: dist, depth, column, normal, foam, lee });
+        const { tone, alpha } = drawnWater(tex, sunDir, skyColor as (dir: Node) => Node, { xz, view: V, far: dist, depth, column, normal, foam });
         return vec4(tone, alpha);
       }
       // --- Reflet du ciel. En vue rasante on voit surtout les facettes tournées vers l'œil : on relève la normale.

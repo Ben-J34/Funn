@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, If, attribute, cameraPosition, cameraViewMatrix, dFdx, dFdy, float, max, mix, modelWorldMatrix, normalWorldGeometry, positionGeometry, positionLocal, positionWorld, property, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4, normalGeometry, select,
 } from 'three/tsl';
+import { shoreTrace } from '../ocean/shore';
 import { force, hue } from './awake';
 import { blown, gustAt, windForce } from './gusts';
 import { dark, daylight, sunColor, sunDir } from './sky';
@@ -9,7 +10,7 @@ import { RUINS, VOLCANO } from './grande';
 import { paintedGround, paintedRock, paintedShoal, paintedWood } from './painted';
 import { WORLD_SIZE, layOf } from './terrain';
 import { REEFS, SOILS, type Textures } from './textures';
-import { ebb } from './tide';
+import { ebb, lapping, seaLevel } from './tide';
 import type { N } from './tsl';
 import { grassy, rime, rousse } from './year';
 
@@ -130,6 +131,17 @@ export const submerged = (p: N, tex: Textures): N => Fn(() => {
   return out;
 })() as N;
 
+/** Trace de la dernière vague sur le sable, calculée au bord de l'eau seulement : `film` luit, `foam` est blanche. `calm` : eau abritée. */
+export function washed(p: N, tex: Textures, calm: N): { film: N; foam: N } {
+  const film: N = float(0).toVar(), foam: N = float(0).toVar(), above: N = p.y.sub(seaLevel(p.xz, calm)).toVar();
+  If(above.greaterThan(-0.12).and(above.lessThan(0.34)), () => {
+    const t = shoreTrace(tex, p.xz, above, lapping(p.xz, calm));
+    film.assign(t.film);
+    foam.assign(t.foam);
+  });
+  return { film, foam };
+}
+
 /** Noircit et lustre ce que la mer mouille ; renvoie 1 au ras de l'eau, 0 au sec. */
 export const wetness = (p: N, tex: Textures, top: number): N =>
   float(1).sub(smoothstep(top * 0.35, top, p.y.sub(texture(tex.noise, p.xz.mul(0.06)).r.sub(0.5).mul(0.7))));
@@ -234,6 +246,7 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
     const soil = (name: (typeof SOILS)[number], at: N): N => (texture(tex.soil, at) as N).depth(SOILS.indexOf(name)).rgb, reef = (name: (typeof REEFS)[number], at: N): N => (texture(tex.reef, at) as N).depth(REEFS.indexOf(name));
     // Sur trois axes : l'herbe et la mousse montent les talus sans s'étirer.
     const sod: N = gain(facing(p, n)(tex.soil, 0.55, SOILS.indexOf('herbe')).value.rgb).toVar();
+    const trace = washed(p, tex, plan.g.negate().clamp(0, 1));
     const wet: N = max(wetness(p, tex, 0.75), soaked.mul(0.6).mul(blotch.mul(0.5).add(0.6))).toVar();
     const velvet: N = mix(vec3(0.03, 0.044, 0.012), vec3(0.082, 0.11, 0.03), blade).mul(sod).toVar();
 
@@ -337,8 +350,8 @@ export function terrainMaterial(tex: Textures): THREE.MeshStandardNodeMaterial {
     out.glow.assign(ash ? shade.add(stirred(p, tex, steep.oneMinus(), ash.much)) : shade);
     out.open.assign(hollow.mul(float(1).sub(plan.b.mul(0.6))));
     // Les creux restent mats, les grains lavés accrochent un peu la lumière.
-    out.rough.assign(mix(float(0.99).sub(grain.mul(0.13)), float(0.17), wet.max(runs.mul(float(1).sub(steep)).mul(0.42).mul(float(1).sub(deep))).mul(mix(float(0.8), float(1), steep)).mul(float(1).sub(deep.mul(0.45)))));
-    return varied.mul(mix(float(1), float(0.4), wet)).mul(submerged(p, tex).mul(float(1.15).sub(mud(p, blotch))).add(1));
+    out.rough.assign(mix(float(0.99).sub(grain.mul(0.13)), float(0.17), wet.max(runs.mul(float(1).sub(steep)).mul(0.42).mul(float(1).sub(deep))).mul(mix(float(0.8), float(1), steep)).mul(float(1).sub(deep.mul(0.45)))).sub(trace.film.mul(0.09)).add(trace.foam.mul(0.7)));
+    return mix(varied.mul(mix(float(1), float(0.4), wet)).mul(trace.film.mul(-0.22).add(1)), vec3(0.62, 0.64, 0.66), trace.foam.mul(0.8)).mul(submerged(p, tex).mul(float(1.15).sub(mud(p, blotch))).add(1));
   });
 }
 /** Le sable de corail et la vase, là où il y en a. */

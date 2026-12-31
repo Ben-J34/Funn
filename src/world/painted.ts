@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, If, attribute, cameraPosition, float, max, mix, normalWorldGeometry, positionGeometry, positionWorld, property, select, smoothstep, step, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { PAINT, ink, manner, spread } from './drawn';
-import { ashen, facing, soaked, stirred, submerged, toView, wetness } from './materials';
+import { ashen, facing, soaked, stirred, submerged, toView, washed, wetness } from './materials';
 import { sunDir } from './sky';
 import { WORLD_SIZE } from './terrain';
 import type { Textures } from './textures';
@@ -74,6 +74,10 @@ export function paintedGround(tex: Textures): THREE.MeshStandardNodeMaterial {
     const sand: N = mix(vec3(0.72, 0.6, 0.4), vec3(0.86, 0.77, 0.56), smoothstep(0.2, 0.75, a.mul(0.6).add(k.mul(0.4)))).toVar();
     sand.assign(mix(sand, vec3(0.62, 0.5, 0.33), smoothstep(0.55, 0.95, k).mul(0.3)).mul(b.mul(0.1).add(0.95)));
     sand.assign(mix(sand, vec3(0.46, 0.42, 0.33), wetness(p, tex, 0.75).max(soaked.mul(0.6))));
+    // Où la vague vient de passer : un sable sombre qui luit comme un miroir, et l'écume qu'elle y laisse.
+    const trace = washed(p, tex, plan.g.negate().clamp(0, 1));
+    sand.assign(mix(sand, vec3(0.33, 0.32, 0.3), trace.film.mul(0.6)));
+    sand.assign(mix(sand, vec3(0.97, 0.96, 0.92), trace.foam));
     // La prairie mord sur le sable par une lisière d'herbe sèche.
     const base: N = plan.g.mul(1.3).max(smoothstep(1.9, 3.4, p.y).mul(1.1)).toVar(), edge: N = base.add(a.sub(0.5).mul(0.5).add(b.sub(0.5).mul(0.24)).mul(smoothstep(0.05, 0.35, base))).toVar();
     const lawn: N = turf(tex, p.xz).mul(read(p.xz.mul(vec2(1, 0.44)).add(a.mul(0.6))).mul(0.24).add(0.84)).toVar();
@@ -111,7 +115,9 @@ export function paintedGround(tex: Textures): THREE.MeshStandardNodeMaterial {
       ground.assign(mix(ground, mix(tone, mossOf(stroke), moss.mul(0.92)), steep));
       face.assign((mix(face, normal, steep) as N).normalize());
     });
-    glow.assign(ash ? stirred(p, tex, smoothstep(0.86, 0.78, n.y), ash.much) : vec3(0));
+    const slant: N = cameraPosition.sub(p).normalize().y.max(0).oneMinus().pow(3);
+    const mirror: N = mix(PAINT.mid, PAINT.low, 0.45).mul(trace.film.mul(trace.foam.oneMinus()).mul(slant).mul(0.42)).add(PAINT.lit.mul(trace.foam).mul(0.3));
+    glow.assign(ash ? stirred(p, tex, smoothstep(0.86, 0.78, n.y), ash.much).add(mirror) : mirror);
     return ground.mul(mix(vec3(1), vec3(0.5, 0.58, 0.68), plan.b.mul(0.75))).mul(submerged(p, tex).mul(0.5).add(1));
   })() as N;
   m.normalNode = toView(face);

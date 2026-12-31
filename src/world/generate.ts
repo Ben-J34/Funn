@@ -11,7 +11,7 @@ export type Job =
   | { kind: 'noise'; size: number }
   /** RGBA. Normale puis relief. */
   | { kind: 'sand'; size: number }
-  /** Altitude, densité d'herbe (sous l'eau : calme, en négatif) et de jungle au centre des texels, trois nombres par texel. */
+  /** Altitude, densité d'herbe (sous l'eau et au ras d'elle : calme, en négatif) et de jungle au centre des texels, trois nombres par texel. */
   | { kind: 'depth'; size: number }
   /** Altitudes aux sommets d'une grille de `size` mailles de côté. */
   | { kind: 'ground'; size: number };
@@ -79,7 +79,8 @@ function relief(size: number): Float32Array {
   for (let j = 0, k = 0; j < size; j++) {
     for (let i = 0; i < size; i++, k += 3) {
       out[k] = heightAt(at(i), at(j));
-      out[k + 1] = out[k] < 0 ? -calm(at(i), at(j)) : meadow(at(i), at(j), out[k]);
+      // Le calme déborde un peu sur le rivage : la nappe d'eau y monte aussi peu que devant.
+      out[k + 1] = (out[k] < 0.6 && -calm(at(i), at(j))) || meadow(at(i), at(j), out[k]);
       out[k + 2] = jungle(at(i), at(j), out[k]);
     }
   }
