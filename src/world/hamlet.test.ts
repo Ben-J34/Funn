@@ -153,7 +153,7 @@ it.each([7, 40, 47, 48, 57])('tient chacun à son métier le jour, et tous au fe
     }
   }
   expect(fishing).toBeGreaterThan(20);
-  expect(s.of('charpentier').signs).toContain('tranche');
+  expect(s.of('charpentier').signs).toContain('taille');
   expect(s.of('semeuse').signs).toContain('ramasser');
   s.clock.night = true;
   s.live(110);

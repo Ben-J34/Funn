@@ -126,10 +126,18 @@ const LACKS: Record<Comfort, string> = {
   eau: 'creuse du geste un trou très profond, puis boit dans sa main vide',
   feu: 'tend ses paumes vers un feu qui n’est pas là, et frissonne exprès',
   table: 'compte ce qu’il y a au grenier : toujours la même chose, sur un seul doigt',
-  lampe: 'marche à tâtons, les yeux fermés, et rit en se cognant dans la nuit',
-  champ: 'suit du doigt une ligne qui descend, longue, jusqu’à la terre des semis',
-  betes: 'imite un bêlement, puis un battement d’ailes, et dessine un cercle au sol',
+  lampe: 'plisse les yeux, la main au front, comme en pleine nuit, et ne voit pas ses propres pieds',
+  champ: 'suit du doigt un chemin d’eau qui descendrait, de loin, jusqu’à la terre des semis',
+  betes: 'tend une poignée d’herbe à une bête qui n’est pas là, et bêle tout doucement',
 };
+
+/** Le geste qui va avec chaque manque, chaque pièce, chaque contentement : ce que disent les mots se voit d'abord. */
+const LACK: Record<Comfort, Sign> = { eau: 'creuse', feu: 'chauffe', table: 'compte', lampe: 'visiere', champ: 'designe', betes: 'tendre' };
+const PIECE: Record<Piece, Sign> = { ossature: 'dresse', toit: 'toit', mur: 'etend', litiere: 'dort', porte: 'etend', torchis: 'petrit', epais: 'etend', etanche: 'colle', pierre: 'frappe', couleurs: 'etend' };
+const SHOW: Partial<Record<Role, Sign>> = { manche: 'grand', lien: 'noue', nappe: 'etend', dur: 'frappe', terre: 'petrit', poix: 'colle' };
+const CONTENT: Record<Guest, Sign> = { passeur: 'grand', semeuse: 'tendre', charpentier: 'tendre', potiere: 'coeur', pisteur: 'designe', tisseuse: 'noue' };
+/** Un geste, ce qu'on en comprend, et le lieu qu'il désigne ensuite ; `calm` : il ne demande rien. */
+export interface Mime { sign: Sign; text: string; where?: 'grenier' | 'chantier' | 'mer' | 'terre'; calm?: boolean }
 
 export type Want = 'grenier' | 'vivres' | 'toit' | 'metier';
 
@@ -575,30 +583,30 @@ export class Hamlet {
   }
 
   /** Ce que montrent ses mains quand on le salue. */
-  mime(who: Guest | KinId, s: Site, days = this.seen): { sign: Sign; text: string } {
+  mime(who: Guest | KinId, s: Site, days = this.seen): Mime {
     const he = isShe(who) ? 'Elle' : 'Il', want = this.want(s);
-    if (this.hungry || (s.store && food(s.store) < this.people)) return { sign: 'mange', text: `${he} porte ses doigts à sa bouche, puis montre le grenier. Il sonne creux.` };
-    if (who === 'passeur' && !s.jetty) return { sign: 'non', text: 'Il montre l’eau, puis ses pieds mouillés. Le ponton lui manque.' };
+    if (this.hungry || (s.store && food(s.store) < this.people)) return { sign: 'mange', where: 'grenier', text: `${he} porte ses doigts à sa bouche, puis montre le grenier. Il sonne creux.` };
+    if (who === 'passeur' && !s.jetty) return { sign: 'non', where: 'mer', text: 'Il secoue la tête, puis montre l’eau. Il a les pieds mouillés : le ponton lui manque.' };
     if (who === 'semeuse' && !s.plots.length) return { sign: 'petrit', text: 'Elle pétrit le vide : il n’y a plus de terre ouverte.' };
-    if (who === 'semeuse' && !s.well) return { sign: 'souffle', text: 'Elle montre la terre claire, puis un trou qu’elle creuse du geste, très profond.' };
-    if (who === 'charpentier' && !s.bench) return { sign: 'tranche', text: 'Il frappe le vide du tranchant de la main : il cherche son établi.' };
+    if (who === 'semeuse' && !s.well) return { sign: 'creuse', where: 'terre', text: 'Elle creuse du geste un trou très profond, puis montre la terre claire, trop sèche.' };
+    if (who === 'charpentier' && !s.bench) return { sign: 'frappe', text: 'Il cogne du poing dans sa paume, comme sur du bois : il cherche son établi.' };
     if (who === 'potiere' && !s.kiln) return { sign: 'souffle', text: 'Elle souffle sur des braises absentes, et ouvre ses mains pleines d’argile sèche. Il n’y a plus de four.' };
-    if (who === 'pisteur' && !s.smoke) return { sign: 'non', text: 'Il montre sa prise, puis le ciel vide. Rien ne fume, rien ne se gardera.' };
+    if (who === 'pisteur' && !s.smoke) return { sign: 'non', text: 'Il secoue la tête, la main levée vers le ciel vide. Rien ne fume, rien ne se gardera.' };
     if (who === 'tisseuse' && !s.pen) return { sign: 'noue', text: 'Elle file du vide entre deux doigts, puis dessine un cercle au sol. L’enclos lui manque.' };
-    if (this.bundle) return { sign: 'tendre', text: `${he} montre les fagots noués, puis toi, puis le village tout autour : où ?` };
-    if (this.yard?.down) return { sign: 'dresse', text: `${he} défait un nœud invisible, et rattrape avec soin ce qui tombe.` };
+    if (this.bundle) return { sign: 'demande', text: `${he} montre les fagots noués, puis toi, puis le village tout autour : où ?` };
+    if (this.yard?.down) return { sign: 'noue', text: `${he} défait un nœud invisible, et rattrape avec soin ce qui tombe.` };
     if (this.yard) {
       const [need] = missing(this.seed, this.yard);
-      return need ? { sign: 'dresse', text: `${he} montre le chantier, puis ${HOLDS[need[0]] ?? 'ses mains vides'}.` } : { sign: 'dresse', text: `${he} crache dans ses mains et te tend un bout de corde. Tout est là : il n’y a plus qu’à hisser.` };
+      return need ? { sign: SHOW[need[0]] ?? 'demande', where: 'chantier', text: `${he} ${HOLDS[need[0]] ?? 'ouvre ses mains vides'}, puis montre le chantier.` } : { sign: 'dresse', where: 'chantier', text: `${he} crache dans ses mains et te tend un bout de corde. Tout est là : il n’y a plus qu’à hisser.` };
     }
-    if (this.vogue && this.vogue.era >= 2 && proud(this.seed, this.vogue, who, days)) return { sign: 'coeur', text: boast(this.vogue.era, isShe(who)) };
+    if (this.vogue && this.vogue.era >= 2 && proud(this.seed, this.vogue, who, days)) return { sign: 'grand', calm: true, text: boast(this.vogue.era, isShe(who)) };
     const yard = who === 'charpentier' && s.bench ? s.yard?.(want === 'toit') : null;
-    if (yard) return { sign: 'dresse', text: YARD[yard] };
+    if (yard) return { sign: PIECE[yard], text: YARD[yard] };
     const have = comforts(s, days), lack = COMFORTS.find((c) => !have.includes(c));
-    if (this.folk.length >= HAMLET && who !== 'charpentier' && have.length < COSY && lack) return { sign: 'non', text: `${he} ${LACKS[lack]}.` };
-    if (want === 'toit') return { sign: 'dresse', text: `${he} dresse un poteau invisible, joint les mains en pointe, et compte sur ses doigts : une place de plus.` };
-    if (isKin(who)) return { sign: 'coeur', text: `${he} ${CRAFT[this.face(who).trades[1]]}. Cela, on le lui a appris ailleurs.` };
-    return { sign: 'coeur', text: { passeur: 'Il montre le large, écarte les mains, un peu trop : le poisson était grand comme ça.', semeuse: 'Elle ouvre la main. Trois graines, et de la terre sous les ongles.', charpentier: 'Il passe le pouce sur une planche, et te la fait toucher. Elle est lisse.', potiere: 'Elle fait sonner un pot de l’ongle, l’oreille contre la panse. Il chante juste.', pisteur: 'Il pose deux doigts dans une trace, puis les tend vers les collines. Ils étaient quatre, ce matin.', tisseuse: 'Elle te passe un brin autour du poignet, le noue, et tire. Il tient.' }[who] };
+    if (this.folk.length >= HAMLET && who !== 'charpentier' && have.length < COSY && lack) return { sign: LACK[lack], text: `${he} ${LACKS[lack]}.` };
+    if (want === 'toit') return { sign: 'toit', text: `${he} joint les mains en pointe au-dessus de sa tête, puis te regarde : il faudrait une place de plus.` };
+    if (isKin(who)) return { sign: 'coeur', calm: true, text: `${he} ${CRAFT[this.face(who).trades[1]]}. Cela, on le lui a appris ailleurs.` };
+    return { sign: CONTENT[who], calm: true, text: { passeur: 'Il montre le large, écarte les mains, un peu trop : le poisson était grand comme ça.', semeuse: 'Elle ouvre la main. Trois graines, et de la terre sous les ongles.', charpentier: 'Il passe le pouce sur une planche, et te la fait toucher. Elle est lisse.', potiere: 'Elle fait sonner un pot de l’ongle, l’oreille contre la panse. Il chante juste.', pisteur: 'Il pose deux doigts dans une trace, puis les tend vers les collines. Ils étaient quatre, ce matin.', tisseuse: 'Elle te passe un brin autour du poignet, le noue, et tire. Il tient.' }[who] };
   }
 }
 

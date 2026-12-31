@@ -89,9 +89,9 @@ const ASKS: Partial<Record<Step, Role[]>> = {
 };
 const SHOWN: Partial<Record<Role, { sign: Sign; text: string }>> = {
   lame: { sign: 'tranche', text: 'passe le tranchant de sa main sur sa paume' }, vivre: { sign: 'mange', text: 'porte ses doigts réunis à sa bouche' },
-  dur: { sign: 'tranche', text: 'cogne son poing dans sa paume, trois fois' }, lien: { sign: 'noue', text: 'noue quelque chose d’invisible, et tire dessus' },
+  dur: { sign: 'frappe', text: 'cogne son poing dans sa paume, trois fois' }, lien: { sign: 'noue', text: 'noue quelque chose d’invisible, et tire dessus' },
   nappe: { sign: 'etend', text: 'lisse du plat des mains une étendue qui n’est pas là' }, manche: { sign: 'dresse', text: 'dresse devant soi une chose longue et droite' },
-  poix: { sign: 'colle', text: 'presse le pouce contre l’index, comme s’ils ne se décollaient plus' }, terre: { sign: 'petrit', text: 'pétrit le vide' },
+  poix: { sign: 'colle', text: 'presse ses paumes l’une contre l’autre, comme si elles ne se décollaient plus' }, terre: { sign: 'petrit', text: 'pétrit le vide' },
 };
 const DRAWN: Partial<Record<Step, string>> = {
   champ: 'trace des sillons du bout du pied', puits: 'dessine un trou, très profond', cabane: 'joint les mains en pointe au-dessus de sa tête', gens: 'montre des enfants, de plus en plus petits',

@@ -116,7 +116,7 @@ export class Folk extends Company<Anyone> {
   /** Salut du joueur : on répond, puis on mime ce qui manque. */
   greet(who: Who, days: number): Reply {
     const m = this.mind(who), r = this.meeting.greet(who, days);
-    m.host.answer(m, hello(this.friendly, false), r.sign);
+    m.host.answer(m, hello(this.friendly, false), r.sign, 'demande');
     this.show(m);
     return r;
   }
@@ -124,7 +124,10 @@ export class Folk extends Company<Anyone> {
   give(who: Who, matter: Matter): Reply {
     const m = this.mind(who), was = this.meeting.stage, r = this.meeting.give(who, matter);
     this.show(m);
-    m.host.answer(m, r.sign, r.back ? this.meeting.need(who).sign : null);
+    // Refusé : non de la tête, puis ce qu'il faudrait. Payé : ce qu'il lui faut ensuite.
+    if (r.back) m.host.answer(m, r.sign, this.meeting.need(who).sign, 'demande');
+    else if (r.taken || r.sign === 'recul') m.host.answer(m, r.sign);
+    else m.host.answer(m, 'non', r.sign, 'demande');
     if (r.back) {
       m.shown = this.meeting.ware(who).matter.key;
       m.person.carry(null);
@@ -133,6 +136,10 @@ export class Folk extends Company<Anyone> {
     return r;
   }
 
+  /** Méfiants, puis réservés, puis chez eux : cela se voit à leurs épaules. */
+  protected mood(): number {
+    return { guet: -1, accueil: 0.1, amitie: 1 }[this.meeting.stage];
+  }
   private get friendly(): boolean {
     return this.meeting.stage === 'amitie';
   }
@@ -401,7 +408,7 @@ export class Folk extends Company<Anyone> {
       add('filets', { ouvrage: 0.75 }, 1, with_(rack(), { long: 26, acts: ['noue', 'pince'] as Step['acts'] }));
     }
     if (who === 'vanniere') {
-      add('frondes', { ouvrage: 0.95 }, dry * 1.2, with_(edge(), { long: 12, acts: ['tranche'] as Step['acts'], tool: toolOf(who, this.eraOf(who)), take: BASES.fougere }), { ...own, long: 34, squat: 1, acts: ['noue', 'etend'], take: null });
+      add('frondes', { ouvrage: 0.95 }, dry * 1.2, with_(edge(), { long: 12, acts: ['taille'] as Step['acts'], tool: toolOf(who, this.eraOf(who)), take: BASES.fougere }), { ...own, long: 34, squat: 1, acts: ['noue', 'etend'], take: null });
       add('terre', { ouvrage: 0.75 }, 1, { ...own, long: 28, squat: 1, acts: ['petrit', 'essuie'] });
     }
     if (who === 'ancienne') {
@@ -427,8 +434,8 @@ export class Folk extends Company<Anyone> {
     // Il se tourne vers le lieu, le bras tendu, puis retourne à ses affaires.
     m.whim = null;
     m.chore = { it: { id: 'montrer', eases: { compagnie: 0.4 }, steps: [{ x: p.at.x, z: p.at.z, yaw, long: 5 }] }, step: 0, since: 0, until: 0, tries: 0 };
-    this.after(m, 1.1, () => p.play('designe'));
-    this.after(m, 4.4, () => p.play('oui'));
+    this.after(m, 0.9, () => p.play('designe', to));
+    this.after(m, 4.6, () => p.play('oui'));
     return true;
   }
 

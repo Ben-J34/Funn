@@ -135,6 +135,7 @@ it('vaque à ses affaires quand on s’approche, et ne s’arrête que si on lui
     expect(p.signs, `graine ${seed}`).not.toContain('salut');
     expect(spots.size, `graine ${seed}`).toBeGreaterThan(3);
     // On lui parle : elle s'arrête, se tourne, écoute.
+    p.signs.length = 0;
     s.folk.greet('vanniere', 3);
     s.stand(p.at.x + 1.6, p.at.z);
     s.live(4);
@@ -143,6 +144,12 @@ it('vaque à ses affaires quand on s’approche, et ne s’arrête que si on lui
     expect(Math.cos(p.at.yaw - Math.PI / 2), `graine ${seed}`).toBeGreaterThan(0.95);
     s.live(3);
     expect(Math.hypot(p.at.x - x, p.at.z - z)).toBeLessThan(0.1);
+    // Elle répond, montre ce qui manque, ouvre les mains. On reste planté là : elle le remontre.
+    s.live(3);
+    const need = s.folk.meeting.need('vanniere').sign;
+    expect(p.signs.slice(1, 3), `graine ${seed}`).toEqual([need, 'demande']);
+    s.live(6);
+    expect(p.signs.filter((g) => g === need), `graine ${seed}`).toHaveLength(2);
     // On s'en va : elle retourne à ce qu'elle faisait.
     s.stand(p.at.x + 12, p.at.z);
     for (let i = 0; i < 240 && !p.route.walking; i++) s.live(1);

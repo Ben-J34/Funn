@@ -8,17 +8,19 @@ import type { KinId } from '../survival/kin';
 import { bladeOf, garbOf, toolOf } from '../survival/customs';
 import { choose, ease, fond, grow, wants, type Chore, type Step, type Wants } from './agenda';
 import type { Person } from './people';
-import type { Gesture } from './signs';
+import { SIGNS, type Gesture } from './signs';
 import { seekWay } from './steer';
 import { HEARTH } from './grande';
 import { isle } from './isle';
 import { heightAt, slopeAt } from './terrain';
 import { FURNITURE } from './traces';
-import { between, dice, pick, reply, spell, talk, temper, type Temper } from './whims';
+import { between, dice, heed, pick, reply, spell, talk, temper, type Temper } from './whims';
 
 export interface Visitor { eye: THREE.Vector3; forward: THREE.Vector3; running: boolean; night: boolean; /** Pluie, de 0 à 1. */ rain?: number; /** Bêtes en vue : on les suit parfois des yeux. */ wild?: readonly THREE.Vector3[] }
 export type Solid = (x: number, z: number, reach: number) => boolean;
 export type Anyone = Who | Guest | KinId;
+/** Ce que montrent ses mains, l'un après l'autre : un geste, ou un lieu désigné du doigt. */
+export type Told = Gesture | { x: number; z: number };
 /** Quelqu'un qui te rejoint : seulement après que tu lui as parlé. */
 type Escort = 'suivre' | 'montrer';
 export interface Mind<S extends Anyone> {
@@ -32,6 +34,8 @@ export interface Mind<S extends Anyone> {
   idle: number; last: Gesture | null;
   /** Jusqu'à quand il t'écoute : nul tant que tu ne lui as rien dit. */
   patience: number; whim: Escort | null;
+  /** Ce qu'il vient de demander par gestes : il le remontre à qui reste planté là. */
+  plea: Told[] | null;
   /** Coup d'œil en cours, vers qui, et s'il t'a déjà vu. */
   glance: number; toward: THREE.Vector3 | null; noticed: boolean;
   /** Avec qui il cause, et jusqu'à quand ; `lead` mène la conversation. */
@@ -39,6 +43,8 @@ export interface Mind<S extends Anyone> {
   /** Où il est : chez lui, ou en visite. */
   host: Company<S>; visit: Visit | null; leaving: boolean }
 
+/** Secondes que prend un geste, pour qui ne se presse pas. */
+const lasting = (t: Told): number => SIGNS[typeof t === 'string' ? t : 'designe'].seconds;
 /** Portée d'une main tendue. */
 const REACH = 2.6;
 /** En s'éloignant autant, on met fin à la conversation. */
@@ -64,7 +70,7 @@ export abstract class Company<S extends Anyone> {
     return this.roster.map((m) => m.person);
   }
   protected join(person: Person<S>): Mind<S> {
-    const m: Mind<S> = { person, next: 0, shown: null, later: [], temper: temper(person.who), wants: wants(), chore: null, did: null, load: null, idle: 0, last: null, patience: 0, whim: null, glance: 0, toward: null, noticed: false, mate: null, until: 0, lead: false, met: 0, host: this, visit: null, leaving: false };
+    const m: Mind<S> = { person, next: 0, shown: null, later: [], temper: temper(person.who), wants: wants(), chore: null, did: null, load: null, idle: 0, last: null, patience: 0, whim: null, plea: null, glance: 0, toward: null, noticed: false, mate: null, until: 0, lead: false, met: 0, host: this, visit: null, leaving: false };
     this.minds.push(m);
     this.roster.push(m);
     return m;
@@ -188,13 +194,30 @@ export abstract class Company<S extends Anyone> {
     m.whim = null;
     m.person.route.stop();
     m.patience = this.time + between(9, 15);
+    m.plea = null;
     m.later.length = 0;
   }
-  /** Répond à qui lui parle : un geste, puis un autre. */
-  answer(m: Mind<S>, first: Gesture, then: Gesture | null = null): void {
+  /** Répond à qui lui parle, un geste après l'autre : sa réponse d'abord, puis ce qu'il a à dire. */
+  answer(m: Mind<S>, ...told: (Told | null)[]): void {
     this.attend(m);
-    const long = m.person.play(first);
-    if (then) this.after(m, long, () => m.person.play(then));
+    const all = told.filter((t) => t !== null);
+    if (all.includes('demande')) m.plea = all.slice(1);
+    this.recite(m, all);
+  }
+  /** Enchaîne ses gestes en se laissant le temps d'être compris. */
+  private recite(m: Mind<S>, all: Told[]): void {
+    let long = 0;
+    const tell = (t: Told) => (typeof t === 'string' ? m.person.play(t) : m.person.play('designe', t));
+    for (const [i, t] of all.entries()) {
+      const wait = long;
+      if (!i) long += tell(t);
+      else {
+        this.after(m, wait, () => m.patience && tell(t));
+        long += lasting(t) / 0.85;
+      }
+    }
+    m.idle = this.time + long + between(1.6, 3.2);
+    m.patience = Math.max(m.patience, this.time + long + between(6, 10));
   }
   /** Est-il avec toi ? Quand tu te tais ou que tu t'en vas, il retourne à ce qu'il faisait. */
   protected listening(m: Mind<S>, friend: boolean, night: boolean): boolean {
@@ -202,9 +225,16 @@ export abstract class Company<S extends Anyone> {
     const p = m.person, dx = this.eye.x - p.at.x, dz = this.eye.z - p.at.z, gap = Math.hypot(dx, dz);
     if (this.time < m.patience && gap < LEAVE) {
       p.face = Math.atan2(dx, dz);
+      if (p.busy || this.time < m.idle) return true;
+      // Tu restes là sans comprendre : il remontre, une fois. Sinon il attend, sans se figer.
+      const again = m.plea;
+      m.plea = null;
+      if (again) this.recite(m, again);
+      else m.idle = this.time + p.play(heed()) + between(2, 5);
       return true;
     }
     m.patience = 0;
+    m.plea = null;
     m.shown = null;
     this.bear(m);
     m.next = this.time + between(0.3, 1.2);
@@ -523,6 +553,9 @@ export abstract class Company<S extends Anyone> {
   }
 
   /** Ce qui était remis à plus tard, puis le mouvement de chacun. */
+  /** Comment il se tient devant toi : de −1, sur ses gardes, à 1, chez lui. */
+  protected abstract mood(m: Mind<S>): number;
+
   protected animate(dt: number, v: Visitor): void {
     this.toil = 0;
     // Chacun son tour : une longue recherche ne fait pas attendre les autres.
@@ -535,6 +568,7 @@ export abstract class Company<S extends Anyone> {
       if (m.person.group.visible) {
         grow(m.wants, m.person.who, dt);
         this.watchful(m, v.wild ?? []);
+        m.person.mood = this.mood(m);
       }
       const { at, route } = m.person;
       // Quelqu'un piétine devant lui : il va voir ailleurs.

@@ -20,7 +20,7 @@ export interface Leg { thigh: number; shin: number; foot: number; toes: number; 
 export interface Pose { /** Affaissement du bassin, et son glissement vers la jambe qui porte, en mètres. */ sink: number; shift: number; left: Leg; right: Leg; /** Pas en cours, de -1 (pied droit devant) à 1 (pied gauche devant). */ swing: number }
 /** Où est le corps. */
 export interface Spot { x: number; z: number; yaw: number }
-interface Foot extends Spot { /** Parti d'où ; avancée du pas, de 0 à 1 ; nul s'il est posé. */ from: Spot; t: number | null; /** Hauteur et bascule de ce pas : entières en marche, moindres pour un piétinement. */ zeal: number }
+interface Foot extends Spot { /** Parti d'où ; avancée du pas, de 0 à 1 ; nul s'il est posé. */ from: Spot; t: number | null; /** Hauteur et bascule de ce pas : entières en marche, moindres pour un piétinement. */ zeal: number; /** Un pas sur place. */ small: boolean }
 
 /** Part du cycle où le pied touche le sol. Au-dessus de la moitié : on marche, on ne court pas. */
 const DOWN = 0.61;
@@ -55,6 +55,7 @@ export class Stride {
   private readonly body: Spot = { x: 0, z: 0, yaw: 0 };
   readonly feet: [Foot, Foot] = [this.foot(), this.foot()];
   private walking = false;
+  private pacing = false;
   private sink = 0;
   private shift = 0;
   private placed = false;
@@ -62,18 +63,30 @@ export class Stride {
   /** `length` : distance parcourue en un cycle, soit deux pas, à bonne allure. */
   constructor(private readonly limbs: Limbs, readonly length: number) {}
 
+  /** À sa façon : pieds plus ou moins écartés, pointes vers le dehors, rebond. */
+  wide = 1;
+  toes = 0;
+  bob = 1;
+  /** Jambe qui porte à l'arrêt, de -1 (la droite) à 1 (la gauche) : l'autre pied s'avance un peu et s'ouvre. */
+  ease = 0;
+
   private foot(): Foot {
-    return { x: 0, z: 0, yaw: 0, from: { x: 0, z: 0, yaw: 0 }, t: null, zeal: 0 };
+    return { x: 0, z: 0, yaw: 0, from: { x: 0, z: 0, yaw: 0 }, t: null, zeal: 0, small: false };
   }
   /** Place d'un pied sous le corps, `ahead` mètres devant lui. */
   private under(i: number, { x, z, yaw }: Spot, ahead: number, narrow: number): Spot {
     const side = (i ? -1 : 1) * this.limbs.width * narrow, s = sin(yaw), c = cos(yaw);
     return { x: x + s * ahead + c * side, z: z + c * ahead - s * side, yaw };
   }
+  /** Où se tient ce pied, à l'arrêt. */
+  private rest(i: number, at: Spot): Spot {
+    const out = i ? -1 : 1, free = clamp(-this.ease * out), yaw = at.yaw + out * (this.toes + free * 0.24), p = this.under(i, at, free * 0.07, this.wide * (1 + free * 0.22));
+    return { x: p.x, z: p.z, yaw };
+  }
   /** Debout, les deux pieds sous soi. */
   stand(at: Spot): void {
     Object.assign(this.body, { x: at.x, z: at.z, yaw: at.yaw });
-    this.feet.forEach((f, i) => Object.assign(f, this.under(i, at, 0, 1), { t: null }));
+    this.feet.forEach((f, i) => Object.assign(f, this.rest(i, at), { t: null }));
     this.amount = this.speed = this.surge = this.sink = this.shift = 0;
     this.walking = false;
     this.placed = true;
@@ -101,27 +114,31 @@ export class Stride {
     this.walking = go;
     this.amount = toward(this.amount, go ? clamp(this.speed / 0.75, 0.35, 1) : 0, go ? 5 : 4, dt);
     if (this.amount < 0.004 && !go) this.amount = 0;
-    if (go) this.pace(gone, turned);
-    else this.settle(dt, at);
+    const swap = go !== this.pacing;
+    this.pacing = go;
+    if (go) this.pace(gone, turned, swap);
+    else this.settle(dt, at, swap);
   }
 
   /** En marche : l'horloge du pas dit quel pied est en l'air, et où il en est. */
-  private pace(gone: number, turned: number): void {
+  private pace(gone: number, turned: number, swap: boolean): void {
     const { reach, body } = this;
     this.phase = (this.phase + gone / reach) % 1;
     this.feet.forEach((f, i) => {
       const p = (this.phase + (i ? 0.5 : 0)) % 1;
       if (p < DOWN) {
-        if (f.t !== null) this.land(f, this.under(i, body, AHEAD * reach * DOWN - p * reach, 0.72));
+        if (f.t !== null) this.land(f, this.under(i, body, AHEAD * reach * DOWN - p * reach, 0.72 * this.wide));
         return;
       }
       const t = (p - DOWN) / (1 - DOWN);
-      if (f.t === null) f.from = { x: f.x, z: f.z, yaw: f.yaw };
+      if (f.t === null) Object.assign(f, { from: { x: f.x, z: f.z, yaw: f.yaw }, small: false });
       f.t = t;
       f.zeal = max(f.zeal * 0.9, this.amount);
       // Le corps aura encore avancé, et tourné, quand le pied touchera.
       const left = (1 - t) * (1 - DOWN) * reach, yaw = body.yaw + clamp(turned * (left / max(0.3, this.speed)) * 0.7, -0.5, 0.5);
-      const to = this.under(i, { x: body.x + sin(yaw) * left, z: body.z + cos(yaw) * left, yaw }, AHEAD * reach * DOWN, 0.72);
+      const to = this.under(i, { x: body.x + sin(yaw) * left, z: body.z + cos(yaw) * left, yaw }, AHEAD * reach * DOWN, 0.72 * this.wide);
+      to.yaw += (i ? -1 : 1) * this.toes * 0.6;
+      if (swap) this.resume(f, to, smooth(t));
       this.carry(f, to, smooth(t));
     });
   }
@@ -130,6 +147,11 @@ export class Stride {
     f.z = f.from.z + (to.z - f.from.z) * k;
     f.yaw = f.from.yaw + wrap(to.yaw - f.from.yaw) * k;
   }
+  /** On change d'avis en plein pas : le pied repart d'où il est, sans sauter, vers sa nouvelle place. */
+  private resume(f: Foot, to: Spot, k: number): void {
+    const left = max(0.04, 1 - k);
+    f.from = { x: to.x + (f.x - to.x) / left, z: to.z + (f.z - to.z) / left, yaw: to.yaw + wrap(f.yaw - to.yaw) / left };
+  }
   /** Le pied se pose, à la place promise : presque celle où il est déjà. */
   private land(f: Foot, to: Spot): void {
     if (hypot(f.x - to.x, f.z - to.z) < 0.03) Object.assign(f, { x: to.x, z: to.z });
@@ -137,11 +159,12 @@ export class Stride {
   }
 
   /** À l'arrêt : finir le pas commencé, ramener l'autre pied, et rien de plus tant qu'on est d'aplomb. */
-  private settle(dt: number, at: Spot): void {
-    const homes = this.feet.map((_, i) => this.under(i, at, 0, 1)), off = this.feet.map((f, i) => hypot(f.x - homes[i].x, f.z - homes[i].z) + abs(wrap(f.yaw - at.yaw)) * 0.16);
+  private settle(dt: number, at: Spot, swap: boolean): void {
+    const homes = this.feet.map((_, i) => this.rest(i, at)), off = this.feet.map((f, i) => hypot(f.x - homes[i].x, f.z - homes[i].z) + abs(wrap(f.yaw - homes[i].yaw)) * 0.16);
     const up = this.feet.findIndex((f) => f.t !== null);
     this.feet.forEach((f, i) => {
       if (f.t !== null) {
+        if (swap) this.resume(f, homes[i], glide(f.t));
         f.t = min(1, f.t + dt / SHUFFLE);
         // De là où il est vers sa place : la fin du trajet, étirée sur ce qui reste.
         const k = glide(f.t);
@@ -150,6 +173,7 @@ export class Stride {
       } else if (up < 0 && off[i] > (off[1 - i] > off[i] ? 9 : 0.085)) {
         f.from = { x: f.x, z: f.z, yaw: f.yaw };
         f.t = 0;
+        f.small = true;
         f.zeal = clamp(off[i] * 2.2, 0.25, 0.7);
       }
     });
@@ -165,7 +189,7 @@ export class Stride {
   /** Comment le pied est penché : positif, talon levé. */
   private pitch(i: number): number {
     const f = this.feet[i];
-    if (f.t !== null) return (PUSH * (1 - ramp(f.t, -0.12, 0.72)) / (1 - ramp(0, -0.12, 0.72)) - STRIKE * ramp(f.t, 0.45, 1)) * f.zeal * (this.walking ? 1 : 0.6);
+    if (f.t !== null) return (PUSH * (1 - ramp(f.t, -0.12, 0.72)) / (1 - ramp(0, -0.12, 0.72)) - STRIKE * ramp(f.t, 0.45, 1)) * f.zeal * (f.small ? 0.6 * ramp(f.t, 0, 0.3) : 1);
     if (!this.walking) return 0;
     const t = ((this.phase + (i ? 0.5 : 0)) % 1) / DOWN;
     // Il déroule du talon à la plante, puis pousse. Le premier pas n'a pas de talon à poser.
@@ -176,11 +200,12 @@ export class Stride {
   /**
    * `floor(x, z)` : hauteur du sol sous un pied, comptée depuis `y`, celle du corps.
    * `crouch` : genoux pliés, en mètres ; `back` : bassin reculé d'autant, pour garder l'équilibre.
+   * `aside` : bassin porté vers sa gauche, en mètres ; `tilt` : hanche gauche plus haute que la droite, en radians.
    */
-  pose(dt: number, floor: (x: number, z: number) => number = () => 0, crouch = 0, back = 0): Pose {
+  pose(dt: number, floor: (x: number, z: number) => number = () => 0, crouch = 0, back = 0, aside = 0, tilt = 0): Pose {
     const { hip: rest, knee: bent, ankle, width } = this.limbs, hip = [rest[0], rest[1] - back], knee = [bent[0], bent[1] - back], { body, amount: k } = this;
-    const L1 = hypot(knee[0] - hip[0], knee[1] - hip[1]), L2 = hypot(ankle[0] - knee[0], ankle[1] - knee[1]);
-    const a1 = atan2(knee[1] - hip[1], hip[0] - knee[0]), a2 = atan2(ankle[1] - knee[1], knee[0] - ankle[0]);
+    const L1 = hypot(knee[0] - hip[0], knee[1] - hip[1]), L2 = hypot(ankle[0] - bent[0], ankle[1] - bent[1]);
+    const a1 = atan2(knee[1] - hip[1], hip[0] - knee[0]), a2 = atan2(ankle[1] - bent[1], bent[0] - ankle[0]);
     const s = sin(body.yaw), c = cos(body.yaw), feet = this.feet.map((f, i) => {
       // La bascule suit sa consigne de près : aucun changement d'allure ne la fait sauter.
       const pitch = (this.tilt[i] = dt > 0 ? toward(this.tilt[i], this.pitch(i), 30, dt) : this.pitch(i));
@@ -189,15 +214,15 @@ export class Stride {
     });
     // Le bassin ondule : haut quand une seule jambe porte, bas quand les deux se partagent le poids.
     const full = (L1 + L2) * 0.9985, wave = this.walking ? 0.5 + 0.5 * cos(this.phase * 4 * PI + 0.4) : 0.3, stretch = AHEAD * DOWN * this.reach;
-    let need = max(crouch, k * (0.005 + (full - sqrt(full ** 2 - stretch ** 2)) * wave * 0.45));
+    let need = max(crouch, k * (0.005 + (full - sqrt(full ** 2 - stretch ** 2)) * wave * 0.45 * this.bob));
     // Un creux, une marche, un arrêt pieds écartés : on descend autant qu'il faut.
-    for (const f of feet) if (f.down) need = max(need, hip[0] - f.y - sqrt(max(0.01, (full * 1.012) ** 2 - (f.z - hip[1]) ** 2)));
+    const rise = feet.map((_, i) => (i ? -1 : 1) * width * sin(tilt));
+    for (const [i, f] of feet.entries()) if (f.down) need = max(need, hip[0] + rise[i] - f.y - sqrt(max(0.01, (full * 1.012) ** 2 - (f.z - hip[1]) ** 2)));
     this.sink = dt > 0 ? toward(this.sink, need, 16, dt) : need;
     const load = feet.map((f) => (f.down ? 1 : 0)), lean = (feet[0].x * load[0] + feet[1].x * load[1]) / max(1, load[0] + load[1]);
-    this.shift = dt > 0 ? toward(this.shift, clamp(lean * 0.3, -0.026, 0.026), 7, dt) : 0;
-    const top = hip[0] - this.sink;
+    this.shift = dt > 0 ? toward(this.shift, clamp(lean * 0.3, -0.026, 0.026) + aside, 7, dt) : 0;
     const [left, right] = feet.map((f, i): Leg => {
-      const dz = f.z - hip[1], dy = top - f.y, d = supple(hypot(dz, dy), full), aim = atan2(dz, dy);
+      const dz = f.z - hip[1], dy = hip[0] - this.sink + rise[i] - f.y, d = supple(hypot(dz, dy), full), aim = atan2(dz, dy);
       const open = Math.acos(clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1));
       const t1 = aim + open, t2 = atan2(aim === 0 && !open ? 0 : d * sin(aim) - L1 * sin(t1), d * cos(aim) - L1 * cos(t1));
       const thigh = a1 - t1, shin = a2 - t2 - thigh;

@@ -101,3 +101,33 @@ it('pose chaque pied à la hauteur du sol', () => {
   expect(Math.abs(joints(p, p.left).ankle[0] - limbs.ankle[0] - 0.12)).toBeLessThan(0.02);
   expect(Math.abs(joints(p, p.right).ankle[0] - limbs.ankle[0] + 0.05)).toBeLessThan(0.02);
 });
+
+it('se tient sur une jambe à l’arrêt, change d’appui sans glisser, et penche le bassin sans allonger la jambe', () => {
+  const s = new Stride(limbs, 1.1), at: Spot = { x: 0, z: 0, yaw: 0 }, last: (Spot | null)[] = [null, null];
+  s.stand(at);
+  for (let t = 0; t < 8; t += DT) {
+    s.ease = t < 4 ? 1 : -1;
+    s.update(DT, at);
+    const p = s.pose(DT, () => 0, 0, 0, s.ease * 0.03, s.ease * 0.06);
+    s.feet.forEach((f, i) => {
+      if (f.t === null && last[i]) expect(Math.hypot(f.x - last[i]!.x, f.z - last[i]!.z)).toBeLessThan(0.004);
+      last[i] = f.t === null ? { x: f.x, z: f.z, yaw: f.yaw } : null;
+    });
+    for (const leg of [p.left, p.right]) expect(Object.values(leg).every((v) => typeof v === 'boolean' || Number.isFinite(v))).toBe(true);
+    // Le pied libre passe devant l'autre, et s'ouvre.
+    if (t > 3.5 && t < 4) expect([s.feet[1].z > s.feet[0].z + 0.04, s.feet[1].yaw < -0.1]).toEqual([true, true]);
+  }
+  expect(s.feet[0].z).toBeGreaterThan(s.feet[1].z + 0.04);
+});
+
+it('garde les pieds au sol quand on s’accroupit, bassin reculé', () => {
+  for (const crouch of [0.1, 0.25, 0.4, 0.5]) {
+    const s = new Stride(limbs, 1.1), at: Spot = { x: 0, z: 0, yaw: 0 };
+    s.stand(at);
+    s.update(DT, at);
+    const p = s.pose(0, () => 0, crouch, crouch * 0.42), a = joints(p, p.left);
+    expect(a.ankle[0], `${crouch}`).toBeCloseTo(limbs.ankle[0], 2);
+    expect(a.ankle[1] - crouch * 0.42).toBeCloseTo(limbs.ankle[1], 2);
+    expect(p.left.shin).toBeGreaterThan(0);
+  }
+});

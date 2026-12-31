@@ -7,14 +7,14 @@ import { isTool } from '../craft/sort';
 import { huesOf, toolOf } from '../survival/customs';
 import { isDread, isGift, type Sign } from '../survival/meeting';
 import { visitAt } from '../survival/ties';
-import { betterment, COSY, GUESTS, HAMLET, Hamlet, comforts, isShe, REACH, stores, type Better, type Guest, type Piece, type Site, type Village } from '../survival/village';
+import { betterment, COSY, GUESTS, HAMLET, Hamlet, comforts, isShe, REACH, stores, type Better, type Guest, type Mime, type Piece, type Site, type Village } from '../survival/village';
 import { isKin, lookalike, outing, rankOf, rootOf, type KinId, type Relative } from '../survival/kin';
 import { kindAt, missing, PORT, STAKES, DONE, TITLES, type WorkKind } from '../survival/works';
 import type { Role } from '../craft/plans';
 import { Landmarks, SPAN } from './landmarks';
 import type { Camp, Structure } from './camp';
 import type { Chore, Step } from './agenda';
-import { Company, SQUAT, type Anyone, type Mind, type Solid, type Visitor } from './company';
+import { Company, SQUAT, type Anyone, type Mind, type Solid, type Told, type Visitor } from './company';
 import type { Folk } from './folk';
 import type { Items } from './items';
 import type { Person } from './people';
@@ -802,9 +802,9 @@ export class Settlers extends Company<Anyone> {
       add('recolte', { ouvrage: 0.9 }, 1, [bed, { long: 14, acts: ['ramasser'], take: BASES.igname }], [store, { long: 5, acts: ['ramasser'], take: null }]);
     } else if (who === 'charpentier') {
       const bench = of('atelier')[0], at = bench && (by(bench, 0.35, 0.86) ?? by(bench, -0.45, 0.86));
-      add('etabli', { ouvrage: 0.8 }, 1.1, [at, { long: 28, acts: ['cogne', 'tranche'], tool }]);
+      add('etabli', { ouvrage: 0.8 }, 1.1, [at, { long: 28, acts: ['cogne', 'taille'], tool }]);
       const wood = this.corner(heart.x, heart.z, 9, 18, (x, z) => !this.taken(x, z, m)), house = any(this.around.filter((s) => kindOf(s.matter)));
-      add('bois', { ouvrage: 0.9 }, dry, [wood && { ...wood, yaw: Math.atan2(wood.x - heart.x, wood.z - heart.z) }, { long: 12, acts: ['cogne'], tool, take: BASES.bois }], [at, { long: 12, acts: ['cogne', 'tranche'], tool, take: null }]);
+      add('bois', { ouvrage: 0.9 }, dry, [wood && { ...wood, yaw: Math.atan2(wood.x - heart.x, wood.z - heart.z) }, { long: 12, acts: ['cogne'], tool, take: BASES.bois }], [at, { long: 12, acts: ['cogne', 'taille'], tool, take: null }]);
       const raw = (this.works() ?? this.finish())?.s;
       if (raw) add('chantier', { ouvrage: 1 }, dry * 1.5, [at, { long: 6, acts: ['ramasser'], take: BASES.bois }], [this.beside(raw.x, raw.z, 2.1), { long: 24, acts: ['cogne', 'cogne', 'dresse'], tool, take: null }]);
       if (house) add('toits', { ouvrage: 0.85 }, 0.9, [this.beside(house.x, house.z, 1.9), { long: 18, acts: ['cogne', 'dresse', 'visiere'], tool }]);
@@ -823,7 +823,7 @@ export class Settlers extends Company<Anyone> {
     } else if (who === 'tisseuse') {
       const pen = this.around.find((s) => s.matter.plan === 'enclos'), door = any(this.around.filter((s) => kindOf(s.matter)));
       add('tissage', { ouvrage: 0.85, compagnie: 0.15 }, 1.5, [(door && by(door, 1.2, 2.2)) ?? fire, { long: 34, squat: 1, acts: ['noue', 'pince', 'etend'] }]);
-      add('liens', { ouvrage: 0.8 }, dry, [tie(this.corner(heart.x, heart.z, 8, 18, (x, z) => !this.taken(x, z, m))), { long: 10, acts: ['tranche'], tool, take: BASES.liane }], [store, { long: 7, acts: ['noue'], take: null }]);
+      add('liens', { ouvrage: 0.8 }, dry, [tie(this.corner(heart.x, heart.z, 8, 18, (x, z) => !this.taken(x, z, m))), { long: 10, acts: ['taille'], tool, take: BASES.liane }], [store, { long: 7, acts: ['noue'], take: null }]);
       if (pen) add('betes', { ouvrage: 0.7, compagnie: 0.4 }, dry, [this.beside(pen.x, pen.z, PEN.r + 0.45), { long: 16, acts: ['tendre', 'hanches'] }]);
     }
     const { yard: works, seed } = this.rules;
@@ -893,7 +893,7 @@ export class Settlers extends Company<Anyone> {
     if (!there || m.whim === 'suivre') return true;
     m.whim = null;
     m.next = this.time + 5;
-    if (!m.visit) p.play(this.rules.mime(p.who as Villager, this.site!).sign);
+    if (!m.visit) m.host.answer(m, ...this.told(this.rules.mime(p.who as Villager, this.site!)));
     return true;
   }
 
@@ -910,17 +910,32 @@ export class Settlers extends Company<Anyone> {
   greet(who: Villager): string {
     const m = this.mind(who);
     if (this.time < this.sulk) return this.shyly(who);
-    const { sign, text } = this.plea(who) ?? this.rules.mime(who, this.site!);
-    m.host.answer(m, hello(true, false), sign);
-    return text;
+    const said = this.plea(who) ?? this.rules.mime(who, this.site!);
+    m.host.answer(m, hello(true, false), ...this.told(said));
+    return said.text;
+  }
+  /** Ses gestes, dans l'ordre : ce qu'il mime, le lieu dont il parle, puis, s'il lui manque quelque chose, ses paumes ouvertes vers toi. */
+  private told({ sign, where, calm }: Mime): Told[] {
+    const { heart, rules } = this, yard = rules.yard, bed = this.around.find((s) => s.crop), mine = this.around.find((s) => s.matter.plan === 'ponton');
+    const to = where === 'grenier' ? heart : where === 'chantier' ? yard : where === 'terre' ? bed : where === 'mer' ? (mine ?? { x: this.shoreward().x, z: this.shoreward().z }) : null;
+    return [sign, ...(to ? [{ x: to.x, z: to.z }] : []), ...(calm || sign === 'demande' ? [] : ['demande' as const])];
+  }
+  /** Du côté de l'eau, vu du grenier. */
+  private shoreward(): { x: number; z: number } {
+    const { x, z } = this.heart!, d = Math.hypot(x, z) || 1;
+    return { x: x + (x / d) * 60, z: z + (z / d) * 60 };
+  }
+  /** Blessés, ils gardent leurs distances ; ceux d'une autre île sont un peu réservés. */
+  protected mood(m: Mind<Anyone>): number {
+    return this.time < this.sulk ? -0.8 : m.visit || (isKin(m.person.who as Villager) && isCaller(rankOf(m.person.who as KinId))) ? 0.2 : 0.9;
   }
 
   /** Ce que montre quelqu'un d'une autre île : ce qui manque chez lui ; null si c'est quelqu'un d'ici. */
-  private plea(who: Villager): { sign: Sign; text: string } | null {
+  private plea(who: Villager): Mime | null {
     const call = this.sail?.call;
     if (!isKin(who) || !isCaller(rankOf(who)) || !call) return null;
     const { seed, towns, aided } = this.rules, he = isShe(who) ? 'Elle' : 'Il', lack = lackOf(seed, call, towns);
-    return aided === call.day ? { sign: 'coeur', text: `${he} pose la paume sur son cœur, puis montre la proue de sa pirogue. Là-bas, on saura.` } : { sign: lack.sign, text: `${he} montre l’horizon, ${lack.text}.` };
+    return aided === call.day ? { sign: 'coeur', calm: true, text: `${he} pose la paume sur son cœur, puis montre la proue de sa pirogue. Là-bas, on saura.` } : { sign: lack.sign, text: `${he} montre l’horizon, ${lack.text}.` };
   }
   /** Tendre une chose à qui vient d'ailleurs : il ne prend que ce qui manque chez lui, et ne repart pas sans rien rendre. */
   private oblige(who: Villager, matter: Matter): Answer {

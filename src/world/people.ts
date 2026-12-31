@@ -6,10 +6,13 @@ import type { Garb } from '../survival/customs';
 import type { Matter } from '../craft/matter';
 import type { Who } from '../survival/meeting';
 import type { Guest } from '../survival/village';
-import { rootOf, type KinId, type Relative } from '../survival/kin';
+import type { KinId, Relative } from '../survival/kin';
 import { HairMaterial, SkinMaterial, strandShift } from './flesh';
 import { gain } from './materials';
-import { HOLDING, SIGNS, armsAt, type Gesture } from './signs';
+import { bearingOf, Weight, type Bearing } from './bearing';
+import { euler, reach, slerp, turned, toward, back as undo, facing, unit, type Quat, type Rig, type V3 } from './reach';
+import { REST, SIGNS, bodyAt, goalOf, handAt, score, type Gesture, type Moves } from './signs';
+import { statureOf, type Stature } from './stature';
 import { paintedCloth, paintedEye, paintedHair, paintedSkin, redraw, type Paints } from './portrait';
 import { bangles, girths, planted, stowed, strapped, type Girths } from './finery';
 import type { Items } from './items';
@@ -281,6 +284,11 @@ export class Person<S extends Soul = Soul> {
   /** Accroupi : de combien le bassin descend, en mètres. */
   squat = 0;
   private readonly stride: Stride;
+  /** Sa façon de se tenir et de marcher. */
+  private readonly manner: Bearing;
+  private readonly build: Stature;
+  /** Sur ses gardes (-1), ou à l'aise (1). */
+  mood = 0;
 
   /** Le corps au repos, déjà habillé : ses proches en sont tirés. */
   private readonly mould: THREE.Object3D;
@@ -298,6 +306,7 @@ export class Person<S extends Soul = Soul> {
   constructor(readonly who: S, scene: THREE.Object3D, dress: Wardrobe | Person, private readonly seed: number, private readonly range: number, kin?: Relative) {
     this.time = seed * 7;
     this.tall = kin?.tall ?? 1;
+    this.manner = bearingOf(who, seed);
     if (dress instanceof Person) {
       const { cloth, hair, skin } = kin!, { own } = this;
       own.cloth.set(...cloth);
@@ -313,9 +322,11 @@ export class Person<S extends Soul = Soul> {
       });
       this.mould = dress.mould;
       this.fit = dress.fit;
+      this.build = dress.build;
     } else {
       this.clothe(scene, dress);
       this.fit = girths(scene, this.bones);
+      this.build = statureOf(scene, this.bones);
       this.mould = clone(scene);
     }
     this.group.add(scene);
@@ -324,7 +335,8 @@ export class Person<S extends Soul = Soul> {
     this.fingers = { L: this.hand('L'), R: this.hand('R') };
     const spot = (name: string) => this.bones[name].getWorldPosition(new THREE.Vector3()), flat = (p: THREE.Vector3): [number, number] => [p.y, p.z];
     const hip = spot('upperleg01L'), foot = spot('footL');
-    this.stride = new Stride({ hip: flat(hip), knee: flat(spot('lowerleg01L')), ankle: flat(foot), ball: flat(spot('toesL')), width: foot.x }, (hip.y - foot.y) * 1.32);
+    this.stride = new Stride({ hip: flat(hip), knee: flat(spot('lowerleg01L')), ankle: flat(foot), ball: flat(spot('toesL')), width: foot.x }, (hip.y - foot.y) * 1.32 * this.manner.step);
+    Object.assign(this.stride, { wide: this.manner.stance * 0.74, toes: this.manner.toes, bob: this.manner.bob });
   }
 
   /** Ses matières, et la version lointaine de ses maillages. */
@@ -390,7 +402,7 @@ export class Person<S extends Soul = Soul> {
   }
   /** Un signe se fait la main libre : l'outil retourne à la ceinture le temps de le faire. */
   private get armed(): boolean {
-    return this.using && !!this.gear && (!this.sign || !!SIGNS[this.sign.kind].tool);
+    return this.using && !!this.gear && (!this.busy || !!SIGNS[this.sign!.kind].tool);
   }
 
   stand(x: number, z: number, yaw: number): this {
@@ -402,7 +414,7 @@ export class Person<S extends Soul = Soul> {
   }
 
   /** Marche, pivote, et pose les pieds. Renvoie l'ampleur du pas en cours. */
-  private walk(dt: number, blocked: Blocked, crouch: number): number {
+  private walk(dt: number, blocked: Blocked, crouch: number, aside: number, tilt: number): number {
     const { at, group, stride, bones: b } = this;
     this.route.update(at, dt, this.pace, blocked, this.face);
     stride.update(dt, at);
@@ -410,7 +422,7 @@ export class Person<S extends Soul = Soul> {
     const floor = Person.floor(at.x, at.z), y = Math.abs(floor - group.position.y) > 0.4 ? floor : ease(group.position.y, floor, 7, dt);
     group.position.set(at.x, y, at.z);
     group.rotation.y = at.yaw;
-    const pose = (this.gait = stride.pose(dt, (x, z) => Person.floor(x, z) - y, crouch, crouch * 0.42));
+    const pose = (this.gait = stride.pose(dt, (x, z) => Person.floor(x, z) - y, crouch, crouch * 0.42, aside, tilt));
     b.root.position.y = this.rest('root').y - pose.sink / this.tall;
     b.root.position.z = this.rest('root').z - (crouch * 0.42) / this.tall;
     for (const [k, leg] of [['L', pose.left], ['R', pose.right]] as const) {
@@ -444,34 +456,67 @@ export class Person<S extends Soul = Soul> {
     }
   }
 
-  /** Geste en cours. */
-  private sign: { kind: Gesture; t: number } | null = null;
-  private bow = 0;
-  private crouch = 0;
-  private nod = 0;
-  private shake = 0;
-  private readonly limbs = { L: { on: 0, at: Array<number>(7).fill(0) }, R: { on: 0, at: Array<number>(7).fill(0) } };
+  /** Geste en cours, ou le dernier fait : ses mains restent en place le temps de retomber. */
+  private sign: { kind: Gesture; t: number; seconds: number; tempo: number; score: ReturnType<typeof score>; aim: THREE.Vector3 | null; live: boolean } | null = null;
+  private readonly scores = new Map<Gesture, ReturnType<typeof score>>();
+  /** Ce que fait le corps, d'où il venait, et où l'on en est du passage de l'un à l'autre. */
+  private moves: Moves = STILL;
+  private before: Moves = STILL;
+  private blend = 1;
+  private readonly arm = { L: new Arm(), R: new Arm() };
+  /** Jambe qui porte, jusqu'à quand, et de combien le bassin s'y appuie. */
+  private leg = 0;
+  private shiftAt = 0;
+  private readonly aside = new Weight();
+  private readonly settle = new Weight();
+  private readonly guard = new Weight();
+  /** Un tirage stable : ses manies varient sans que rien d'autre n'en dépende. */
+  private some(n: number): number {
+    const v = Math.sin((this.time + n) * 12.9898 + this.seed * 78.233) * 43758.5453;
+    return v - Math.floor(v);
+  }
   private carried: THREE.Object3D | null = null;
 
-  /** Commence un geste. Renvoie sa durée. */
-  play(kind: Gesture): number {
-    this.sign = { kind, t: 0 };
-    return SIGNS[kind].seconds;
+  /** Commence un geste, vers un lieu s'il en désigne un. Renvoie sa durée. */
+  play(kind: Gesture, aim: { x: number; y?: number; z: number } | null = null): number {
+    const { seconds } = SIGNS[kind], tempo = this.manner.tempo * (0.94 + this.some(1) * 0.14);
+    let on = this.scores.get(kind);
+    if (!on) this.scores.set(kind, (on = score(kind, this.build.frame)));
+    let to = aim && new THREE.Vector3(aim.x, aim.y ?? Person.floor(aim.x, aim.z) + 0.6, aim.z);
+    if (!to && kind === 'designe') {
+      // Personne ne montre du doigt celui à qui il parle : quelque part au loin, sur le côté.
+      const a = this.at.yaw - 0.45 - this.some(2) * 0.7, p = this.group.position;
+      to = new THREE.Vector3(p.x + Math.sin(a) * 30, p.y + 3, p.z + Math.cos(a) * 30);
+    }
+    this.sign = { kind, t: 0, seconds, tempo, score: on, aim: to, live: true };
+    this.pass();
+    for (const s of ['L', 'R'] as const) this.arm[s].pass();
+    return seconds / tempo;
+  }
+  private pass(): void {
+    this.before = this.moves;
+    this.blend = 0;
   }
   get busy(): boolean {
-    return this.sign !== null;
+    return !!this.sign?.live;
   }
 
   /** Porte un objet dans la main gauche, à sa taille ; `null` pour la libérer. */
-  private readonly open = { L: 0, R: 0 };
   /** Phalanges et axe qui les redresse, pris sur la main au repos : la première phalange y est déjà un peu repliée vers la paume. */
-  private readonly fingers: Record<'L' | 'R', { bone: THREE.Bone; axis: THREE.Vector3 }[]>;
-  private hand(s: 'L' | 'R'): { bone: THREE.Bone; axis: THREE.Vector3 }[] {
-    return [2, 3, 4, 5].flatMap((n) => {
+  private readonly fingers: Record<'L' | 'R', { bone: THREE.Bone; axis: THREE.Vector3; n: number; bend: number; open: number }[]>;
+  private hand(s: 'L' | 'R'): { bone: THREE.Bone; axis: THREE.Vector3; n: number; bend: number; open: number }[] {
+    return [1, 2, 3, 4, 5].flatMap((n) => {
       const root = this.bones[`finger${n}-1${s}`], tip = this.bones[`finger${n}-2${s}`];
       if (!root || !tip) return [];
+      if (n === 1) {
+        // Le pouce ne se replie pas comme les autres : il passe devant la paume et vient barrer les doigts.
+        const first = this.bones[`finger2-1${s}`].position, last = this.bones[`finger5-1${s}`].position, along = tip.position.clone().normalize();
+        const over = last.clone().sub(first).normalize().multiplyScalar(0.7).add(new THREE.Vector3(s === 'L' ? -0.45 : 0.45, -0.55, 0)).normalize();
+        const axis = over.clone().cross(along).normalize(), most = over.angleTo(along);
+        return [{ bone: root, axis, n: 0, bend: most * 0.62, open: most * 0.18 }, { bone: tip, axis, n: 0, bend: most * 0.6, open: most * 0.18 }];
+      }
       const axis = tip.position.clone().cross(root.position).normalize();
-      return [{ bone: root, axis }, { bone: tip, axis }];
+      return [{ bone: root, axis, n: n - 1, bend: 1.6, open: 0.42 }, { bone: tip, axis, n: n - 1, bend: 1.85, open: 0.42 }];
     });
   }
   carry(object: THREE.Object3D | null): void {
@@ -488,10 +533,6 @@ export class Person<S extends Soul = Soul> {
     this.carried = holder;
   }
 
-  /** Sous un châle ou une vareuse, les bras bougent moins. */
-  private get stiff(): boolean {
-    return ['ancienne', 'charpentier'].includes(rootOf(this.who));
-  }
   private pole: THREE.Group | null = null;
   /** Tient une canne à sa vraie taille, le bout levé devant soi, la ligne à l'eau ; `null` pour la ranger. */
   hold(object: THREE.Object3D | null): void {
@@ -519,76 +560,125 @@ export class Person<S extends Soul = Soul> {
 
   /** `eye` : où regarde le joueur ; on ne le suit des yeux que s'il est assez près, et devant. */
   update(dt: number, eye: THREE.Vector3, blocked: Blocked = () => false): void {
-    // Le geste monte et retombe en fondu, par-dessus la marche et le souffle.
-    const sign = this.sign && SIGNS[this.sign.kind];
-    if (this.sign && (this.sign.t += dt) > sign!.seconds) this.sign = null;
-    const on = this.sign ? this.sign.t : 0, show = this.sign ? sign! : null;
-    this.bow = ease(this.bow, show?.bow ?? 0, 5, dt);
-    this.crouch = ease(this.crouch, Math.max(show?.crouch ?? 0, this.squat), this.squat ? 2.6 : 4, dt);
-    this.nod = ease(this.nod, show?.nod?.(on) ?? 0, 10, dt);
-    this.shake = ease(this.shake, show?.shake?.(on) ?? 0, 10, dt);
-    const step = this.walk(dt, blocked, this.crouch), still = 1 - step, swing = this.gait!.swing, { surge } = this.stride;
+    const { sign, manner: own, build } = this, t = (this.time += dt), b = this.bones, p = this.group.position;
+    if (sign?.live && (sign.t += dt * sign.tempo) > sign.seconds) {
+      sign.live = false;
+      this.pass();
+    }
+    // Le corps passe d'un geste à l'autre, ou au repos, sans jamais sauter.
+    this.blend = Math.min(1, this.blend + dt / 0.38);
+    const goal = sign?.live ? bodyAt(sign.score, sign.t) : STILL, k = this.blend * this.blend * (3 - 2 * this.blend), m = (this.moves = {} as Moves);
+    for (const c of PARTS) m[c] = this.before[c] * (1 - k) + goal[c] * k * (c === 'heed' ? 1 : own.big);
+
+    // À l'arrêt, on se repose sur une jambe, puis sur l'autre. Accroupi ou en marche, sur les deux.
+    const walking = this.route.walking || this.at.speed > 0.08;
+    if (walking || this.squat) this.leg = 0;
+    else if (t > this.shiftAt || !this.leg) {
+      if (!this.leg || t > this.shiftAt) this.leg = this.leg ? -this.leg : this.some(3) < 0.5 ? 1 : -1;
+      this.shiftAt = t + own.rest * (0.5 + this.some(4) * 1.1);
+    }
+    const guard = this.guard.to(Math.max(0, -this.mood), 2, dt), slouch = own.slouch * (1 - guard * 0.7);
+    this.stride.ease = this.leg * Math.min(1, slouch);
+    const aside = this.aside.to(clamp(this.leg * slouch + m.hip * 0.8, -1.4, 1.4) * 0.042 + (this.gait?.shift ?? 0) * (walking ? (own.roll - 1) * 0.6 : 0), walking ? 9 : 3.6, dt);
+    const crouch = Math.max(m.crouch, this.settle.to(this.squat, 3.4, dt)), tilt = aside * 1.75;
+    const step = this.walk(dt, blocked, crouch, aside, tilt), still = 1 - step, swing = this.gait!.swing, { surge } = this.stride;
     this.arms = ease(this.arms, swing * Math.min(1.15, 0.45 + this.stride.speed * 0.6), 11, dt);
     this.forearms = ease(this.forearms, this.arms, 9, dt);
-    const t = (this.time += dt), b = this.bones, p = this.group.position;
     const headY = p.y + b.head.getWorldPosition(new THREE.Vector3()).y - p.y;
     this.detail(Math.hypot(eye.x - p.x, eye.z - p.z));
-    const aim = this.gaze ?? eye, dx = aim.x - p.x, dz = aim.z - p.z, far = Math.hypot(dx, dz);
+
+    // Qui désigne une chose la regarde d'abord, puis revient à l'autre.
+    const shown = sign?.live && sign.aim && sign.t > 0.12 && sign.t < 1.75 ? sign.aim : null, aim = shown ?? this.gaze ?? eye, dx = aim.x - p.x, dz = aim.z - p.z, far = Math.hypot(dx, dz);
     const side = wrap(Math.atan2(dx, dz) - this.group.rotation.y);
-    const heed = !!this.gaze && far < 30 && Math.abs(side) < 1.75;
+    const heed = !!shown || (!!this.gaze && far < 30 && Math.abs(side) < 1.75);
     // Le regard va d'un point à l'autre par petits sauts, la tête suit avec retard.
     if (t > this.next) {
       this.next = t + 0.7 + Math.abs(Math.sin(t * 91.7 + this.seed)) * (heed ? 2.4 : 4);
       const s = heed ? 0.05 : 0.55;
       this.wander = [Math.sin(t * 37.1 + this.seed) * s, Math.sin(t * 53.3) * s * 0.3];
     }
-    const wantYaw = (heed ? side : 0) + this.wander[0], wantPitch = (heed ? Math.atan2(headY + 0.06 - aim.y, far) : 0.08 + Math.min(0.25, this.squat * 0.5)) + this.wander[1];
-    this.yaw = ease(this.yaw, clamp(wantYaw * 0.82, -1.1, 1.1), 3.2, dt);
-    this.pitch = ease(this.pitch, clamp(wantPitch * 0.8, -0.4, 0.5), 3.2, dt);
+    // Avant de tourner, on regarde où l'on va.
+    let wantYaw = (heed ? side : clamp((this.at.spin ?? 0) * 0.4, -0.6, 0.6)) + this.wander[0], wantPitch = (heed ? Math.atan2(headY + 0.06 - aim.y, far) : 0.08 + Math.min(0.25, this.squat * 0.5)) + this.wander[1];
+    if (m.heed > 0.01 && (this.arm.L.at.length || this.arm.R.at.length)) {
+      // Les yeux suivent ce que font les mains.
+      const spots = (['L', 'R'] as const).filter((s) => sign?.score[s === 'L' ? 'l' : 'r'] && this.arm[s].at.length).map((s) => goalOf(this.arm[s].at, s === 'L' ? 1 : -1).at), n = spots.length || 1, [x, y, z] = [0, 1, 2].map((i) => spots.reduce((sum, v) => sum + v[i], 0) / n - build.eyes[i]);
+      wantYaw += (clamp(Math.atan2(x, z), -0.9, 0.9) - wantYaw) * m.heed;
+      wantPitch += (clamp(Math.atan2(-y, Math.hypot(x, z)) * 0.62, -0.7, 0.5) - wantPitch) * m.heed;
+    }
+    this.yaw = ease(this.yaw, clamp(wantYaw * 0.82, -1.1, 1.1), 4.2, dt);
+    this.pitch = ease(this.pitch, clamp(wantPitch * 0.8, -0.5, 0.62), 4.2, dt);
     const turn = (name: string, x: number, y: number, z: number) => b[name].rotation.set(x, y, z);
 
     // Souffle : la poitrine se soulève, les épaules suivent, les bras accompagnent.
-    const breath = Math.sin(t * 1.45 + this.seed), sway = Math.sin(t * 0.31 + this.seed * 2), lean = Math.sin(t * 0.19 + this.seed);
-    // En marche, le bassin passe d'une jambe à l'autre et tourne avec elle ; le buste compense.
-    const { shift } = this.gait!, tip = shift * 1.5 * step, veer = clamp(this.at.speed * (this.at.spin ?? 0) * 0.035, -0.06, 0.06);
-    b.root.position.x = this.rest('root').x + sway * 0.012 * still + shift / this.tall;
-    // La hanche de la jambe en l'air tombe un peu ; le buste se penche au départ, se retient à l'arrivée, et rentre dans le virage.
-    turn('root', 0, lean * 0.03 * still - swing * 0.09, sway * 0.012 * still + tip);
+    const breath = Math.sin(t * 1.45 + this.seed), drift = Math.sin(t * 0.31 + this.seed * 2);
+    // En marche, le bassin passe d'une jambe à l'autre et tourne avec elle ; le buste compense. À l'arrêt, les épaules penchent à l'opposé des hanches.
+    const { shift } = this.gait!, tip = (shift - aside) * 1.5 * step * own.sway, veer = clamp(this.at.speed * (this.at.spin ?? 0) * 0.035, -0.06, 0.06), hips = swing * 0.09 * own.sway + clamp(aside / 0.042, -1.4, 1.4) * 0.09 * still;
+    const pelvis = m.bow * 0.3, load = !!(this.carried || this.pole), stoop = own.stoop + guard * 0.07, lean = m.lean + (load ? -0.045 : 0);
+    b.root.position.x = this.rest('root').x + shift / this.tall;
+    turn('root', pelvis, -hips, tilt + tip);
     for (const s of ['L', 'R']) {
-      b[`upperleg01${s}`].rotation.y += -lean * 0.03 * still + swing * 0.09;
-      b[`upperleg01${s}`].rotation.z += -sway * 0.026 * still - tip;
+      b[`upperleg01${s}`].rotation.x -= pelvis;
+      b[`upperleg01${s}`].rotation.y += hips;
+      b[`upperleg01${s}`].rotation.z -= tilt + tip;
     }
-    turn('spine04', 0.012 + step * 0.035 + clamp(surge * 0.05, -0.05, 0.07) + this.bow * 0.6 + this.crouch * 0.75, this.arms * 0.07, -sway * 0.02 * still - tip * 0.8 - veer);
-    turn('spine02', -0.012 + breath * 0.011 + this.bow * 0.4, this.yaw * 0.08 + this.arms * 0.09, -sway * 0.012 * still - tip * 0.5 - veer);
-    turn('spine01', breath * -0.008, this.yaw * 0.08 + this.arms * 0.05, 0);
+    turn('spine04', 0.012 + step * 0.035 + clamp(surge * 0.05, -0.05, 0.07) + m.bow * 0.3 + crouch * 0.75, this.arms * 0.07 + hips * 0.5 * still + m.twist * 0.35, -tilt * 1.05 - tip * 0.8 - veer - lean * 0.4);
+    turn('spine02', -0.012 + breath * 0.011 + m.bow * 0.25 + stoop * 0.5, this.yaw * 0.08 + this.arms * 0.09 * own.sway + m.twist * 0.35, -tilt * 0.5 - tip * 0.5 - veer - lean * 0.35);
+    turn('spine01', breath * -0.008 + m.bow * 0.15 + stoop * 0.5, this.yaw * 0.08 + this.arms * 0.05 + m.twist * 0.3, -lean * 0.25);
     // Le cou défait ce que le buste tourne : le regard reste droit.
-    turn('neck01', this.pitch * 0.25, this.yaw * 0.24 - this.arms * 0.07, sway * 0.02 + tip * 0.3 + veer);
-    turn('neck03', this.pitch * 0.25, this.yaw * 0.24 - this.arms * 0.05, veer * 0.6);
-    turn('head', this.pitch * 0.5 + breath * 0.006 + this.nod - this.bow * 0.35, this.yaw * 0.36 + this.shake, -this.yaw * 0.04 + sway * 0.012);
-    const pose = this.sign ? armsAt(this.sign.kind, on, HOLDING) : null, act = this.sign && SIGNS[this.sign.kind];
+    turn('neck01', this.pitch * 0.25 - stoop * 0.4 - m.bow * 0.15, this.yaw * 0.24 - this.arms * 0.07 - m.twist * 0.35, tilt * 0.35 + tip * 0.3 + veer + m.tilt * 0.3);
+    turn('neck03', this.pitch * 0.25 - stoop * 0.3 + m.nod * 0.3, this.yaw * 0.24 - this.arms * 0.05 - m.twist * 0.25 + m.turn * 0.35, veer * 0.6 + lean * 0.5 + m.tilt * 0.3);
+    turn('head', this.pitch * 0.5 + breath * 0.006 + own.chin + m.nod * 0.7 - m.bow * 0.2 - stoop * 0.15, this.yaw * 0.36 + m.turn * 0.65, -this.yaw * 0.04 + drift * 0.02 + m.tilt * 0.4);
+    turn('jaw', m.jaw * 0.26, 0, 0);
+
     for (const [s, k] of [['L', 1], ['R', -1]] as const) {
-      turn(`clavicle${s}`, 0, 0, k * breath * 0.012);
-      // Le bras part avec la jambe opposée ; sous un châle, il bouge à peine.
-      const wide = this.stiff ? 0.12 : 0.36, arm = k * this.arms * wide, late = k * this.forearms * wide;
-      const idle = [Math.sin(t * 0.43 + k) * 0.018 + arm + 0.05 * step, arm * -0.12, k * (breath * 0.01 + 0.01), -0.05 + Math.sin(t * 0.37 + k * 2) * 0.03 - step * 0.13 + late * 0.75, 0, 0, 0];
-      const a = this.limbs[s], load = s === 'L' && !!(this.carried || this.pole), mine = !!act && (s === 'R' || !!act.left), want = pose && mine ? pose[s === 'L' ? 'left' : 'right'] : load ? CARRY : null;
-      a.on = ease(a.on, want ? 1 : 0, 6, dt);
-      if (want) a.at = a.on < 0.02 ? [...want] : a.at.map((v, i) => ease(v, want[i], 11, dt));
-      const [x, y, z, bend, wx, wy, wz] = idle.map((v, i) => v + (a.at[i] - v) * a.on);
-      turn(`upperarm01${s}`, x, y, z);
-      turn(`lowerarm01${s}`, bend, 0, 0);
-      // La paume tourne avec l'avant-bras, pas au seul poignet.
-      turn(`lowerarm02${s}`, 0, wy * 0.6, 0);
-      turn(`wrist${s}`, wx, wy * 0.4, wz);
-      // Une main qui tient se referme ; un signe ouvre les doigts.
-      this.open[s] = ease(this.open[s], load || (s === 'R' && this.armed) ? -0.7 : mine ? (act!.open ?? 0) : 0, 9, dt);
-      for (const { bone, axis } of this.fingers[s]) bone.quaternion.setFromAxisAngle(axis, 0.42 * this.open[s]);
+      const a = this.arm[s], holds = s === 'L' && load, track = sign?.live ? sign.score[s === 'L' ? 'l' : 'r'] : null, w = a.weight.to(track ? 1 : 0, track ? 9 : 6.5, dt), l = a.load.to(holds && !track ? 1 : 0, 7, dt);
+      // Le bras part avec la jambe opposée ; il traîne, le coude se plie quand il revient devant.
+      const wide = 0.36 * own.swing * (holds ? 0.3 : 1), arm = k * this.arms * wide, late = k * this.forearms * wide, bend = own.elbow * (0.5 + step * 0.7) + Math.max(0, -late) * 1.1 + guard * 0.12;
+      let pose: Quat[] = [
+        euler(0, k * this.arms * 0.07, k * (breath * 0.012 + (m.shrug + guard * 0.35) * 0.26 + lean * 0.2)),
+        euler(arm + 0.05 * step + own.elbow * 0.22 + Math.sin(t * 0.43 + k) * 0.018, arm * -0.12 - k * own.elbow * 0.5, k * (own.wide + breath * 0.008) - (tilt * 0.3) * still),
+        euler(-bend + Math.sin(t * 0.37 + k * 2) * 0.03, 0, 0), euler(0, k * (0.12 + own.wide), 0), euler(0, 0, k * -0.05),
+      ];
+      let form: readonly number[] = s === 'R' && this.armed ? GRASP : REST;
+      // Accroupi, l'avant-bras se pose sur le genou et la main pend devant.
+      const low = clamp((this.settle.now - 0.12) / 0.3, 0, 1) * still * (1 - l), knee = low > 0.001 ? b.spine01.worldToLocal(b[`lowerleg01${s}`].getWorldPosition(SPOT)).clone() : SPOT;
+      if (low > 0.001 && w < 0.999) {
+        const r = reach(build.rigs[s], { at: [knee.x - k * 0.02, knee.y + 0.075, knee.z + 0.05], palm: [k * -0.25, -1, 0], tip: [k * -0.35, -0.45, 0.8], elbow: [k * 0.7, -0.6, -0.2], touch: 0 }, 0), soft = low * low * (3 - 2 * low);
+        pose = pose.map((q, i) => slerp(q, [r.collar, r.upper, r.fore, r.roll, r.wrist][i], soft));
+      }
+      if (l > 0.001) pose = pose.map((q, i) => slerp(q, CARRY[i], l));
+      if (l > 0.5) form = HOLDS;
+      if (w > 0.001) {
+        if (track) a.follow(handAt(track, sign!.t), dt, build.rigs[s]);
+        const { form: shape, ...want } = goalOf(a.at, k), sigh = 0.004 * this.build.frame.arm;
+        want.at = [want.at[0] + Math.sin(t * 1.9 + k) * sigh, want.at[1] + (breath + Math.sin(t * 2.7 + k * 2) * 0.6) * sigh, want.at[2]];
+        if (low > 0.001) {
+          // Accroupi, on travaille au-dessus des genoux, pas au travers ; et ce que l'on prend par terre, on le prend à côté d'eux.
+          const { arm: span, marks } = build.frame, [x, y, z] = want.at, over = clamp((0.95 - (marks.epaules[1] - y) / span) * 4, 0, 1), under = Math.max(0, knee.y + 0.19 - y), out = (1 - over) * low;
+          want.at = [x + (k * (Math.abs(knee.x) + 0.13) - x) * out, y + (under ** 2 / (under + 0.06)) * over * low, z + Math.max(0, knee.z * 0.8 - z) * clamp(under * 8, 0, 1) * over * low + Math.max(0, knee.z + 0.1 - z) * out];
+        }
+        if (sign?.aim && s === 'R') {
+          // Le bras pointe pour de bon vers la chose.
+          const rig = build.rigs.R, q = b.spine01.getWorldQuaternion(new THREE.Quaternion()), d = unit(turned(undo([q.x, q.y, q.z, q.w]), [sign.aim.x - p.x, sign.aim.y - (p.y + rig.shoulder[1] + 1.1), sign.aim.z - p.z])), out = want.at[2] - build.frame.marks.epaules[2];
+          want.at = [0, 1, 2].map((i) => rig.shoulder[i] + d[i] * out) as V3;
+          want.tip = d;
+        }
+        // D'une pose à l'autre, c'est la main qui fait le trajet : le bras ne balaie pas l'air tout droit.
+        const [collar, upper, fore, roll, wrist] = pose, r = reach(build.rigs[s], w < 0.995 ? toward(build.rigs[s], { collar, upper, fore, roll, wrist }, want, w) : want, m.shrug), reached = Math.min(1, w * 3), join = reached * reached * (3 - 2 * reached);
+        pose = pose.map((q, i) => slerp(q, [r.collar, r.upper, r.fore, r.roll, r.wrist][i], join));
+        if (track && !(s === 'R' && this.armed)) form = shape;
+      }
+      // L'avant-bras et le poignet ne tournent jamais d'un coup, même si l'on change de geste en plein élan.
+      a.wring(pose, dt);
+      ['clavicle', 'upperarm01', 'lowerarm01', 'lowerarm02', 'wrist'].forEach((n, i) => b[n + s].quaternion.set(...pose[i]));
+      a.form.forEach((v, i) => (a.form[i] = ease(v, form[i], 13, dt)));
+      for (const { bone, axis, n, bend: most, open } of this.fingers[s]) bone.quaternion.setFromAxisAngle(axis, open - a.form[n] * most);
       turn(`eye${s}`, clamp(wantPitch - this.pitch, -0.35, 0.35), clamp(wantYaw - this.yaw, -0.55, 0.55), 0);
     }
     // Clignement, parfois double ; la paupière suit aussi le regard vers le bas.
     if (t > this.blink + 0.16) this.blink = t + (Math.sin(t * 77) > 0.75 ? 0.22 : 2.2 + Math.abs(Math.sin(t * 13.7)) * 3.2);
     const shut = Math.max(0, 1 - Math.abs(t - this.blink - 0.08) / 0.08), down = clamp(wantPitch - this.pitch, 0, 0.3) * 0.7;
-    for (const s of ['L', 'R']) turn(`orbicularis03${s}`, Math.max(down, shut * LID), 0, 0);
+    for (const s of ['L', 'R']) turn(`orbicularis03${s}`, Math.min(LID, Math.max(down + m.squint * 0.16, shut * LID)), 0, 0);
     if (this.gear && this.armed) planted(this.gear.hand, p.y, this.group.rotation.y, step);
     if (this.pole) {
       this.group.updateWorldMatrix(true, true);
@@ -648,11 +738,48 @@ export class Person<S extends Soul = Soul> {
   }
 }
 
-const TONE = new THREE.Color();
-const CARRY = armsAt('oui', 0, HOLDING).left;
+const TONE = new THREE.Color(), SPOT = new THREE.Vector3();
+/** Le bras gauche qui tient bien en vue ce qu'il porte : clavicule, bras, avant-bras, torsion, poignet. */
+const CARRY: Quat[] = [euler(0, 0, 0), euler(-0.18, -0.15, 0.1), euler(-1.2, 0, 0), euler(0, 0.72, 0), euler(0, 0.48, 0)];
+/** Doigts autour d'un objet, autour d'un manche. */
+const HOLDS = [0.35, 0.44, 0.44, 0.44, 0.44], GRASP = [0.6, 0.74, 0.78, 0.8, 0.82];
+const STILL: Moves = { bow: 0, lean: 0, twist: 0, hip: 0, crouch: 0, nod: 0, turn: 0, tilt: 0, shrug: 0, jaw: 0, squint: 0, heed: 0 };
+const PARTS = Object.keys(STILL) as (keyof Moves)[];
+
+/** Un bras : combien le geste le tient, où est sa main, et d'où elle vient. */
+class Arm {
+  readonly weight = new Weight();
+  readonly load = new Weight();
+  readonly form: number[] = [...REST];
+  at: number[] = [];
+  private from: number[] | null = null;
+  private blend = 1;
+  /** Un nouveau geste commence : si la main était déjà en l'air, elle y va de là où elle est. */
+  pass(): void {
+    this.from = this.weight.now > 0.12 ? this.at : null;
+    this.blend = 0;
+  }
+  private readonly wrung: { q: Quat; speed: number }[] = [];
+  wring(pose: Quat[], dt: number): void {
+    for (const i of [3, 4]) {
+      const was = (this.wrung[i - 3] ??= { q: pose[i], speed: 0 }), far = 2 * Math.acos(Math.min(1, Math.abs(was.q.reduce((s, v, j) => s + v * pose[i][j], 0))));
+      if (dt <= 0 || far < 1e-4) continue;
+      was.speed = Math.min((far * (1 - Math.exp(-26 * dt))) / dt, was.speed + 70 * dt, 11);
+      pose[i] = was.q = slerp(was.q, pose[i], Math.min(1, (was.speed * dt) / far));
+    }
+  }
+  follow(goal: number[], dt: number, rig: Rig): void {
+    this.blend = Math.min(1, this.blend + dt / 0.46);
+    const k = this.blend * this.blend * (3 - 2 * this.blend), { from } = this;
+    if (!from || k >= 1) return void (this.at = goal);
+    this.at = goal.map((v, i) => from[i] + (v - from[i]) * k);
+    // La main tourne d'un bloc : paume et doigts restent d'équerre.
+    const out = rig.side, [a, b] = [goalOf(from, out), goalOf(goal, out)], q = slerp(facing(rig, a), facing(rig, b), k), [p, t] = [turned(q, rig.palm), turned(q, rig.tip)];
+    this.at.splice(3, 6, p[0] * out, p[1], p[2], t[0] * out, t[1], t[2]);
+  }
+}
 /** Course de la paupière, en radians autour de l'œil. */
 const LID = 0.5;
-
 
 /** Charge les personnes demandées ; celle dont le fichier manque reste absente. */
 export async function loadPeople<S extends Body>(who: readonly S[], tex: Textures, range: number): Promise<Person<S>[]> {

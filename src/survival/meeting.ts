@@ -17,7 +17,7 @@ export type Stage = 'guet' | 'accueil' | 'amitie';
 const WELCOME = 0.3, FRIEND = 0.75;
 
 /** Ce que font les mains. */
-export type Sign = 'salut' | 'oui' | 'non' | 'coeur' | 'encore' | 'recul' | 'tendre' | 'ramasser' | 'noue' | 'tranche' | 'souffle' | 'etend' | 'petrit' | 'pince' | 'mange' | 'dresse' | 'colle';
+export type Sign = 'salut' | 'oui' | 'non' | 'coeur' | 'encore' | 'recul' | 'tendre' | 'ramasser' | 'noue' | 'tranche' | 'souffle' | 'etend' | 'petrit' | 'pince' | 'mange' | 'dresse' | 'colle' | 'demande' | 'frappe' | 'creuse' | 'toit' | 'dort' | 'boit' | 'compte' | 'grand' | 'chauffe' | 'visiere' | 'designe';
 
 /** `from` : époque à partir de laquelle cela compte pour eux ; dès le début si rien n'est dit. */
 interface Need { role: Role; sign: Sign; text: string; from?: number }
@@ -32,12 +32,12 @@ export const NEEDS: Record<Who, Need[]> = {
     { role: 'nappe', sign: 'etend', text: 'Elle lisse du plat des mains une étendue qui n’est pas là.' },
     { role: 'terre', sign: 'petrit', text: 'Elle pétrit le vide, puis se frotte les doigts.' },
     { role: 'perle', sign: 'pince', text: 'Elle pince un rien entre deux doigts, et le porte à son cou.' },
-    { role: 'dur', sign: 'tranche', text: 'Elle cogne son poing dans sa paume, trois fois, puis montre l’ouvrage à finir.', from: 3 },
+    { role: 'dur', sign: 'frappe', text: 'Elle cogne son poing dans sa paume, trois fois, puis montre l’ouvrage à finir.', from: 3 },
   ],
   ancienne: [
     { role: 'vivre', sign: 'mange', text: 'Elle porte ses doigts réunis à sa bouche.' },
     { role: 'manche', sign: 'dresse', text: 'Elle dresse devant elle quelque chose de long et de droit, plus haut qu’elle.' },
-    { role: 'poix', sign: 'colle', text: 'Elle presse le pouce contre l’index : ils ne se décollent plus.' },
+    { role: 'poix', sign: 'colle', text: 'Elle presse ses paumes l’une contre l’autre, et tire : elles ne se décollent plus.' },
     { role: 'metal', sign: 'souffle', text: 'Elle montre une braise, souffle dessus, puis plie entre ses doigts quelque chose qui résiste sans rompre.', from: 3 },
   ],
 };
