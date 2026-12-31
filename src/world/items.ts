@@ -334,11 +334,11 @@ const HOOK = mergeGeometries([
 ]);
 
 /** Panneau de `w` sur `h`, debout au-dessus de l'origine : des montants, et des brins qui passent devant puis derrière. */
-export function lattice(w: number, h: number, stakes = 6, rows = 11, thick = 0.016): THREE.BufferGeometry {
+export function lattice(w: number, h: number, stakes = 6, rows = 11, thick = 0.016, wall = false): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   for (let i = 0; i < stakes; i++) {
     const x = (i / (stakes - 1) - 0.5) * (w - 0.08), tall = h * (1.02 + 0.05 * Math.sin(i * 5.1));
-    parts.push(new THREE.CylinderGeometry(thick * 0.9, thick * 1.25, tall, 6).translate(x, tall / 2, 0));
+    parts.push(new THREE.CylinderGeometry(thick * 0.9, thick * 1.25, tall, wall ? 5 : 6, 1, wall).translate(x, tall / 2, 0));
   }
   for (let j = 0; j < rows; j++) {
     const y = ((j + 0.6) / rows) * h, side = j % 2 ? 1 : -1, points: THREE.Vector3[] = [];
@@ -346,7 +346,7 @@ export function lattice(w: number, h: number, stakes = 6, rows = 11, thick = 0.0
       const t = i / (stakes * 2);
       points.push(new THREE.Vector3((t - 0.5) * w, y + 0.012 * Math.sin(i * 2.3 + j * 1.7), side * thick * 1.7 * Math.cos(t * (stakes - 1) * Math.PI)));
     }
-    parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), stakes * 4, thick * (0.75 + 0.2 * Math.sin(j * 3.3)), 5));
+    parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), stakes * (wall ? 2 : 4), thick * (0.75 + 0.2 * Math.sin(j * 3.3)), wall ? 4 : 5));
   }
   return mergeGeometries(parts);
 }

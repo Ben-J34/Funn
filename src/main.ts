@@ -51,6 +51,7 @@ import { jettyDeck } from './world/steading';
 import { Effects } from './world/effects';
 import { Items } from './world/items';
 import { loadModels } from './world/models';
+import { packing } from './world/pack';
 import { createStrand } from './world/strand';
 import { Swarms } from './world/swarms';
 import { turnYear } from './world/year';
@@ -160,6 +161,7 @@ async function boot(): Promise<void> {
 
   await step('La houle se lève', 0.7);
   const ocean = new Ocean(q, view.backend === 'WebGPU', tex, sky.skyColor);
+  const relief = (x: number, z: number) => ground.at(x, z);
   ocean.relief = (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < WORLD_SIZE / 2 ? ground.at(x, z) : -20);
   scene.add(ocean.mesh);
 
@@ -286,6 +288,8 @@ async function boot(): Promise<void> {
   cycle.update(climate, 0);
   // Les alentours sont semés avant la première image ; le reste, à mesure qu'on s'en approche.
   zones.update(spawn, 60);
+  await packing;
+  camp.packs.show(spawn, relief, null, true);
   forest.update(spawn, null, 0);
   await step('Tu ouvres les yeux', 0.9);
   scene.updateMatrixWorld(true);
@@ -318,7 +322,10 @@ async function boot(): Promise<void> {
     if (q.shadowEvery > 1 && !hidden && frame % (q.shadowEvery + lean.shadow) === 0) sun.shadow.needsUpdate = true;
     zones.update(eye, hidden ? 12 : undefined, casting, camera);
     game.update(dt, clock.getElapsed());
-    if (!hidden) contact?.update(eye, standing());
+    if (!hidden) {
+      contact?.update(eye, standing());
+      camp.packs.show(eye, relief, casting);
+    }
     forest.update(eye, camera, dt, casting);
     turnYear(climate.days, climate.soaked);
     cycle.update(climate, dt);

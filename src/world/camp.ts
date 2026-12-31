@@ -14,6 +14,7 @@ import { HOMES, PEN, homestead, homesteadSolids } from './homestead';
 import { float, mix, normalView, uniform, vec3 } from 'three/tsl';
 import { Building, fill, looksOf, shapeOf, stance } from './building';
 import { daub, lattice, type Items } from './items';
+import { Packs } from './pack';
 import { plotGroup } from './plot';
 import { kilnGeometry } from './pottery';
 import { quayAt, quayFoot, quaySide, quayTaken, type Quay } from './quay';
@@ -404,7 +405,11 @@ export class Camp {
     o.traverse((c) => (c.castShadow = c.receiveShadow = true));
     this.group.add(o);
     this.bodies.set(s, o);
+    this.packs.add(o, [this.hinges.get(s)?.leaf, this.wheels.get(s)].filter((m) => !!m));
   }
+
+  /** Les ouvrages, fondus par matière et allégés de loin (`main.ts` les montre à chaque image). */
+  readonly packs = new Packs();
 
   private fell(s: Structure): void {
     const o = this.bodies.get(s);
@@ -412,6 +417,7 @@ export class Camp {
     this.group.remove(o);
     // Les matériaux sont partagés avec les objets ; seules les géométries bâties ici s'effacent.
     o.traverse((c) => c.userData.own && (c as THREE.Mesh).geometry.dispose());
+    this.packs.drop(o);
     this.bodies.delete(s);
     this.hinges.delete(s);
     this.hard.delete(s);
@@ -884,7 +890,7 @@ export class Camp {
   private front(s: Structure, m: Matter, w: number, d: number, h: number): THREE.Group {
     const g = new THREE.Group(), side = w - GAP - 0.04, leaf = new THREE.Group();
     const fixed = [-1, 1].flatMap((k) => [
-      lattice(side, h + FOOT, 5, 21, 0.018).translate(k * (GAP + 0.04 + side / 2), -FOOT, d),
+      lattice(side, h + FOOT, 5, 21, 0.018, true).translate(k * (GAP + 0.04 + side / 2), -FOOT, d),
       new THREE.CylinderGeometry(0.036, 0.042, h + FOOT, 7).translate(k * (GAP + 0.03), (h - FOOT) / 2, d),
     ]);
     g.add(this.own(mergeGeometries(fixed), 'bois'));
@@ -894,7 +900,7 @@ export class Camp {
     const frame = [0.03, wide - 0.03].map((x) => new THREE.CylinderGeometry(0.026, 0.03, tall, 7).translate(x, tall / 2, 0));
     const bars = [0.12, 0.5, 0.88].map((t) => new THREE.CylinderGeometry(0.02, 0.02, wide, 6).rotateZ(Math.PI / 2).translate(wide / 2, tall * t, 0.03));
     leaf.position.set(-GAP + 0.02, 0.06, d);
-    leaf.add(this.own(mergeGeometries([lattice(wide - 0.05, tall, 7, 24, 0.014).translate(wide / 2, 0, 0), ...frame, ...bars]), 'bois'));
+    leaf.add(this.own(mergeGeometries([lattice(wide - 0.05, tall, 7, 24, 0.014, true).translate(wide / 2, 0, 0), ...frame, ...bars]), 'bois'));
     leaf.add(this.own(new THREE.BoxGeometry(wide - 0.06, tall - 0.06, 0.014).translate(wide / 2, tall / 2, -0.04), lining));
     leaf.rotation.y = s.ajar ? -1.9 : 0;
     g.add(leaf);
@@ -964,7 +970,7 @@ export class Camp {
       panel.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
       // Planches et moellons ferment aussi un abri ordinaire.
       if (m.plan === 'bordage' || m.plan === 'moellon') for (const [look, g] of fill(m, looksOf(m), -long / 2, long / 2, 0, h + FOOT)) panel.add(this.own(g, look));
-      else panel.add(this.own(lattice(long, h + FOOT, 8, 21, 0.02), 'bois'));
+      else panel.add(this.own(lattice(long, h + FOOT, 8, 21, 0.02, true), 'bois'));
       if (m.plan === 'mur') panel.add(this.own(daub(long, h + FOOT), 'argile'));
       g.add(panel);
     }

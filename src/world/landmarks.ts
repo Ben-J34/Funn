@@ -320,6 +320,8 @@ export class Landmarks {
   readonly group = new THREE.Group();
   private shown = '';
   private readonly wheels: THREE.Object3D[] = [];
+  /** Un groupe par ouvrage, confié à `Packs`. */
+  private readonly drawn: THREE.Group[] = [];
   private readonly blazes: { flame: THREE.Object3D; at: V }[] = [];
   /** La coque du passeur, au port. */
   private hull: Mooring | null = null;
@@ -337,13 +339,15 @@ export class Landmarks {
     if (key === this.shown) return;
     this.shown = key;
     this.group.traverse((o) => o.userData.own && (o as THREE.Mesh).geometry.dispose());
+    for (const g of this.drawn.splice(0)) this.camp.packs.drop(g);
     this.group.clear();
     this.wheels.length = this.blazes.length = this.lamps.length = 0;
     this.hull = null;
     this.sites = [...works.map((at) => ({ kind: kindAt(seed, at.n), at, stages: 9 })), ...(yard ? [{ kind: kindAt(seed, yard.n), at: yard, stages: yard.stage }] : [])];
     const port = boat && works.find((w) => w.n === PORT);
     if (port) this.group.add((this.hull = new Mooring(this.camp.kit, port, boat)).group);
-    for (const s of this.sites) this.group.add(this.draw(s.kind, s.at, Math.min(s.stages, coursesOf(seed, s.at.n).length), seed, s.at === yard ? yard : null));
+    for (const s of this.sites) this.drawn.push(this.draw(s.kind, s.at, Math.min(s.stages, coursesOf(seed, s.at.n).length), seed, s.at === yard ? yard : null));
+    if (this.drawn.length) this.group.add(...this.drawn);
     this.camp.landmarks.splice(0, Infinity, ...this.sites.map(({ kind, at, stages }) => {
       const base = heightAt(at.x, at.z), wide = Math.hypot(...SPAN[kind]), [x, z] = hubOf(kind, at), up = quayLevel(at) - base;
       return { x, z, reach: wide + 0.5, solids: [...hardOf(kind, stages, up), ...(kind === 'port' && this.hull ? [this.hull.hard(up)] : [])].map((o) => moved(o, at.x, base, at.z, at.yaw)), ...(kind === 'halle' && stages > 2 && { roof: AIRY, yaw: at.yaw, half: [HALL.w + 0.45, HALL.d + 0.4] as [number, number] }) };
@@ -357,7 +361,7 @@ export class Landmarks {
   }
 
   private draw(kind: WorkKind, at: Landmark, stages: number, seed: number, yard: Yard | null): THREE.Group {
-    const g = new THREE.Group(), kit: Kit = this.camp.kit, base = heightAt(at.x, at.z), c = Math.cos(at.yaw), n = Math.sin(at.yaw);
+    const g = new THREE.Group(), moving: THREE.Object3D[] = [], kit: Kit = this.camp.kit, base = heightAt(at.x, at.z), c = Math.cos(at.yaw), n = Math.sin(at.yaw);
     const d = new Draft(kit.items.looks.pierre.geo, (x, z) => heightAt(at.x + x * c + z * n, at.z - x * n + z * c) - base, quayLevel(at) - base);
     for (let s = 0; s < stages; s++) BUILD[kind](d, s, seed, at.n);
     if (yard) this.pegs(d, kind, seed, yard);
@@ -368,6 +372,7 @@ export class Landmarks {
       for (const [look, list] of sails()) wheel.add(kit.own(mergeGeometries(list), look));
       wheel.position.set(0, MILL.hub, MILL.top + 0.52);
       this.wheels.push(wheel);
+      moving.push(wheel);
       g.add(wheel);
     }
     if (kind === 'port' && stages > 3) {
@@ -379,10 +384,12 @@ export class Landmarks {
       flame.position.set(0, BLAZE - 0.35, 0);
       this.blazes.push({ flame, at: v(at.x, base + BLAZE, at.z) });
       g.add(flame);
+      moving.push(flame);
     }
     g.position.set(at.x, base, at.z);
     g.rotation.y = at.yaw;
     g.traverse((o) => o.userData.own && (o.castShadow = o.receiveShadow = true));
+    this.camp.packs.add(g, moving);
     return g;
   }
 

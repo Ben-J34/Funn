@@ -7,6 +7,7 @@ import { fbm, rng, smoothstep as ease } from '../core/noise';
 import { DETAIL, leafShade } from '../core/renderer';
 import { KIND, trodden, unpackSpot, walker, type Crop } from './crop';
 import { ink, manner } from './drawn';
+import { Floor } from './floor';
 import { Herd } from './herd';
 import { Sculpt, foliageMaterial } from './foliage';
 import { grassy } from './year';
@@ -26,11 +27,6 @@ import type { N } from './tsl';
  */
 
 const TILES = Math.round(WORLD_SIZE / 30);
-/** Plus bas, l'eau cache entièrement le fond : inutile de le dessiner. */
-const ABYSS = -7.5;
-/** Jupe sous les bords d'une tuile : cache les jours entre deux finesses voisines. */
-const SKIRT = 1.2;
-const STRIDES = [1, 2, 4];
 
 const CELL = 10;
 const CELLS = 2 * Math.ceil((isle.reach + 6) / 10);
@@ -71,72 +67,11 @@ export function groundMesh(ground: Ground): THREE.Mesh {
   return mesh;
 }
 
-/** Triangles d'une tuile de `n` mailles, un sommet sur `stride`, avec sa jupe. */
-function tileIndex(n: number, stride: number): THREE.BufferAttribute {
-  const out: number[] = [], at = (i: number, j: number) => j * (n + 1) + i;
-  for (let j = 0; j < n; j += stride) {
-    for (let i = 0; i < n; i += stride) {
-      const a = at(i, j), b = at(i, j + stride), c = at(i + stride, j + stride), d = at(i + stride, j);
-      out.push(a, b, d, b, c, d);
-    }
-  }
-  const base = (n + 1) ** 2, edge = (side: number, k: number) => base + side * (n + 1) + k;
-  for (let k = 0; k < n; k += stride) {
-    const l = k + stride;
-    const strips: [number, number, number, number][] = [
-      [at(k, 0), at(l, 0), edge(0, k), edge(0, l)], [at(l, n), at(k, n), edge(1, l), edge(1, k)],
-      [at(0, l), at(0, k), edge(2, l), edge(2, k)], [at(n, k), at(n, l), edge(3, k), edge(3, l)],
-    ];
-    for (const [a, b, c, d] of strips) out.push(a, b, c, b, d, c);
-  }
-  return new THREE.BufferAttribute(new Uint16Array(out), 1);
-}
-
 /** Objet du décor qui change de finesse avec la distance. */
 interface Staged { mesh: THREE.Mesh; levels: THREE.BufferGeometry[]; x: number; z: number; radius: number; range: number; level: number; /** Altitude du point le plus haut. */ top: number; /** Au-delà, il n'est plus dessiné. */ reach?: number; /** Ce qui le dessine avec ses semblables, à chaque finesse. */ herds?: Herd[]; /** À montrer, d'où l'on est. */ shown?: boolean; bundle?: Bundle; /** Assez proche pour porter une ombre ; absent : il en porte toujours. */ casts?: boolean }
 /** Rochers d'un même secteur : de loin, un seul maillage les remplace tous. */
 interface Bundle { mesh: THREE.Mesh; x: number; z: number; radius: number; top: number; far: boolean; all: Staged[] }
 const SECTOR = 48;
-
-function tiles(full: THREE.Mesh, segments: number, material: THREE.Material, range: number): Staged[] {
-  const n = segments / TILES, side = n + 1, size = WORLD_SIZE / TILES;
-  const indices = STRIDES.map((s) => tileIndex(n, s));
-  const src = full.geometry.attributes.position.array as Float32Array, srcN = full.geometry.attributes.normal.array as Float32Array;
-  const out: Staged[] = [];
-  for (let tz = 0; tz < TILES; tz++) {
-    for (let tx = 0; tx < TILES; tx++) {
-      const count = side * side + 4 * side, pos = new Float32Array(count * 3), nor = new Float32Array(count * 3);
-      let top = -Infinity, w = 0;
-      const put = (i: number, j: number, drop: number) => {
-        const k = ((tz * n + j) * (segments + 1) + tx * n + i) * 3;
-        pos.set([src[k], src[k + 1] - drop, src[k + 2]], w);
-        nor.set([srcN[k], srcN[k + 1], srcN[k + 2]], w);
-        top = Math.max(top, src[k + 1]);
-        w += 3;
-      };
-      for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) put(i, j, 0);
-      for (let k = 0; k < side; k++) put(k, 0, SKIRT);
-      for (let k = 0; k < side; k++) put(k, n, SKIRT);
-      for (let k = 0; k < side; k++) put(0, k, SKIRT);
-      for (let k = 0; k < side; k++) put(n, k, SKIRT);
-      if (top < ABYSS) continue;
-      const p = new THREE.BufferAttribute(pos, 3), q = new THREE.BufferAttribute(nor, 3);
-      const levels = indices.map((index) => {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', p);
-        g.setAttribute('normal', q);
-        g.setIndex(index);
-        return g;
-      });
-      levels[0].computeBoundingSphere();
-      for (const g of levels) g.boundingSphere = levels[0].boundingSphere;
-      const mesh = new THREE.Mesh(levels[0], material);
-      mesh.receiveShadow = mesh.castShadow = true;
-      out.push({ mesh, levels, x: (tx + 0.5) * size - WORLD_SIZE / 2, z: (tz + 0.5) * size - WORLD_SIZE / 2, radius: size * 0.71, range, level: 0, top });
-    }
-  }
-  return out;
-}
 
 /** Un carré semé. `spots` : place, puis taille et rang de chaque touffe ; `reach` : distance au joueur ; `count` : ce qu'il en reste à cette distance. */
 interface Patch { crop: Crop; field: Field; x: number; z: number; total: number; count: number; ball: THREE.Sphere; /** Altitude du sommet des plantes. */ top: number; seed: number; sown: boolean; reach: number; /** À montrer, d'où l'on est. */ shown: boolean; /** Assez proche pour que son ombre se voie. */ near: boolean; spots: Float32Array | null; /** Touffes d'avant les constructions. */ full?: Float32Array; /** Semis en cours. */ work?: { rand: () => number; i: number; spots: number[]; low: number; high: number } }
@@ -358,7 +293,8 @@ function pebbleCrop(q: Quality, ground: Ground, geometry: THREE.BufferGeometry, 
 
 export class Zones {
   readonly group = new THREE.Group();
-  private readonly staged: Staged[];
+  private readonly staged: Staged[] = [];
+  private readonly floor: Floor;
   private readonly fields: Field[];
   private readonly patches: Patch[] = [];
   /** Blocs de même forme, réunis. */
@@ -375,12 +311,9 @@ export class Zones {
 
   constructor(q: Quality, private readonly ground: Ground, full: THREE.Mesh, soil: THREE.Material, pebble: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardNodeMaterial }, tex: Textures) {
     // Le sol a peu de triangles : on ne l'allège que là où une crête qui bouge ne se voit plus.
-    this.staged = tiles(full, ground.segments, soil, q.lodRange * 2.6);
-    for (const s of this.staged) {
-      // Le sol coûte cher par point : dessiné après les troncs, les pierres et les herbes, il n'est calculé que là où il se voit.
-      s.mesh.renderOrder = 1;
-      this.group.add(s.mesh);
-    }
+    const { position, normal } = full.geometry.attributes;
+    this.floor = new Floor(position.array as Float32Array, normal.array as Float32Array, ground.segments, TILES, WORLD_SIZE, soil, q.lodRange * 2.6);
+    this.group.add(...this.floor.meshes);
     const herbs = herbCrop(q, ground, tex);
     if (tex.paint) {
       // Le gazon est fait de vrais brins (`bladeCrop`) : ces images ne portent plus que le reste.
@@ -461,6 +394,10 @@ export class Zones {
       const step = camera ? ROUND : 1, at = camera ? this.round - 1 : 0;
       for (let i = at; i < this.bundles.length; i += step) this.weigh(this.bundles[i], eye);
       for (let i = at; i < this.staged.length; i += step) if (!this.staged[i].bundle) this.place(this.staged[i], eye);
+      for (let i = at; i < this.floor.tiles.length; i += step) {
+        const t = this.floor.tiles[i];
+        this.floor.place(t, eye, this.hidden(eye, t.x, t.z, t.top, this.floor.radius, 40));
+      }
       for (let i = at; i < this.patches.length; i += step) this.survey(this.patches[i], eye);
       this.round = camera ? at : 0;
     }
@@ -470,6 +407,7 @@ export class Zones {
       this.ball.radius = radius + AHEAD;
       return this.frustum.intersectsSphere(this.ball);
     } : null;
+    this.floor.gather(seen, casting ? ({ center: c, radius }) => casting.reaches(c.x, c.y, c.z, radius) : null);
     // L'ombre suit le regard : on revoit à chaque image ce qui en porte une.
     for (const h of this.herds.values()) h.clear();
     for (const s of this.staged) {
@@ -513,7 +451,7 @@ export class Zones {
     this.stage(s, eye);
     s.shown = !(s.reach && Math.hypot(s.x - eye.x, s.z - eye.z) > s.reach) && !this.hidden(eye, s.x, s.z, s.top, s.radius, 40);
     if (!s.herds) s.mesh.visible = s.shown;
-    // L'ombre d'un bloc lointain se perd dans celle de la colline ; les tuiles, elles, la portent toujours.
+    // L'ombre d'un bloc lointain se perd dans celle de la colline.
     if (s.levels[0].index !== null && s.radius < 8) s.casts = Math.hypot(s.x - eye.x, s.z - eye.z) < 26 + s.radius * 5;
   }
 
